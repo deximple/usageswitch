@@ -79,6 +79,8 @@ struct UsageGlanceTests {
         #expect(accounts[1].mark == nil)
         #expect(made.showsInUseLegend)
         #expect(!glance([account(usage(.codex, "a"))]).showsInUseLegend)
+        // A tool's only account has no dot — there is nothing to tell it from — so no legend either.
+        #expect(!glance([account(usage(.codex, "a", windows: [window(used: 30)]), active: true)]).showsInUseLegend)
     }
 
     /// A sign-in to renew is said on the line, stressed, with the attention mark where the dot
@@ -89,6 +91,7 @@ struct UsageGlanceTests {
         let line = try #require(made.providers.first?.accounts.first)
         #expect(line.mark == .attention)
         #expect(line.word == UsageGlance.Word(kind: .needsSignIn, text: L10n.t(.usageLockRequired), stressed: true))
+        #expect(line.wordHelp == L10n.t(.usageLockRequiredHelpCodex))
         #expect(line.closing == nil)
     }
 
@@ -128,6 +131,21 @@ struct UsageGlanceTests {
         #expect(tool.foldedUnlinked == 0)
         #expect(tool.accounts.map(\.name) == ["Personal", "Side"])
         #expect(tool.accounts[1].word?.kind == .notLinked)
+        // The tool's one note about connecting a profile is not drawn in the menu: the line that
+        // says "not connected" says what to do about it where the pointer or VoiceOver asks.
+        #expect(tool.accounts[1].wordHelp == L10n.t(.usageNotLinkedGroup))
+    }
+
+    /// Only an account with nothing to say is folded: one that failed keeps its line and its reason.
+    @Test func anUnlinkedAccountWithSomethingToSayIsNotFolded() throws {
+        let failed = account(usage(.claude, "app:c", state: .failed(.timeout)), name: "Side", environment: .app,
+                             owner: .claude("c"))
+        let made = glance([saved("a", name: "Personal", windows: [window(used: 30)]), failed,
+                           saved("d", name: "Old"), saved("e", name: "Older")], bound: ["a"])
+        let tool = try #require(made.providers.first)
+        #expect(tool.accounts.map(\.name) == ["Personal", "Side"])
+        #expect(tool.foldedUnlinked == 2)
+        #expect(tool.accounts[1].closing != nil)
     }
 
     /// Something to do is not folded away: an unlinked account that must sign in again keeps its line.
@@ -205,8 +223,8 @@ struct UsageGlanceTests {
 
     // MARK: - Where a verdict is said
 
-    /// The verdict stands on the nearest heading over its limit: the account's line where there is
-    /// one, and only the earliest of an account's verdicts.
+    /// The verdict stands on the nearest heading over its limit: for a limit of the whole plan
+    /// that is the account's line, and only the earliest of them stands there.
     @Test func withAccountLinesTheVerdictStandsOnTheAccountsLine() throws {
         let session = window(used: 40), week = window(used: 30, weekly: true)
         let reading = usage(.codex, "a", windows: [session, week])
@@ -223,6 +241,23 @@ struct UsageGlanceTests {
         #expect(word.text == L10n.t(.usageVerdictShort, line.groups[0].limits[0].row.label, "20m"))
         #expect(word.stressed)
         #expect(line.groups.allSatisfy { $0.word == nil })
+    }
+
+    /// A limit under a model's caption is named by its kind alone, so its verdict stands on the
+    /// caption — on the account's line "Weekly" would not say which model's. This holds with an
+    /// account line over it as well as without.
+    @Test func aModelsVerdictStandsOnTheModelsCaptionEvenUnderAnAccountLine() throws {
+        let scoped = [window(used: 40, scope: "opus"), window(used: 10, weekly: true, scope: "opus")]
+        let plain = window(used: 40)
+        let reading = usage(.codex, "a", windows: [plain] + scoped)
+        let made = glance([account(reading), account(usage(.codex, "b"), name: "Side")],
+                          pace: [key(reading, scoped[0]): .depleting(at: now.addingTimeInterval(20 * 60)),
+                                 key(reading, plain): .depleting(at: now.addingTimeInterval(2 * hour))])
+        let line = try #require(made.providers.first?.accounts.first)
+        let captioned = try #require(line.groups.first { $0.caption != nil })
+        #expect(captioned.word?.text == L10n.t(.usageVerdictShort, captioned.limits[0].row.label, "20m"))
+        // The account's line carries the plan's own limit, not the model's earlier one.
+        #expect(line.word?.text == L10n.t(.usageVerdictShort, line.groups[0].limits[0].row.label, "2h"))
     }
 
     /// Without account lines the model's caption carries it; without that, the tool's own line —
@@ -252,6 +287,26 @@ struct UsageGlanceTests {
         let made = glance([account(reading)], pace: [key(reading, session): .depleting(at: now.addingTimeInterval(20))])
         let line = try #require(made.providers.first?.accounts.first)
         #expect(line.word?.text == L10n.t(.usageVerdictShort, line.groups[0].limits[0].row.label, "1m"))
+    }
+
+    // MARK: - Identity
+
+    /// Two limits equal in every field are still two rows, each with an id of its own, and a
+    /// caption's group is the same group whichever of its limits comes first.
+    @Test func equalLimitsAreTwoRowsAndGroupsKeepTheirIdentity() throws {
+        let twin = window(used: 30, weekly: true, scope: "x")
+        let line = try #require(glance([account(usage(.cursor, "cursor", windows: [twin, twin]))])
+            .providers.first?.accounts.first)
+        let limits = line.groups.flatMap(\.limits)
+        #expect(limits.count == 2)
+        #expect(Set(limits.map(\.id)).count == 2)
+        #expect(Set(line.groups.map(\.id)).count == line.groups.count)
+
+        let opus = [window(used: 10, scope: "opus"), window(used: 20, weekly: true, scope: "opus")]
+        let both = try #require(glance([account(usage(.antigravity, "a", windows: opus))]).providers.first?.accounts.first)
+        let one = try #require(glance([account(usage(.antigravity, "a", windows: [opus[1], opus[0]]))])
+            .providers.first?.accounts.first)
+        #expect(both.groups.map(\.id) == one.groups.map(\.id))
     }
 
     // MARK: - The rows

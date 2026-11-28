@@ -663,8 +663,8 @@ struct MenuView: View {
             VStack(alignment: .leading, spacing: Theme.gapRow) {
                 if tabs.effectiveTab(providers) == .usage {
                     UsageFooter(model: usage, compact: true,
-                                showsInUseLegend: usage.glance(claude: model.status, codex: codex.status,
-                                                               now: Date()).showsInUseLegend)
+                                showsInUseLegend: UsageGlance.showsInUseLegend(
+                                    for: usage.board(claude: model.status, codex: codex.status, now: Date())))
                 }
                 Divider()
                 HStack {

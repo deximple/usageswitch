@@ -50,7 +50,7 @@ public struct UsageGlance: Equatable, Sendable {
     public struct LimitGroup: Equatable, Identifiable, Sendable {
         public let id: String
         public let caption: String?
-        /// The earliest verdict under this caption, when no account line stands over it to say it.
+        /// The earliest verdict under this caption.
         public let word: Word?
         public let limits: [Limit]
     }
@@ -96,9 +96,12 @@ public struct UsageGlance: Equatable, Sendable {
                 held: (AccountUsage, UsageWindow) -> UsageBarPalette.Role?, warnAt: Double,
                 emphasis: ResetEmphasisSettings = .standard, now: Date) {
         providers = board.providers.map { tool in
-            // Nothing to show and nothing to do: not connected, not in use, sign-in fine. A line
-            // is not spent on hiding one line, so a single such account stays.
-            let foldable = tool.accounts.filter { $0.unlinked && $0.standing == nil }
+            // Nothing to show, nothing to say and nothing to do: not connected, not in use, sign-in
+            // fine, no limits and no reason of its own. A line is not spent on hiding one line, so a
+            // single such account stays.
+            let foldable = tool.accounts.filter {
+                $0.unlinked && $0.standing == nil && $0.closing == nil && $0.usage.windows.isEmpty
+            }
             let folded = foldable.count > 1 ? Set(foldable.map(\.id)) : []
             let headed = tool.accounts.count > 1
             let lines = tool.accounts.filter { !folded.contains($0.id) }.map { account in
@@ -108,20 +111,26 @@ public struct UsageGlance: Equatable, Sendable {
                                          pace: pace[key], held: held(account.usage, window),
                                          pinned: pins.contains(key), warnAt: warnAt, emphasis: emphasis)
                 }
-                return Account(account, rows: rows, headed: headed, now: now)
+                return Account(account, rows: rows, now: now)
             }
             return Provider(provider: tool.provider, accounts: lines, foldedUnlinked: folded.count,
                             showsAccountLines: headed)
         }
-        showsInUseLegend = providers.contains { tool in
-            tool.showsAccountLines && tool.accounts.contains { $0.mark == .inUse }
+        showsInUseLegend = Self.showsInUseLegend(for: board)
+    }
+
+    /// Whether the list made from `board` has an in-use dot on screen. A tool's only account has
+    /// none — there is nothing to tell it from — and an account in use is never folded away.
+    public static func showsInUseLegend(for board: UsageBoard) -> Bool {
+        board.providers.contains { tool in
+            tool.accounts.count > 1 && tool.accounts.contains { $0.standing == .inUse }
         }
     }
 }
 
 extension UsageGlance.Account {
     /// `rows` are the account's limits, one for each of its windows in order.
-    init(_ account: UsageBoardAccount, rows: [UsageBoardRow], headed: Bool, now: Date) {
+    init(_ account: UsageBoardAccount, rows: [UsageBoardRow], now: Date) {
         let usage = account.usage
         self.usage = usage
         name = account.name
@@ -144,19 +153,31 @@ extension UsageGlance.Account {
         } else {
             state = nil
         }
-        wordHelp = account.standing == .needsSignIn ? account.standingHelp : nil
+        // What to do about the word, where the pointer or VoiceOver asks: where to sign in again,
+        // or — the tool's one note about connecting a profile is not drawn in the menu — where to connect.
+        switch state?.kind {
+        case .needsSignIn: wordHelp = account.standingHelp
+        case .notLinked: wordHelp = L10n.t(.usageNotLinkedGroup)
+        default: wordHelp = nil
+        }
 
         let limits = Self.shown(zip(account.limits, rows).map { UsageGlance.Limit(id: $0.id, window: $0.window, row: $1) },
                                 windows: usage.windows, usage: usage, now: now)
         moreLimits = usage.windows.count - limits.count
-        let byID = Dictionary(limits.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let grouped = UsageText.menuGroups(limits.map(\.window), among: usage.windows).map { group in
-            (caption: group.caption,
-             limits: UsageRowIdentity.rows(group.windows, among: usage.windows).compactMap { byID[$0.id] })
-        }
+        // Each window of a group takes the first limit not yet placed that holds it, so two limits
+        // equal in every field stay two rows, each with its own id.
+        let grouped = UsageText.menuGroups(limits.map(\.window), among: usage.windows)
+            .reduce(into: (groups: [(caption: String?, limits: [UsageGlance.Limit])](), rest: limits)) { result, group in
+                let placed = group.windows.compactMap { window -> UsageGlance.Limit? in
+                    result.rest.firstIndex { $0.window == window }.map { result.rest.remove(at: $0) }
+                }
+                result.groups.append((caption: group.caption, limits: placed))
+            }.groups
 
-        // The verdict stands on the nearest heading over its limit: the account's line; with no
-        // account line, the model's caption; with neither, the tool's line — where this word is drawn.
+        // The verdict stands on the nearest heading over its limit. Under a model's caption that is
+        // the caption: the row there is named by its kind alone, so on the account's line "Weekly"
+        // would not say which model's. A limit of the whole plan has the account's line — or, for a
+        // tool with one account, the tool's line, where this account's word is drawn.
         func verdictWord(_ limits: [UsageGlance.Limit]) -> UsageGlance.Word? {
             guard let earliest = UsageVerdict.earliest(limits.compactMap(\.row.verdict)),
                   let limit = limits.first(where: { $0.row.key == earliest.windowKey }) else { return nil }
@@ -168,12 +189,14 @@ extension UsageGlance.Account {
                 stressed: earliest.stressed)
         }
         groups = grouped.map { group in
-            UsageGlance.LimitGroup(id: group.limits.first?.id ?? "", caption: group.caption,
-                                   word: headed || group.caption == nil ? nil : verdictWord(group.limits),
+            // A caption's group is the same group whichever of its limits comes first; a limit
+            // without a caption is a group of its own.
+            UsageGlance.LimitGroup(id: group.caption.map { "caption/\($0)" } ?? group.limits.first?.id ?? "",
+                                   caption: group.caption,
+                                   word: group.caption == nil ? nil : verdictWord(group.limits),
                                    limits: group.limits)
         }
-        let ownLimits = headed ? limits : grouped.filter { $0.caption == nil }.flatMap(\.limits)
-        let word = state ?? verdictWord(ownLimits)
+        let word = state ?? verdictWord(grouped.filter { $0.caption == nil }.flatMap(\.limits))
         self.word = word
 
         // The word already says why there is nothing to read: "not reporting" is not added to it.

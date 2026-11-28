@@ -54,7 +54,8 @@ struct UsageGlanceList: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(only.word.map { "\(UsageText.providerName(tool.provider)), \($0.text)" }
                                          ?? UsageText.providerName(tool.provider)))
-                .accessibilityHint(Text(L10n.t(.uiDetails)))
+                // What to do about the word where there is one to act on; else where the line goes.
+                .accessibilityHint(Text(only.wordHelp ?? L10n.t(.uiDetails)))
                 .accessibilityAddTraits(.isHeader)
         } else {
             // VoiceOver's rotor moves tool by tool.
@@ -85,7 +86,7 @@ struct UsageGlanceList: View {
         .help(L10n.t(.uiDetails))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(account.spokenLine))
-        .accessibilityHint(Text(L10n.t(.uiDetails)))
+        .accessibilityHint(Text(account.wordHelp ?? L10n.t(.uiDetails)))
     }
 
     @ViewBuilder
