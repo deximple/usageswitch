@@ -133,14 +133,39 @@ enum Theme {
     static let gapGroup: CGFloat = 24
     static let radiusCard: CGFloat = 14
     static let radiusChip: CGFloat = 6
+    /// A provider's icon in the usage list, and the gap between it and the provider's name.
+    static let providerIcon: CGFloat = 18
+    static let providerIconGap: CGFloat = 8
+    /// One step in: what belongs to a provider starts where the provider's name starts, so the
+    /// icon hangs alone in front of its group. The one nesting step the list has.
+    static let nestStep = providerIcon + providerIconGap
+    /// A small step under an account's name: its email, limits and notes start this far in.
+    static let accountStep: CGFloat = 6
+    /// Account rows (Claude and Codex tabs). A row's text stands on the column's edge, where the
+    /// text of every other tab stands; the wash that marks the current row reaches this far past
+    /// it into the margin, the way a list selection does.
+    static func rowInset(compact: Bool) -> CGFloat { compact ? 10 : 14 }
+}
 
-    static func label(for state: SnapshotState, active: Bool) -> String {
-        if active { return L10n.t(.uiStateActive) }
-        switch state {
-        case .ready: return L10n.t(.uiStateReady)
-        case .expired: return L10n.t(.uiStateExpired)
-        case .corrupt: return L10n.t(.uiStateCorrupt)
+/// The second line of an account row in the Claude and Codex tabs: the email and the word the row
+/// says about its state — the line the usage list has. Where the two do not fit side by side (the
+/// menu, with a long word), the word takes the line below instead of cutting the address.
+struct AccountEmailLine<Email: View, Word: View>: View {
+    private let email: Email
+    private let word: Word
+
+    init(@ViewBuilder email: () -> Email, @ViewBuilder word: () -> Word) {
+        self.email = email()
+        self.word = word()
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { email; word }
+            VStack(alignment: .leading, spacing: Theme.gapTight) { email; word }
         }
+        // The chosen arrangement moves with its row when a notice makes room above the list.
+        .geometryGroup()
     }
 }
 
@@ -149,11 +174,14 @@ enum Theme {
 struct Chip: View {
     let text: String
     var marker: StatusMarker? = nil
+    /// The marker's color where it is not the marker's own: the usage list marks "in use" in the
+    /// system blue of a confirmed sign-in, whatever the user's accent color is.
+    var markerTint: Color? = nil
 
     var body: some View {
         HStack(spacing: 4) {
             if let marker {
-                Image(systemName: marker.symbol).foregroundStyle(Theme.marker(marker))
+                Image(systemName: marker.symbol).foregroundStyle(markerTint ?? Theme.marker(marker))
                     .accessibilityHidden(true)
             }
             Text(text).foregroundStyle(Theme.ink)
@@ -215,10 +243,10 @@ struct ActionButtonStyle: ButtonStyle {
                 .background(shape.fill(look.background == .plate ? Theme.canvas : .clear))
                 .modifier(GlassBackdrop(shape: shape, enabled: look.background == .glass))
                 .overlay(shape.strokeBorder(focused ? tint : .clear, lineWidth: 2).padding(-3))
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+                .scaleEffect(configuration.isPressed ? Motion.pressScale(reduceMotion: reduceMotion) : 1)
                 .opacity(enabled ? 1 : 0.4)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
+                .animation(Motion.animation(.hover, reduceMotion: reduceMotion), value: hovering)
+                .animation(Motion.animation(.press, reduceMotion: reduceMotion), value: configuration.isPressed)
                 .onHover { hovering = $0 }
         }
 
@@ -228,6 +256,44 @@ struct ActionButtonStyle: ButtonStyle {
             case .tint: tint
             case .ink: Theme.ink
             }
+        }
+    }
+}
+
+/// A glyph-only button (info, rename, refresh). The glyph stands alone at rest; under the pointer
+/// it gets a wash, and what answers a click reaches past the glyph (`IconButtonLook`). The reach
+/// is taken back from the layout, so the button's neighbors stay where they are.
+struct IconButtonStyle: ButtonStyle {
+    /// False where the button is disabled only while it shows its own progress.
+    var dimsWhenDisabled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledIcon(configuration: configuration, dimsWhenDisabled: dimsWhenDisabled)
+    }
+
+    private struct StyledIcon: View {
+        let configuration: Configuration
+        let dimsWhenDisabled: Bool
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: Theme.radiusChip, style: .continuous)
+            let wash = IconButtonLook.washOpacity(hovering: hovering && enabled,
+                                                  pressed: configuration.isPressed)
+            configuration.label
+                .padding(IconButtonLook.reach)
+                .background(shape.fill(Theme.quietMuted.opacity(wash)))
+                // The keyboard's focus is drawn on the click target, as the text buttons draw theirs.
+                .overlay(shape.strokeBorder(focused ? Theme.quietMuted : .clear, lineWidth: 2))
+                .contentShape(shape)
+                .padding(-IconButtonLook.reach)
+                .opacity(enabled || !dimsWhenDisabled ? 1 : 0.4)
+                .animation(Motion.animation(.hover, reduceMotion: reduceMotion), value: hovering)
+                .animation(Motion.animation(.press, reduceMotion: reduceMotion), value: configuration.isPressed)
+                .onHover { hovering = $0 }
         }
     }
 }

@@ -36,11 +36,39 @@ struct AccountRow: View {
     /// Accounts without a custom name are named by their email, so the title follows the email's masking.
     private var title: String { revealed ? account.label : SwitcherModel.displayLabel(account) }
 
-    private var chips: some View {
-        HStack(spacing: 6) {
-            Chip(text: Theme.label(for: account.snapshot, active: account.isActive),
-                 marker: .claude(account.snapshot, active: account.isActive))
-            Text(L10n.t(.usageEnvApp)).font(Theme.small).foregroundStyle(Theme.inkMuted).fixedSize()
+    private var marker: StatusMarker { .claude(account.snapshot, active: account.isActive) }
+
+    /// What the row says about the account, in a word, and only when it differs from the ordinary
+    /// (`StatusMarker.isOrdinary`): a saved account that can be switched to says nothing, since
+    /// the Switch button already does.
+    @ViewBuilder
+    private var stateChip: some View {
+        if let word = StatusMarker.claudeWord(account.snapshot, active: account.isActive) {
+            Chip(text: L10n.t(word), marker: marker).fixedSize()
+        }
+    }
+
+    /// The email line exists only for an email that isn't already the name.
+    private var email: String? { account.email.flatMap { $0 == account.label ? nil : $0 } }
+
+    /// The second line holds the email and what the row says about it, the same order the usage
+    /// list uses. With neither there is no second line.
+    private var hasSecondLine: Bool { email != nil || !marker.isOrdinary }
+
+    @ViewBuilder
+    private func emailView(_ email: String) -> some View {
+        // The address of the account in use reads at full strength, as in the usage list.
+        let tint = account.isActive ? Theme.ink : Theme.inkMuted
+        if alwaysRevealed {
+            Text(email).font(Theme.caption).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
+        } else {
+            Button(action: onToggleEmail) {
+                Text(revealed ? email : Privacy.maskEmail(email))
+                    .font(Theme.caption).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
+            }
+            .buttonStyle(.plain)
+            .help(revealed ? L10n.t(.uiEmailHide) : L10n.t(.uiEmailShow))
+            .accessibilityLabel(revealed ? L10n.t(.uiEmailAxRevealed, email) : L10n.t(.uiEmailAxMasked))
         }
     }
 
@@ -50,7 +78,7 @@ struct AccountRow: View {
         Button { showInfo.toggle() } label: {
             Image(systemName: "info.circle").font(.system(size: 11)).foregroundStyle(Theme.inkMuted)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle())
         .accessibilityLabel(L10n.t(.uiAccountDetails))
         .popover(isPresented: $showInfo, arrowEdge: .top) {
             Text(alwaysRevealed ? account.accountUuid : Privacy.maskEmails(in: account.accountUuid))
@@ -69,7 +97,7 @@ struct AccountRow: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.inkMuted)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .disabled(busy)
             .opacity(hovering || needsName ? 1 : 0)
             .help(L10n.t(.uiRename))
@@ -80,43 +108,37 @@ struct AccountRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapTight) {
-                if compact {
-                    titleView(font: Theme.rowTitle).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) { chips; infoButton }
-                } else {
-                    HStack(spacing: 8) {
-                        titleView(font: Theme.rowTitle)
-                        renameButton
-                        chips
-                        infoButton
-                    }
-                }
-                if let email = account.email {
-                    if alwaysRevealed {
-                        Text(email).font(Theme.caption).foregroundStyle(Theme.inkMuted)
+                // line 1: the name, with Info — it tells more about the account, not about the email
+                HStack(spacing: 8) {
+                    if compact {
+                        titleView(font: Theme.rowTitle).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Button(action: onToggleEmail) {
-                            Text(revealed ? email : Privacy.maskEmail(email))
-                                .font(Theme.caption)
-                                .foregroundStyle(Theme.inkMuted)
-                        }
-                        .buttonStyle(.plain)
-                        .help(revealed ? L10n.t(.uiEmailHide) : L10n.t(.uiEmailShow))
-                        .accessibilityLabel(revealed ? L10n.t(.uiEmailAxRevealed, email) : L10n.t(.uiEmailAxMasked))
+                        titleView(font: Theme.rowTitle)
+                    }
+                    // Rename last, so the room it keeps while hidden does not part Info from the name.
+                    // The two glyphs stand two reaches apart, so a click between them is the nearer one's.
+                    HStack(spacing: IconButtonLook.sideBySideGap) {
+                        infoButton
+                        if !compact { renameButton }
                     }
                 }
-
+                // line 2: the email and what the row says about it
+                if hasSecondLine {
+                    AccountEmailLine(email: { if let email { emailView(email) } }, word: { stateChip })
+                }
             }
             Spacer(minLength: 8)
             // Fixed, so the stack sizes the button first and the name column gets the rest; a
             // button that could shrink would cap that column at half the row.
             trailing.fixedSize()
         }
-        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.horizontal, Theme.rowInset(compact: compact))
         .padding(.vertical, compact ? 8 : 12)
         .background(
             RoundedRectangle(cornerRadius: Theme.radiusCard - 4, style: .continuous)
-                .fill(account.isActive ? Theme.active.opacity(StatusPalette.currentRowOpacity) : .clear))
+                .fill(account.isActive ? Theme.active.opacity(StatusPalette.currentRowOpacity) : .clear)
+                // After a switch the mark of the current row leaves one row and arrives on another.
+                .motion(.swap, value: account.isActive))
         .onHover { hovering = $0 }
         .contextMenu {
             if let onRename {
@@ -130,17 +152,15 @@ struct AccountRow: View {
                 Button(L10n.t(.uiRemoveSaved), role: .destructive, action: onRemove).disabled(busy)
             }
         }
+        .padding(.horizontal, -Theme.rowInset(compact: compact))
         .accessibilityElement(children: .contain)
     }
 
+    /// The account in use has nothing to offer here: its row is marked by its background and says
+    /// "In use" beside the email. A third mark in the button's place would say it once more.
     @ViewBuilder
     private var trailing: some View {
-        if account.isActive {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(Theme.current)
-                .accessibilityLabel(L10n.t(.uiCurrentInUseAx))
-        } else {
+        if !account.isActive {
             switch account.snapshot {
             case .ready:
                 Button(L10n.t(.uiSwitch), action: onSwitch)
@@ -278,7 +298,7 @@ struct EnrollmentCard: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: enrollment.detectedNewLogin ? "checkmark.seal.fill" : "person.badge.clock")
                     .foregroundStyle(enrollment.detectedNewLogin ? Theme.ready : Theme.alias)
-                Text(enrollment.detectedNewLogin
+                Text(wrapping: enrollment.detectedNewLogin
                      ? L10n.t(.uiEnrollDetected, detectedName)
                      : L10n.t(.uiEnrollAwaiting))
                     .font(Theme.caption).foregroundStyle(Theme.ink)
@@ -328,7 +348,7 @@ struct BannerView: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: banner.kind == .error ? "exclamationmark.triangle.fill" : banner.kind == .success ? "checkmark.seal.fill" : "info.circle.fill")
                 .foregroundStyle(color)
-            Text(Privacy.maskEmails(in: banner.text))
+            Text(wrapping: Privacy.maskEmails(in: banner.text))
                 .font(Theme.caption)
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -443,6 +463,22 @@ struct MainView: View {
         .modifier(CodexAlertsModifier(model: codex))
     }
 
+    /// What stands above the account list: a result, progress, a sign-in that is waiting. When it
+    /// comes, grows or goes, the list makes room instead of jumping.
+    private struct Notices: Equatable {
+        let banner: SwitcherModel.Banner?
+        let steps: Int
+        let warnings: [String]
+        let awaitingLogin: Bool
+
+        var isEmpty: Bool { banner == nil && steps == 0 && warnings.isEmpty && !awaitingLogin }
+    }
+
+    private func notices(_ status: SwitcherStatus) -> Notices {
+        Notices(banner: model.banner, steps: model.steps.count, warnings: status.warnings,
+                awaitingLogin: model.phase == .awaitingLogin && model.enrollment != nil)
+    }
+
     @ViewBuilder
     private func content(_ status: SwitcherStatus) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -486,9 +522,11 @@ struct MainView: View {
                                 }
                                 if !model.steps.isEmpty { StepsView(steps: model.steps, working: model.isBusy) }
                             }
+                            .transition(.reveal)
                         }
                         if model.phase == .awaitingLogin, let enrollment = model.enrollment {
                             EnrollmentCard(model: model, status: status, enrollment: enrollment)
+                                .transition(.reveal)
                         }
                         VStack(alignment: .leading, spacing: Theme.gapRow) {
                             Text(L10n.t(.uiAccounts))
@@ -510,6 +548,7 @@ struct MainView: View {
                         }
                     }
                     .padding(Theme.gapGroup)
+                    .motion(notices(status).isEmpty ? .dismiss : .reveal, value: notices(status))
                 }
             } bar: {
                 VStack(alignment: .leading, spacing: 10) {
@@ -579,12 +618,17 @@ struct MenuView: View {
         guard let id = codex.focusedAccountID, tabs.effectiveTab(providers) == .codex,
               codex.status?.accounts.contains(where: { $0.id == id }) == true else { return }
         let jump = {
-            if reduceMotion { proxy.scrollTo(id, anchor: .center) }
-            else { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            withAnimation(Motion.animation(.value, reduceMotion: reduceMotion)) {
+                proxy.scrollTo(id, anchor: .center)
+            }
         }
         jump()
         DispatchQueue.main.async { jump() }
     }
+
+    /// The menu's side margin. The scrolling body spans the full width and takes the margin
+    /// inside, so the scroller sits in the margin and a row's wash can reach into it.
+    private static let inset: CGFloat = 14
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapRow) {
@@ -594,6 +638,7 @@ struct MenuView: View {
                     UsageListHeader(model: usage, settings: model)
                 }
             }
+            .padding(.horizontal, Self.inset)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { chromeTop = $0 }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -605,9 +650,10 @@ struct MenuView: View {
                         case .codex: CodexMenuContent(model: codex, settings: model)
                         }
                     }
+                    .padding(.horizontal, Self.inset)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { bodyHeight = $0 }
                 }
-                // -48: outer .padding(14) and the two inter-section spacings aren't measured.
+                // -48: the outer vertical padding (14) and the two inter-section spacings aren't measured.
                 .frame(height: max(0, min(bodyHeight, panelCap - chromeTop - chromeHeight - 48)))
                 .scrollIndicators(.automatic)
                 .onAppear { scrollToFocus(proxy) }
@@ -629,9 +675,10 @@ struct MenuView: View {
                         .help(model.isBusy ? L10n.t(.uiQuitHelpBusy) : L10n.t(.uiQuitHelp, ProductInfo.name))
                 }
             }
+            .padding(.horizontal, Self.inset)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { chromeHeight = $0 }
         }
-        .padding(14)
+        .padding(.vertical, Self.inset)
         .frame(width: 360)
         .background(Theme.canvas)
         .modifier(ConfirmationModifier(model: model))

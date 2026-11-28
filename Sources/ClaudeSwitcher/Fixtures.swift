@@ -188,6 +188,13 @@ enum Fixtures {
             return demo(staleUsages(), segment: .all)
         case "usage-levels":
             return demo(levelUsages(), segment: .all)
+        case "usage-motion":
+            // What moves, replayed on a loop: a read in flight, a new reading, the Guide opening
+            // and closing. Each step waits out the slowest animation at the chosen --motion-scale.
+            let model = demo(motionUsages(later: false), segment: .all)
+            model.playMotionDemo(readings: [motionUsages(later: false), motionUsages(later: true)],
+                                 step: 1.5 + 0.4 * LaunchOptions.motionScale)
+            return model
         case "usage-failed":
             return demo(staleUsages(), segment: .guide)
         case "usage-guide", "usage-guide-basis":
@@ -397,12 +404,19 @@ enum Fixtures {
 
     /// Claude weekly 75% + Fable 3%; Codex Personal 31% (pinned), Work session 92% + weekly 64%,
     /// Side session used up; Cursor plan total 30% used (synthetic total, not a split sum).
+    /// The id of a demo saved Claude account, as the registry forms it.
+    private static func savedAccountID(_ key: String) -> String {
+        accounts.first { $0.key == key }.map { "\($0.account)__\($0.org)" } ?? key
+    }
+
     private static func usages() -> [AccountUsage] {
         [
+            // The default CLI is signed in as the saved account "Personal": its reading is that
+            // account's row, not a row of its own (`ClaudeDefaultCLI`). The app is open on "Work".
             account(.claude, "cli", "CLI sign-in", .ok, toolVersion: "2.1.317", windows: [
                 window(10080, 75, resetsIn: 2 * 86400 + 4 * 3600),
                 window(10080, 3, scope: "Fable", resetsIn: 2 * 86400 + 4 * 3600),
-            ]),
+            ]).confirmedDefaultCLI(of: savedAccountID("personal")),
             account(.codex, "standard", "alex.kim@example.com", .ok, plan: "prolite",
                     toolVersion: "0.166.0-alpha.5.1", auth: .subscription,
                     identityKey: "fixture-personal", windows: [
@@ -555,6 +569,22 @@ enum Fixtures {
                     auth: .subscription, readAgo: 40 * 60, windows: [
                 window(300, 45, resetsIn: 1 * 3600 + 13 * 60),
                 window(10080, 70, resetsIn: 5 * 86400 + 7 * 3600),
+            ]),
+        ]
+    }
+
+    /// The same accounts at two readings, for the motion demo: by the later one a bar has crossed
+    /// the warning line, one has reached critical and one is used up.
+    private static func motionUsages(later: Bool) -> [AccountUsage] {
+        [
+            account(.claude, "cli", "CLI sign-in", .ok, toolVersion: "2.1.317", windows: [
+                window(300, later ? 91 : 28, resetsIn: 3 * 3600),
+                window(10080, later ? 84 : 41, resetsIn: 4 * 86400),
+            ]),
+            account(.codex, "standard", "alex.kim@example.com", .ok, plan: "prolite",
+                    auth: .subscription, windows: [
+                window(300, later ? 100 : 62, resetsIn: 1 * 3600 + 13 * 60),
+                window(10080, later ? 35 : 30, resetsIn: 5 * 86400),
             ]),
         ]
     }

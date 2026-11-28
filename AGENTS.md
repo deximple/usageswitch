@@ -2,7 +2,8 @@
 
 이 저장소에서 일하는 모든 에이전트(Claude Code, Codex, Devin, Orca가 띄운 에이전트 등)가 따르는
 단일 규칙이다. `CLAUDE.md`는 이 파일을 그대로 가져온다. 제품·디자인·개인정보의 정본은
-`PRODUCT.md`, `DESIGN.md`, `PRIVACY.md`다.
+`PRODUCT.md`, `DESIGN.md`, `PRIVACY.md`다. 화면을 만들거나 고치기 전에 `design-persona.md`를 읽는다 —
+어떤 디자이너로서 판단하는지(디터 람스의 영향을 받은 원칙, 패밀리 룩, 판단 절차)가 거기 있고, 값은 `DESIGN.md`에 있다.
 
 ## 작업 폴더는 하나
 
@@ -48,7 +49,8 @@ plutil -lint Resources/Info.plist
 ```
 
 UI를 바꿨다면 데모 픽스처(`Sources/ClaudeSwitcher/Fixtures.swift`)로 라이트·다크와
-여러 언어에서 직접 띄워 본다.
+여러 언어에서 직접 띄워 본다. 움직임을 바꿨다면 `--ui-fixture usage-motion --motion-scale 10`으로
+열 배 느리게 재생해 중간 장면을 본다(`DESIGN.md` 「움직임」).
 
 ## 제품 원칙 (요약)
 

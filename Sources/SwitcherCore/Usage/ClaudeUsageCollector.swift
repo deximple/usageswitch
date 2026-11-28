@@ -60,6 +60,34 @@ public struct ClaudeUsageCollector: Sendable {
         return finish(read.state, read.windows, toolVersion: toolVersion)
     }
 
+    /// The default CLI's reading, saying which of the saved `accounts` the CLI is signed in as when
+    /// it is one of them (`ClaudeDefaultCLI`). The CLI is asked who it is before its limits are
+    /// read and — when that answer was a saved account — again after, so a sign-in that changed
+    /// in between is no one's. With no saved account it is not asked at all. The reading itself
+    /// is what `collect()` returns either way.
+    public func collect(among accounts: [ClaudeDefaultCLI.Account]) -> AccountUsage {
+        guard !accounts.isEmpty else { return collect() }
+        let before = signedInLogin()
+        let usage = collect()
+        guard ClaudeDefaultCLI.accountID(of: before, among: accounts) != nil,
+              let accountID = ClaudeDefaultCLI.accountID(before: before, after: signedInLogin(), among: accounts)
+        else { return usage }
+        return usage.confirmedDefaultCLI(of: accountID)
+    }
+
+    /// Who the default sign-in is, as the CLI itself reports it (`claude auth status --json`): its
+    /// organization ID and email, to tell which saved account it is (`ClaudeDefaultCLI`). Nothing
+    /// of the sign-in is read from disk, and the answer is kept nowhere. nil when the CLI is
+    /// signed out, is not run here (no binary, managed settings), or its answer is not understood.
+    public func signedInLogin() -> ClaudeDefaultCLI.Login? {
+        guard let binary = binaryPaths.first(where: { UsageInstallations.isTrustworthyExecutable($0) }),
+              !managed.shuts(claudeFolder: home.appendingPathComponent(".claude", isDirectory: true))
+        else { return nil }
+        return ClaudeProfileUsageCollector.signedInLogin(
+            runner: runner, binary: binary, environment: Self.environment(for: binary, home: home),
+            workingDirectory: workingDirectory)
+    }
+
     static func readUsage(runner: any UsageProcessRunner, binary: URL,
                           environment: [String: String], workingDirectory: URL, timeout: TimeInterval,
                           now: @Sendable () -> Date) -> (state: UsageState, windows: [UsageWindow]) {

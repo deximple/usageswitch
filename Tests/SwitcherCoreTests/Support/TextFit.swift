@@ -41,11 +41,14 @@ struct TextStyle: Sendable {
         NSAttributedString(string: text, attributes: [.font: font]).size().width
     }
 
-    /// Width of an SF Symbol drawn at this font, as `Image(systemName:).font(…)` lays it out.
+    /// Width of an SF Symbol drawn at this font, as `Image(systemName:).font(…)` lays it out, rounded
+    /// up to a whole point. A symbol's size comes back rounded to the display's pixels, and a 1x main
+    /// display gave `ticket` at 11pt half a point more than the row had room for. Rounded up, the
+    /// answer is the same on every machine and never narrower than the symbol is drawn.
     func width(ofSymbol name: String) -> Double? {
         let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .regular)
         return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration).map { Double($0.size.width) }
+            .withSymbolConfiguration(configuration).map { Double($0.size.width).rounded(.up) }
     }
 }
 

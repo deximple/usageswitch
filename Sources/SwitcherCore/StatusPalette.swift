@@ -16,6 +16,11 @@ public enum StatusMarker: CaseIterable, Equatable, Sendable {
         }
     }
 
+    /// The ordinary state: a saved sign-in that works. An account row says nothing about it —
+    /// the row's own button (Switch, Open) already offers what it allows — so a chip on a row
+    /// always means "this one differs": in use, sign in again, damaged.
+    public var isOrdinary: Bool { self == .ready }
+
     public static func claude(_ snapshot: SnapshotState, active: Bool) -> StatusMarker {
         if active { return .current }
         switch snapshot {
@@ -30,6 +35,25 @@ public enum StatusMarker: CaseIterable, Equatable, Sendable {
         case .running: .current
         case .signedIn: .ready
         case .signedOut: .attention
+        }
+    }
+
+    /// The word a Claude account's row says about its state; nil for the ordinary state.
+    public static func claudeWord(_ snapshot: SnapshotState, active: Bool) -> L10nKey? {
+        if active { return .uiStateActive }
+        switch snapshot {
+        case .ready: return nil
+        case .expired: return .uiStateExpired
+        case .corrupt: return .uiStateCorrupt
+        }
+    }
+
+    /// The word a Codex account's row says about its state; nil for the ordinary state.
+    public static func codexWord(_ state: CodexAccount.State) -> L10nKey? {
+        switch state {
+        case .running: .codexStateRunning
+        case .signedIn: nil
+        case .signedOut: .codexStateSignedOut
         }
     }
 }

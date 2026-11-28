@@ -302,6 +302,16 @@ struct UsageTextTests {
         #expect(UsageText.planName("unknownplan") == "unknownplan")
         #expect(UsageText.planName(nil) == nil)
     }
+
+    /// The word beside an account's name is the same in the usage list and in the Codex tab:
+    /// "API" for an API-key profile, the plan's name for a subscription, nothing when unknown.
+    @Test func thePlanTagBesideAName() {
+        #expect(UsageText.planTag(apiKey: true, plan: nil) == "API")
+        #expect(UsageText.planTag(apiKey: true, plan: "pro") == "API")
+        #expect(UsageText.planTag(apiKey: false, plan: "prolite") == "Pro Lite")
+        #expect(UsageText.planTag(apiKey: false, plan: nil) == nil)
+        #expect(UsageText.planTag(apiKey: false, plan: "") == nil)
+    }
 }
 
 @Suite("Usage refresh policy")

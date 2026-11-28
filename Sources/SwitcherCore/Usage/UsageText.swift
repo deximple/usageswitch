@@ -212,6 +212,23 @@ public enum UsageText {
         }
     }
 
+    /// The bundle name of the provider's desktop app, whose icon stands beside the provider's name.
+    /// It names where the icon is read from and nothing else: a provider counts as installed by the
+    /// rules in `UsageInstallations`, which this does not change.
+    public static func providerAppName(_ provider: UsageProvider) -> String {
+        switch provider {
+        case .claude: return "Claude.app"
+        case .codex: return "Codex.app"
+        case .cursor: return "Cursor.app"
+        case .grok: return "Grok.app"
+        case .gemini: return "Gemini.app"
+        case .antigravity: return "Antigravity.app"
+        case .devin: return "Devin.app"
+        case .opencode: return "OpenCode.app"
+        case .copilot: return "GitHub Copilot.app"
+        }
+    }
+
     /// The account line: fixed names for the CLI and Cursor rows (no identity), emails masked
     /// unless the user chose to always show them.
     public static func accountLabel(_ usage: AccountUsage, showEmails: Bool) -> String {
@@ -233,6 +250,13 @@ public enum UsageText {
             calendar: calendar,
             timeZone: calendar.timeZone)
         return date.formatted(style)
+    }
+
+    /// The word beside an account's name, wherever the account is listed: "API" for an API-key
+    /// profile (billed per use, no plan), else the plan's name, else nothing — a plan is never
+    /// made up, and "subscription" is not a plan.
+    public static func planTag(apiKey: Bool, plan: String?) -> String? {
+        apiKey ? "API" : planName(plan)
     }
 
     /// Plan badge text: known plans get their display name, anything else shows as reported.

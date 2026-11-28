@@ -140,3 +140,38 @@ struct GlassChromeTests {
         }
     }
 }
+
+@Suite("Glyph-only buttons")
+struct IconButtonLookTests {
+    /// The glyph is small; what answers a click is not (24pt is the WCAG 2.2 target size).
+    @Test func theClickTargetReachesTwentyFourPoints() {
+        #expect(IconButtonLook.smallestGlyph + 2 * IconButtonLook.reach >= 24)
+    }
+
+    /// Two of these buttons may stand side by side only with room for both reaches between them;
+    /// the rows keep them 8pt from text, which one reach fits into.
+    @Test func theReachFitsTheGapARowLeavesBesideAGlyph() {
+        #expect(IconButtonLook.reach <= 8)
+    }
+
+    /// Two of these buttons side by side (Info and Rename on an account row) stand far enough apart
+    /// for both reaches: their click targets meet and never overlap, so a click between two glyphs
+    /// goes to the nearer one and not to whichever was drawn last.
+    @Test func twoGlyphButtonsSideBySideDoNotShareAClick() {
+        #expect(IconButtonLook.sideBySideGap >= 2 * IconButtonLook.reach)
+    }
+
+    /// Nothing is drawn behind the glyph until the pointer is on it; then it takes the quiet
+    /// button's two washes, one step each.
+    @Test func theWashAnswersThePointerInTheQuietButtonsSteps() {
+        let quiet = ActionButtonLook.Background.wash
+        #expect(IconButtonLook.washOpacity(hovering: false, pressed: false) == 0)
+        #expect(IconButtonLook.washOpacity(hovering: true, pressed: false)
+                == quiet.opacity(hovering: false, pressed: false))
+        #expect(IconButtonLook.washOpacity(hovering: true, pressed: true)
+                == quiet.opacity(hovering: true, pressed: false))
+        // Pressed wins wherever the pointer is reported.
+        #expect(IconButtonLook.washOpacity(hovering: false, pressed: true)
+                == IconButtonLook.washOpacity(hovering: true, pressed: true))
+    }
+}

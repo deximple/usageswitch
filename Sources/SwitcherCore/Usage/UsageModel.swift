@@ -163,16 +163,29 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     public let identityKey: String?
     /// Limit resets the vendor granted this account (Codex today); nil when the vendor reports none.
     public let resetCredits: UsageResetCredits?
+    /// The saved Claude account the default `claude` CLI said it is signed in as. Only the default
+    /// CLI's own reading carries it (`ClaudeUsageCollector.collect(among:)`); nil when the CLI is
+    /// none of the saved accounts, or could not say. Memory only: it is not in the snapshot.
+    public let defaultCLIAccountID: String?
 
     public init(id: String, provider: UsageProvider, accountRef: String, label: String, plan: String?,
                 windows: [UsageWindow], state: UsageState, readAt: Date, toolVersion: String?,
                 authentication: UsageAuthentication = .unknown, identityKey: String? = nil,
-                resetCredits: UsageResetCredits? = nil) {
+                resetCredits: UsageResetCredits? = nil, defaultCLIAccountID: String? = nil) {
         self.id = id; self.provider = provider; self.accountRef = accountRef; self.label = label
         self.plan = plan; self.windows = windows; self.state = state; self.readAt = readAt
         self.toolVersion = toolVersion
         self.authentication = authentication; self.identityKey = identityKey
         self.resetCredits = resetCredits
+        self.defaultCLIAccountID = defaultCLIAccountID
+    }
+
+    /// The same reading, saying which saved account the default CLI is signed in as.
+    public func confirmedDefaultCLI(of accountID: String) -> AccountUsage {
+        AccountUsage(id: id, provider: provider, accountRef: accountRef, label: label, plan: plan,
+                     windows: windows, state: state, readAt: readAt, toolVersion: toolVersion,
+                     authentication: authentication, identityKey: identityKey,
+                     resetCredits: resetCredits, defaultCLIAccountID: accountID)
     }
 
     /// The id names one saved Claude account (`claude:app:<accountUuid>__<orgUuid>`), so a previous
@@ -220,6 +233,7 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
                             plan: plan ?? previous.plan, windows: kept, state: state,
                             readAt: previous.readAt, toolVersion: toolVersion,
                             authentication: authentication, identityKey: identityKey,
-                            resetCredits: resetCredits ?? previous.resetCredits)
+                            resetCredits: resetCredits ?? previous.resetCredits,
+                            defaultCLIAccountID: defaultCLIAccountID)
     }
 }

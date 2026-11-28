@@ -33,6 +33,39 @@ struct StatusPaletteTests {
         #expect(StatusMarker.codex(.signedOut) == .attention)
     }
 
+    /// A row says its state only when it differs from the ordinary one — a saved sign-in that
+    /// works, which the row's own button already offers. Every other state is said.
+    @Test func onlyTheOrdinaryStateIsLeftUnsaid() {
+        #expect(StatusMarker.allCases.filter(\.isOrdinary) == [.ready])
+        #expect(StatusMarker.claude(.ready, active: false).isOrdinary)
+        #expect(StatusMarker.codex(.signedIn).isOrdinary)
+        #expect(!StatusMarker.claude(.ready, active: true).isOrdinary)
+        #expect(!StatusMarker.claude(.expired, active: false).isOrdinary)
+        #expect(!StatusMarker.claude(.corrupt, active: false).isOrdinary)
+        #expect(!StatusMarker.codex(.running).isOrdinary)
+        #expect(!StatusMarker.codex(.signedOut).isOrdinary)
+    }
+
+    /// The word on a row's chip. The ordinary state has none, and every other state has one: a
+    /// chip is never left out for a state that differs, nor shown for the one that doesn't.
+    @Test func everyStateButTheOrdinaryHasItsWord() {
+        for active in [false, true] {
+            for snapshot in [SnapshotState.ready, .expired, .corrupt] {
+                let word = StatusMarker.claudeWord(snapshot, active: active)
+                #expect((word == nil) == StatusMarker.claude(snapshot, active: active).isOrdinary,
+                        "\(snapshot) active \(active)")
+            }
+        }
+        for state in [CodexAccount.State.running, .signedIn, .signedOut] {
+            #expect((StatusMarker.codexWord(state) == nil) == StatusMarker.codex(state).isOrdinary, "\(state)")
+        }
+        #expect(StatusMarker.claudeWord(.ready, active: true) == .uiStateActive)
+        #expect(StatusMarker.claudeWord(.expired, active: false) == .uiStateExpired)
+        #expect(StatusMarker.claudeWord(.corrupt, active: false) == .uiStateCorrupt)
+        #expect(StatusMarker.codexWord(.running) == .codexStateRunning)
+        #expect(StatusMarker.codexWord(.signedOut) == .codexStateSignedOut)
+    }
+
     /// The current marker follows the user's accent color, which has no fixed value to hold to a ratio.
     @Test func onlyTheCurrentMarkerHasNoFixedColor() {
         for marker in StatusMarker.allCases {
@@ -220,18 +253,16 @@ struct StatusPaletteTests {
         #expect(blue & 0xFF > (blue >> 16) & 0xFF)
     }
 
-    /// The badge of a confirmed environment: a dot carries the color, the text stays at body contrast.
-    @Test("the environment dot reaches 3:1 on its badge, in light and dark")
-    func environmentDot() {
+    /// The usage list's "in use" chip: its dot is the system blue of a confirmed sign-in, whatever
+    /// the user's accent color is, and the text stays at body contrast.
+    @Test("the in-use dot reaches 3:1 on the chip's well, in light and dark")
+    func inUseDot() {
         let tint = StatusPalette.environmentMarker
-        for surface in surfaces {
-            let light = UsageBarPalette.contrast(tint.light, StatusPalette.blend(
-                tint.light, over: surface.tint.light, opacity: StatusPalette.environmentWashOpacity))
-            let dark = UsageBarPalette.contrast(tint.dark, StatusPalette.blend(
-                tint.dark, over: surface.tint.dark, opacity: StatusPalette.environmentWashOpacity))
-            #expect(light >= UsageBarPalette.minimumContrast, "\(surface.name) light \(light)")
-            #expect(dark >= UsageBarPalette.minimumContrast, "\(surface.name) dark \(dark)")
-        }
+        let well = StatusPalette.chipWell
+        let light = UsageBarPalette.contrast(tint.light, well.light)
+        let dark = UsageBarPalette.contrast(tint.dark, well.dark)
+        #expect(light >= UsageBarPalette.minimumContrast, "light \(light)")
+        #expect(dark >= UsageBarPalette.minimumContrast, "dark \(dark)")
     }
 
     @Test func blendingMixesTwoColors() {

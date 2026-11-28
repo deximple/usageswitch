@@ -4,16 +4,25 @@ import Testing
 @testable import SwitcherCore
 
 /// The menu's limit row, from DESIGN.md › "한도 행 (메뉴 목록)": window name 84 · bar ≤88 · marker +
-/// percent 58 · compact reset 52, 8pt gaps, in a 360pt menu with 14pt insets. Fonts are the ones
+/// percent 58 · compact reset 52, 8pt gaps, in a 360pt menu with 14pt insets. What belongs to a provider
+/// stands one step in (the provider's 18pt icon and the 8pt gap after it). Fonts are the ones
 /// `UsageBarRow` sets. These are copies — `limitRowContractMatchesTheViews` pins the widths to the code.
 enum MenuLimitRow {
     static let menuWidth = 360.0
     static let inset = 14.0
     static let gap = 8.0
     static var contentWidth: Double { menuWidth - 2 * inset }
+    /// The provider's icon and the gap after it: how far a provider's accounts stand in.
+    static let nestStep = 26.0
+    /// The small step under an account's name, where its limits and notes start.
+    static let accountStep = 6.0
+    /// The width of what stands under an account's name: limit rows, captions, notes.
+    static var nestedWidth: Double { contentWidth - nestStep - accountStep }
 
     static let name = TextSlot(width: 84, style: TextStyle(size: 12), minimumScale: 0.85)
     static let barMaxWidth = 88.0
+    /// The bar is the one column that gives way; under an account it keeps at least this much.
+    static let barMinWidth = 74.0
     static let percentWidth = 58.0
     /// Medium is the wider of the two weights the percent has had; what fits here fits at regular.
     static let percentStyle = TextStyle(size: 12, weight: .medium, monospacedDigits: true)
@@ -34,9 +43,14 @@ struct UIStringFitTests {
 
     @Test func limitRowColumnsFitTheMenu() {
         // name | bar | flexible spacer | percent | reset: four gaps
-        let fixed = MenuLimitRow.name.width + MenuLimitRow.barMaxWidth + MenuLimitRow.percentWidth
-            + MenuLimitRow.reset.width + 4 * MenuLimitRow.gap
-        #expect(fixed <= MenuLimitRow.contentWidth)
+        let fixed = MenuLimitRow.name.width + MenuLimitRow.percentWidth + MenuLimitRow.reset.width
+            + 4 * MenuLimitRow.gap
+        // At the menu's full content width (the Guide's own rows) the bar is whole.
+        #expect(fixed + MenuLimitRow.barMaxWidth <= MenuLimitRow.contentWidth)
+        // Under an account the name, the number and the reset keep their widths and the bar gives way,
+        // by no more than the difference between its two widths.
+        #expect(fixed + MenuLimitRow.barMinWidth <= MenuLimitRow.nestedWidth)
+        #expect(MenuLimitRow.barMinWidth <= MenuLimitRow.barMaxWidth)
     }
 
     /// "Session", "Weekly", … — every window kind, found by key so a new kind is covered.
@@ -67,10 +81,10 @@ struct UIStringFitTests {
         #expect(MenuLimitRow.name.fit(scope) != .truncates, "\(MenuLimitRow.name.describe(scope))")
     }
 
-    /// The caption is one 11pt line across the menu's content width.
+    /// The caption is one 11pt line across the width under a provider.
     @Test(arguments: Array(captionScopes))
     func groupCaptionFitsOneLine(scope: String) {
-        let caption = TextSlot(width: MenuLimitRow.contentWidth, style: TextStyle(size: 11))
+        let caption = TextSlot(width: MenuLimitRow.nestedWidth, style: TextStyle(size: 11))
         #expect(caption.fit(scope) == .fits, "\(caption.describe(scope))")
     }
 
@@ -188,46 +202,91 @@ struct UIStringFitTests {
         }
     }
 
-    /// A row wider than the menu's content wraps to a second line or squeezes its neighbours.
+    /// A row wider than the room it has wraps to a second line or squeezes its neighbours. The reset
+    /// tickets line belongs to an account, so it stands under a provider.
     @Test(arguments: MenuRow.allCases, AppLanguage.allCases)
     func menuRowFitsOneLine(row: MenuRow, language: AppLanguage) throws {
         let needed = try Self.width(of: row, in: language)
-        #expect(needed <= MenuLimitRow.contentWidth,
-                "\(language.rawValue) \(row.rawValue) needs \(needed.rounded())pt of \(MenuLimitRow.contentWidth)")
+        let room = row == .resetTickets ? MenuLimitRow.nestedWidth : MenuLimitRow.contentWidth
+        #expect(needed <= room, "\(language.rawValue) \(row.rawValue) needs \(needed.rounded())pt of \(room)")
+    }
+
+    // MARK: - Account rows of the usage list
+
+    /// The second line of an account row in the usage list (`UsageViews`): the masked email and,
+    /// beside it, what the row says about its sign-in. The longest thing a row says is "In use · App,
+    /// CLI" — a saved Claude account open in the app and answering for the default CLI. The chip is
+    /// never cut (`fixedSize`) and the email gives way in its middle, so an ordinary masked address
+    /// has to stay whole beside the longest chip. The line stands a step in under the account's name.
+    @Test(arguments: AppLanguage.allCases)
+    func usageListEmailLineFitsBesideTheLongestChip(language: AppLanguage) throws {
+        let chipStyle = TextStyle(size: 11, weight: .medium)
+        let email = TextStyle(size: 11.5).width(of: "····@work.example.com")
+        let usage = AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli", label: "CLI sign-in",
+                                 plan: nil, windows: [], state: .ok, readAt: Date(timeIntervalSince1970: 0),
+                                 toolVersion: nil)
+        let row = UsageAccountPresentation(usage: usage, name: "Work", email: "work@example.com",
+                                           environment: .app, login: .saved, badgeActive: true,
+                                           owner: .claude("a"), currentEnvironments: [.app, .cli])
+        let words: [(marker: StatusMarker, text: String)] = [
+            (.current, row.standingLabel(.inUse, language: language)),
+            (.attention, row.standingLabel(.needsSignIn, language: language)),
+        ]
+        for word in words {
+            let marker = try #require(chipStyle.width(ofSymbol: word.marker.symbol), "no symbol \(word.marker.symbol)")
+            // marker, 4pt, text, 7pt of padding either side; 6pt between the email and the chip
+            let needed = email + 6 + marker + 4 + chipStyle.width(of: word.text) + 14
+            #expect(needed <= MenuLimitRow.nestedWidth,
+                    "\(language.rawValue) \"\(word.text)\" needs \(needed.rounded())pt of \(MenuLimitRow.nestedWidth)")
+        }
     }
 
     // MARK: - Account rows of the menu
 
-    /// The state line of an account row in the menu (`AccountRow`, `CodexRow`): the state chip with its
-    /// marker, the App label and the info button, beside the row's own button. Modelled from the views
-    /// like the rows above. The chip is never cut (`fixedSize`), so a line too wide pushes the button out.
+    /// The second line of an account row in the menu (`AccountRow`, `CodexRow`): the email and the word
+    /// the row says about its state (`StatusMarker.claudeWord`, `codexWord` — none for the ordinary
+    /// state), beside the row's own button. Modelled from the views like the rows above.
+    /// The chip is never cut (`fixedSize`) and the email gives way in its middle, so an ordinary masked
+    /// address has to stay whole: side by side with the word where that fits, else with the word on
+    /// the line below (`AccountEmailLine`). Either way each line fits beside the button.
     @Test(arguments: AppLanguage.allCases)
-    func accountStateLineFitsBesideItsButton(language: AppLanguage) throws {
+    func accountEmailLineFitsBesideItsButton(language: AppLanguage) throws {
         func text(_ key: L10nKey) -> String { L10n.string(key, language: language) }
         let chipStyle = TextStyle(size: 11, weight: .medium)
-        let small = TextStyle(size: 11)
-        let info = try #require(small.width(ofSymbol: "info.circle"))
-        let current = try #require(TextStyle(size: 18).width(ofSymbol: "checkmark.circle.fill"))
-        // each state with the button its row shows; the signed-in Claude account shows a checkmark
-        let rows: [(marker: StatusMarker, state: L10nKey, button: L10nKey?)] = [
-            (.claude(.ready, active: false), .uiStateReady, .uiSwitch),
-            (.claude(.expired, active: false), .uiStateExpired, .uiRelogin),
-            (.claude(.corrupt, active: false), .uiStateCorrupt, .uiRelogin),
-            (.claude(.ready, active: true), .uiStateActive, nil),
-            (.codex(.running), .codexStateRunning, .codexShow),
-            (.codex(.signedIn), .codexStateSignedIn, .codexOpen),
-            (.codex(.signedOut), .codexStateSignedOut, .codexSignIn),
+        // a masked address as the demo accounts show it, in the caption size the line uses
+        let email = TextStyle(size: 11.5).width(of: "····@work.example.com")
+        // each state with the button its row shows; the account in use has none
+        let rows: [(marker: StatusMarker, word: L10nKey?, button: L10nKey?)] = [
+            (.claude(.ready, active: false), StatusMarker.claudeWord(.ready, active: false), .uiSwitch),
+            (.claude(.expired, active: false), StatusMarker.claudeWord(.expired, active: false), .uiRelogin),
+            (.claude(.corrupt, active: false), StatusMarker.claudeWord(.corrupt, active: false), .uiRelogin),
+            (.claude(.ready, active: true), StatusMarker.claudeWord(.ready, active: true), nil),
+            (.codex(.running), StatusMarker.codexWord(.running), .codexShow),
+            (.codex(.signedIn), StatusMarker.codexWord(.signedIn), .codexOpen),
+            (.codex(.signedOut), StatusMarker.codexWord(.signedOut), .codexSignIn),
         ]
         for row in rows {
-            let marker = try #require(chipStyle.width(ofSymbol: row.marker.symbol), "no symbol \(row.marker.symbol)")
-            // marker, 4pt, text, 7pt of padding either side
-            let chip = marker + 4 + chipStyle.width(of: text(row.state)) + 14
-            let line = chip + 6 + small.width(of: text(.usageEnvApp)) + 8 + info
-            let button = row.button.map { TextStyle(size: 12, weight: .semibold).width(of: text($0)) + 24 } ?? current
-            // 10pt of row padding either side; name column, 12, spacer of at least 8, 12, button
-            let needed = line + 12 + 8 + 12 + button
-            #expect(needed <= MenuLimitRow.contentWidth - 20,
-                    "\(language.rawValue) \(row.state.rawValue) needs \(needed.rounded())pt")
+            var chip = 0.0
+            if let word = row.word {
+                let marker = try #require(chipStyle.width(ofSymbol: row.marker.symbol), "no symbol \(row.marker.symbol)")
+                // marker, 4pt, text, 7pt of padding either side
+                chip = marker + 4 + chipStyle.width(of: text(word)) + 14
+            }
+            // The row's text spans the content width (its wash reaches past it, into the margin):
+            // name column, 12, spacer of at least 8, 12, button (12 of padding either side)
+            let button = row.button.map { TextStyle(size: 12, weight: .semibold).width(of: text($0)) + 24 + 12 + 8 + 12 } ?? 0
+            let room = MenuLimitRow.contentWidth - button
+            // the word on the line below: the email and the chip, each on its own line
+            let stacked = max(email, chip)
+            #expect(stacked <= room,
+                    "\(language.rawValue) \(row.word?.rawValue ?? "ordinary") needs \(stacked.rounded())pt of \(room.rounded())")
+            // The everyday rows keep to one line: one that says nothing, and the account in use.
+            // Only a row that asks for a sign-in may put its word below.
+            if row.word == nil || row.marker == .current {
+                let sideBySide = email + (chip > 0 ? 6 + chip : 0)
+                #expect(sideBySide <= room,
+                        "\(language.rawValue) \(row.word?.rawValue ?? "ordinary") needs \(sideBySide.rounded())pt of \(room.rounded())")
+            }
         }
     }
 
@@ -295,8 +354,36 @@ struct UIStringFitTests {
             "frame(width: \(Int(MenuLimitRow.percentWidth)), alignment: .trailing)",
             "frame(width: compact ? \(Int(MenuLimitRow.reset.width)) :",
             ".frame(width: \(Int(MenuLimitRow.menuWidth)))",
+            "providerIcon: CGFloat = 18",
+            "providerIconGap: CGFloat = 8",
+            "nestStep = providerIcon + providerIconGap",
+            ".padding(.leading, Theme.nestStep)",
+            "accountStep: CGFloat = \(Int(MenuLimitRow.accountStep))",
+            ".padding(.leading, Theme.accountStep)",
         ] {
             #expect(views.contains(literal), "no view has `\(literal)`: update MenuLimitRow and DESIGN.md with the view")
+        }
+        #expect(MenuLimitRow.nestStep == 18 + 8)
+    }
+
+    /// Info and Rename stand side by side on the Claude and the Codex account rows. Both rows take
+    /// the gap between them from Core, where a test holds it to two reaches.
+    @Test func glyphButtonsSideBySideTakeTheirGapFromCore() throws {
+        let views = try Self.viewSources()
+        let literal = "HStack(spacing: IconButtonLook.sideBySideGap)"
+        #expect(views.components(separatedBy: literal).count - 1 == 2, "expected `\(literal)` on both account rows")
+    }
+
+    /// The provider icon takes the app it is read from and the size it is drawn at from Core, so the
+    /// rule the tests hold is the one on screen.
+    @Test func providerIconFollowsTheCoreRules() throws {
+        let views = try Self.viewSources()
+        for literal in [
+            "UsageText.providerAppName(provider)",
+            "AppIconGrid.drawSize(fillingSlot: size)",
+            ".frame(width: drawn, height: drawn)",
+        ] {
+            #expect(views.contains(literal), "no view has `\(literal)`")
         }
     }
 

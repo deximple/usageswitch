@@ -305,6 +305,165 @@ struct ClaudeUsageTests {
         #expect(request.stdinLines == nil)
         #expect(request.timeout == 60)
     }
+
+    // MARK: - Who the default sign-in is
+
+    /// `claude auth status --json` as the CLI prints it for a sign-in.
+    private func statusJSON(loggedIn: Bool = true, org: String? = "org-1",
+                            email: String? = "me@example.invalid") -> String {
+        let values: [String: Any] = [
+            "loggedIn": loggedIn, "authMethod": "oauth", "apiProvider": "firstParty",
+            "analyticsDisabled": false, "projectsDirectory": "/p", "configDirectory": "/c",
+            "email": email.map { $0 as Any } ?? NSNull(), "orgId": org.map { $0 as Any } ?? NSNull(),
+            "orgName": "Org", "subscriptionType": "pro",
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The CLI itself says who it is signed in as: nothing of its sign-in is read from disk.
+    @Test func theCLIItselfSaysWhoIsSignedIn() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+        let runner = fakeRunner(answering: statusJSON(), outcome: .exited(0))
+        let login = collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home).signedInLogin()
+        #expect(login == ClaudeDefaultCLI.Login(orgID: "org-1", email: "me@example.invalid"))
+        #expect(runner.requests.count == 1)
+        let request = try #require(runner.requests.first)
+        #expect(request.executable == binary)
+        #expect(request.arguments == ClaudeProfileUsageCollector.authStatusArguments)
+        // The default sign-in: no profile folder is named.
+        #expect(request.environment["CLAUDE_CONFIG_DIR"] == nil)
+        #expect(request.workingDirectory == home)
+    }
+
+    /// Without an organization and an email there is nothing to compare an account with.
+    @Test func aSignInThatCannotBeNamedIsNoSignIn() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+        let answers: [(String, UsageProcessResult.Outcome)] = [
+            (statusJSON(loggedIn: false), .exited(0)),
+            (statusJSON(org: nil), .exited(0)),
+            (statusJSON(email: nil), .exited(0)),
+            ("not json", .exited(0)),
+            (statusJSON(), .timedOut),
+        ]
+        for (answer, outcome) in answers {
+            let runner = fakeRunner(answering: answer, outcome: outcome)
+            #expect(collector(home: home, binaryPaths: [binary], runner: runner,
+                              workingDirectory: home).signedInLogin() == nil, "\(answer.prefix(30)) \(outcome)")
+        }
+    }
+
+    /// Where the usage read is not run, the question is not asked either.
+    @Test func theCLIIsNotAskedWhereItIsNotRun() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let noBinary = fakeRunner(answering: statusJSON(), outcome: .exited(0))
+        #expect(collector(home: home, binaryPaths: [], runner: noBinary, workingDirectory: home).signedInLogin() == nil)
+        #expect(noBinary.requests.isEmpty)
+
+        let binary = try makeBinary(home: home)
+        let folder = home.appendingPathComponent("managed", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("managed-settings.json"))
+        let managed = fakeRunner(answering: statusJSON(), outcome: .exited(0))
+        #expect(collector(home: home, binaryPaths: [binary], runner: managed, managedFolder: folder,
+                          workingDirectory: home).signedInLogin() == nil)
+        #expect(managed.requests.isEmpty)
+    }
+
+    // MARK: - The reading says which saved account the CLI is
+
+    private let saved = [
+        ClaudeDefaultCLI.Account(id: "u1__org-1", orgUuid: "org-1", email: "me@example.invalid"),
+        ClaudeDefaultCLI.Account(id: "u2__org-2", orgUuid: "org-2", email: "other@example.invalid"),
+    ]
+
+    /// Answers `auth status` with `statuses` in turn (the last one again after that) and the usage
+    /// read with the 2.1.317 screen.
+    private func signInRunner(statuses: [String],
+                              usageOutcome: UsageProcessResult.Outcome = .stopped) -> FakeUsageRunner {
+        let runner = FakeUsageRunner()
+        let asked = LockedBox(0)
+        runner.respond = { request in
+            guard request.arguments == ClaudeProfileUsageCollector.authStatusArguments else {
+                return UsageProcessResult(lines: Self.lines(UsageFixture.claude_2_1_317), outcome: usageOutcome)
+            }
+            let index = asked.get()
+            asked.set(index + 1)
+            return UsageProcessResult(lines: Self.lines(statuses[min(index, statuses.count - 1)]),
+                                      outcome: .exited(0))
+        }
+        return runner
+    }
+
+    private func isAuthStatus(_ request: UsageProcessRequest) -> Bool {
+        request.arguments == ClaudeProfileUsageCollector.authStatusArguments
+    }
+
+    /// Asked before and after the limits are read; both answers name the same saved account, and
+    /// the reading says so. The reading itself is what a plain read returns.
+    @Test func theReadingSaysWhichSavedAccountTheCLIIs() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+        let runner = signInRunner(statuses: [statusJSON()])
+        let usage = collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home)
+            .collect(among: saved)
+        #expect(runner.requests.map(isAuthStatus) == [true, false, true])
+        #expect(usage.defaultCLIAccountID == "u1__org-1")
+        let plain = collector(home: home, binaryPaths: [binary], runner: fakeRunner(answering: UsageFixture.claude_2_1_317),
+                              workingDirectory: home).collect()
+        #expect(usage.id == plain.id)
+        #expect(usage.windows == plain.windows)
+        #expect(usage.state == .ok)
+    }
+
+    /// With no saved account there is nothing to compare an answer with, so the CLI is not asked.
+    @Test func withNoSavedAccountTheCLIIsNotAskedWhoItIs() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let runner = signInRunner(statuses: [statusJSON()])
+        let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                              workingDirectory: home).collect(among: [])
+        #expect(runner.requests.map(isAuthStatus) == [false])
+        #expect(usage.defaultCLIAccountID == nil)
+        #expect(usage.state == .ok)
+    }
+
+    /// A sign-in that is none of the saved accounts is not asked a second time.
+    @Test func aSignInThatIsNoSavedAccountIsAskedOnce() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let runner = signInRunner(statuses: [statusJSON(org: "org-9")])
+        let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                              workingDirectory: home).collect(among: saved)
+        #expect(runner.requests.map(isAuthStatus) == [true, false])
+        #expect(usage.defaultCLIAccountID == nil)
+        #expect(usage.state == .ok)
+    }
+
+    /// The sign-in changed while the limits were being read: the reading is no saved account's.
+    @Test func aSignInThatChangedDuringTheReadIsNoOnes() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let changed = statusJSON(org: "org-2", email: "other@example.invalid")
+        for after in [changed, statusJSON(loggedIn: false), "not json"] {
+            let runner = signInRunner(statuses: [statusJSON(), after])
+            let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                                  workingDirectory: home).collect(among: saved)
+            #expect(runner.requests.map(isAuthStatus) == [true, false, true])
+            #expect(usage.defaultCLIAccountID == nil, "\(after.prefix(40))")
+            #expect(usage.state == .ok)
+        }
+    }
+
+    /// The CLI said who it is both times but its limits could not be read: the failed reading
+    /// still says whose it is, so the account's row can say why.
+    @Test func aReadThatFailedStillSaysWhoseItIs() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let runner = signInRunner(statuses: [statusJSON()], usageOutcome: .timedOut)
+        let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                              workingDirectory: home).collect(among: saved)
+        #expect(usage.state == .failed(.timeout))
+        #expect(usage.defaultCLIAccountID == "u1__org-1")
+    }
 }
 
 final class LockedBox<Value>: @unchecked Sendable {

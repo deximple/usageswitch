@@ -1,0 +1,196 @@
+import Foundation
+import Testing
+@testable import SwitcherCore
+
+@Suite("The default CLI sign-in is shown on the saved account it is, not on a row of its own")
+struct UsageDefaultCLIPresentationTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func account(_ id: String, name: String, email: String, active: Bool = false) -> AccountStatus {
+        AccountStatus(id: id, label: name, customName: name, defaultName: email, email: email,
+                      accountUuid: "u-\(id)", orgUuid: "o-\(id)", isActive: active,
+                      snapshot: .ready, capturedAt: nil, sessionExpiresAt: nil)
+    }
+
+    private func status(_ accounts: [AccountStatus]) -> SwitcherStatus {
+        let active = accounts.first(where: \.isActive)
+        let claude = ClaudeStatus(installed: true, running: active != nil, pid: 1, version: "1",
+                                  activeAccountUuid: active?.accountUuid, activeOrgUuid: active?.orgUuid,
+                                  activeEmail: active?.email, codeSessions: 0)
+        return SwitcherStatus(claude: claude, accounts: accounts, relaunchers: [], suspendedRelaunchers: [],
+                              originalBackup: nil, pendingJournal: false, nativeMultiAccount: false, warnings: [])
+    }
+
+    private func reading(_ ref: String, state: UsageState = .ok, age: TimeInterval = 0,
+                         cliAccount: String? = nil) -> AccountUsage {
+        let window = UsageWindow(durationMinutes: 300, usedPercent: 40, resetsAt: now.addingTimeInterval(3600))
+        return AccountUsage(id: "claude:\(ref)", provider: .claude, accountRef: ref, label: "CLI sign-in",
+                            plan: nil, windows: state == .ok ? [window] : [], state: state,
+                            readAt: now.addingTimeInterval(-age), toolVersion: nil,
+                            defaultCLIAccountID: cliAccount)
+    }
+
+    private func presentations(_ readings: [AccountUsage], _ accounts: [AccountStatus]) -> [UsageAccountPresentation] {
+        UsagePresentations.accounts(
+            readings: readings,
+            installations: [UsageInstallation(provider: .claude, cli: URL(fileURLWithPath: "/bin/x"), app: nil)],
+            claude: status(accounts), codex: nil, now: now)
+    }
+
+    /// The CLI's reading is the account's: one row, under the account's own name and email, in the
+    /// account's place in the list.
+    @Test func theSignInIsShownOnItsAccount() throws {
+        let accounts = [account("a", name: "Personal", email: "me@example.com"),
+                        account("b", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", cliAccount: "b")], accounts)
+        #expect(out.map(\.name) == ["Personal", "Work"])
+        let work = try #require(out.last)
+        #expect(work.usage.id == "claude:cli")
+        #expect(!work.usage.windows.isEmpty)
+        #expect(work.email == "work@example.com")
+        #expect(work.owner == .claude("b"))
+        #expect(work.badgeActive)
+        #expect(work.currentEnvironments == [.cli])
+        // The other account is untouched, and nothing is said about it.
+        #expect(out[0].usage.id == "claude:app:a")
+        #expect(out[0].currentEnvironments.isEmpty)
+    }
+
+    /// Open in the app and signed in on the CLI: both are said, on the one row.
+    @Test func anAccountCanBeInUseInBothPlaces() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com", active: true)]
+        let out = presentations([reading("cli", cliAccount: "a")], accounts)
+        #expect(out.count == 1)
+        #expect(out[0].currentEnvironments == [.app, .cli])
+    }
+
+    /// An account with a CLI profile of its own keeps showing that profile's reading — the one its
+    /// pins and the menu bar choice hold on to. The CLI's reading of the same account is not listed
+    /// beside it; the row only says the CLI is in use there.
+    @Test func anAccountWithItsOwnProfileKeepsItsOwnReading() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", cliAccount: "a"), reading("app:a")], accounts)
+        #expect(out.count == 1)
+        #expect(out[0].usage.id == "claude:app:a")
+        #expect(out[0].currentEnvironments == [.cli])
+    }
+
+    /// The profile could not be read and the CLI could: the row shows what was read just now
+    /// rather than the profile's last known numbers.
+    @Test func whenTheProfileCannotBeReadTheSignInsReadingIsShown() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", cliAccount: "a"), reading("app:a", state: .failed(.timeout))],
+                                accounts)
+        #expect(out.count == 1)
+        #expect(out[0].usage.id == "claude:cli")
+        #expect(out[0].usage.state == .ok)
+    }
+
+    /// Neither could be read: the account's own reading, which is the one that keeps last known numbers.
+    @Test func whenNeitherReadsTheAccountsOwnReadingIsShown() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", state: .failed(.timeout), cliAccount: "a"),
+                                 reading("app:a", state: .failed(.timeout))], accounts)
+        #expect(out.count == 1)
+        #expect(out[0].usage.id == "claude:app:a")
+    }
+
+    /// The CLI said who it is but its limits could not be read: the account's row says why, and
+    /// still says the CLI is in use there — that much was confirmed just now.
+    @Test func aSignInWhoseLimitsCouldNotBeReadIsStillInUse() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", state: .failed(.timeout), cliAccount: "a")], accounts)
+        #expect(out.count == 1)
+        #expect(out[0].usage.id == "claude:cli")
+        #expect(out[0].usage.state == .failed(.timeout))
+        #expect(out[0].currentEnvironments == [.cli])
+    }
+
+    /// Only the default CLI's reading says whose sign-in it is. A profile reading is its own account's.
+    @Test func onlyTheDefaultCLIsReadingCarriesTheSignIn() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com"),
+                        account("b", name: "Home", email: "home@example.com")]
+        let out = presentations([reading("app:a", cliAccount: "b"), reading("app:b")], accounts)
+        #expect(out.map(\.usage.id) == ["claude:app:a", "claude:app:b"])
+        #expect(out.allSatisfy { $0.currentEnvironments.isEmpty })
+    }
+
+    /// A sign-in that is none of the saved accounts keeps its own row, as before.
+    @Test func anUnknownSignInKeepsItsOwnRow() {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let unknown = presentations([reading("cli")], accounts)
+        #expect(unknown.map(\.usage.id) == ["claude:cli", "claude:app:a"])
+        #expect(unknown[0].owner == nil)
+        // An account that is no longer saved cannot carry the reading either.
+        let gone = presentations([reading("cli", cliAccount: "zz")], accounts)
+        #expect(gone.map(\.usage.id) == ["claude:cli", "claude:app:a"])
+    }
+
+    /// An old reading still belongs to the account, but it no longer says the CLI is in use there.
+    @Test func anAgedReadingIsNotInUse() {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let out = presentations([reading("cli", age: UsagePresentations.verifiedAgeLimit + 1, cliAccount: "a")],
+                                accounts)
+        #expect(out.count == 1)
+        #expect(out[0].usage.id == "claude:cli")
+        #expect(out[0].currentEnvironments.isEmpty)
+        #expect(!out[0].badgeActive)
+    }
+
+    /// "In use" and its places are one fact told two ways.
+    @Test func inUseMeansInUseSomewhere() {
+        let accounts = [account("a", name: "Personal", email: "me@example.com", active: true),
+                        account("b", name: "Work", email: "work@example.com")]
+        for row in presentations([reading("cli", cliAccount: "b")], accounts)
+            + presentations([reading("cli")], accounts) {
+            #expect(row.badgeActive == !row.currentEnvironments.isEmpty, "\(row.name)")
+        }
+    }
+
+    /// With the account's own profile also read, the CLI's reading of the same sign-in is on no row.
+    /// It is a second reading of one sign-in, and what the list leaves out must not speak on its
+    /// own elsewhere: no second alert, no second entry among the menu bar's choices.
+    @Test func theReadingTheListLeavesOutIsKnown() {
+        let both = [reading("app:b"), reading("cli", cliAccount: "b")]
+        #expect(ClaudeDefaultCLI.unshown(both, savedAccountIDs: ["a", "b"]) == ["claude:cli"])
+    }
+
+    /// The CLI's reading is the one on the row when the account has no reading of its own, or its
+    /// own could not be read.
+    @Test func theReadingOnTheRowIsNotLeftOut() {
+        let saved: Set<String> = ["a", "b"]
+        #expect(ClaudeDefaultCLI.unshown([reading("cli", cliAccount: "b")], savedAccountIDs: saved).isEmpty)
+        let ownFailed = [reading("app:b", state: .notReporting), reading("cli", cliAccount: "b")]
+        #expect(ClaudeDefaultCLI.unshown(ownFailed, savedAccountIDs: saved).isEmpty)
+    }
+
+    /// A sign-in that is no saved account keeps its own row, and so does one nobody answered for.
+    @Test func aSignInThatIsNoSavedAccountIsNotLeftOut() {
+        let saved: Set<String> = ["a", "b"]
+        #expect(ClaudeDefaultCLI.unshown([reading("app:b"), reading("cli", cliAccount: "z")], savedAccountIDs: saved).isEmpty)
+        #expect(ClaudeDefaultCLI.unshown([reading("app:b"), reading("cli")], savedAccountIDs: saved).isEmpty)
+    }
+
+    /// What `unshown` names is exactly what the list has no row for.
+    @Test func theLeftOutReadingIsTheOneWithoutARow() {
+        let accounts = [account("a", name: "Personal", email: "me@example.com"),
+                        account("b", name: "Work", email: "work@example.com")]
+        for readings in [[reading("app:b"), reading("cli", cliAccount: "b")],
+                         [reading("app:b", state: .notReporting), reading("cli", cliAccount: "b")],
+                         [reading("cli", cliAccount: "b")],
+                         [reading("app:b"), reading("cli")]] {
+            let shown = Set(presentations(readings, accounts).map(\.id))
+            let unshown = ClaudeDefaultCLI.unshown(readings, savedAccountIDs: Set(accounts.map(\.id)))
+            #expect(Set(readings.map(\.id)).subtracting(shown).intersection(["claude:cli"]) == unshown)
+        }
+    }
+
+    /// An account that shows the default CLI's usage is linked to a CLI quota: it is not told otherwise.
+    @Test func anAccountCarryingTheSignInIsNotCalledUnlinked() throws {
+        let accounts = [account("a", name: "Work", email: "work@example.com")]
+        let carried = try #require(presentations([reading("cli", cliAccount: "a")], accounts).first)
+        #expect(!UsagePresentations.claudeAppUnlinked(usage: carried.usage, boundAccountIDs: []))
+        let plain = try #require(presentations([reading("cli")], accounts).last)
+        #expect(UsagePresentations.claudeAppUnlinked(usage: plain.usage, boundAccountIDs: []))
+    }
+}

@@ -99,6 +99,15 @@ struct UsagePresentationTests {
         #expect(UsageText.providerName(.antigravity) == "Antigravity")
         #expect(UsageText.providerGlyph(.antigravity) == "sparkles")
     }
+
+    @Test("each provider names the desktop app its icon is read from", arguments: [
+        (UsageProvider.claude, "Claude.app"), (.codex, "Codex.app"), (.cursor, "Cursor.app"),
+        (.grok, "Grok.app"), (.gemini, "Gemini.app"), (.antigravity, "Antigravity.app"),
+        (.devin, "Devin.app"), (.opencode, "OpenCode.app"), (.copilot, "GitHub Copilot.app"),
+    ])
+    func providerAppName(provider: UsageProvider, app: String) {
+        #expect(UsageText.providerAppName(provider) == app)
+    }
 }
 
 @Suite("Usage name draft")

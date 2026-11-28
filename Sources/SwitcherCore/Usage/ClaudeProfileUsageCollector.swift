@@ -216,6 +216,18 @@ public struct ClaudeProfileUsageCollector: Sendable {
         return .status(status)
     }
 
+    /// The organization ID and email of a signed-in status, read with the same command and the
+    /// same parser for the default sign-in (`ClaudeUsageCollector.signedInLogin`).
+    static func signedInLogin(runner: any UsageProcessRunner, binary: URL,
+                              environment: [String: String], workingDirectory: URL) -> ClaudeDefaultCLI.Login? {
+        guard case .status(let status) = authStatus(runner: runner, binary: binary, environment: environment,
+                                                    workingDirectory: workingDirectory),
+              status.loggedIn, let orgID = status.orgId, let email = status.email,
+              !orgID.isEmpty, !email.isEmpty
+        else { return nil }
+        return ClaudeDefaultCLI.Login(orgID: orgID, email: email)
+    }
+
     /// The sign-in status command this collector runs.
     public static let authStatusArguments = ["auth", "status", "--json"]
 

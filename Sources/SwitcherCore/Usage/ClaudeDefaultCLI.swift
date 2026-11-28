@@ -1,0 +1,81 @@
+import Foundation
+
+/// The default `claude` CLI is signed in as someone. When that someone is one of the saved Claude
+/// accounts, the list shows one row for the account, not a second, nameless "CLI sign-in" row
+/// repeating its numbers (`UsagePresentations.accounts`).
+///
+/// Nothing is linked on a guess. The CLI itself says who it is signed in as (`claude auth status`),
+/// before and after its limits are read, and an account is that sign-in only when the organization
+/// ID and the email both match both times. What the CLI said is compared in memory and kept nowhere.
+///
+/// Only the list folds. The readings stay as they were read — the CLI's keeps its id, and a saved
+/// account's own CLI profile is still read — so a pin, an alert or the menu bar choice that holds
+/// on to a reading keeps holding on to it.
+public enum ClaudeDefaultCLI {
+    /// Who the default CLI says it is signed in as.
+    public struct Login: Equatable, Sendable {
+        public let orgID: String
+        public let email: String
+
+        public init(orgID: String, email: String) {
+            self.orgID = orgID
+            self.email = email
+        }
+    }
+
+    /// A saved Claude account, as far as the comparison needs it.
+    public struct Account: Equatable, Sendable {
+        public let id: String
+        public let orgUuid: String
+        public let email: String?
+
+        public init(id: String, orgUuid: String, email: String?) {
+            self.id = id
+            self.orgUuid = orgUuid
+            self.email = email
+        }
+    }
+
+    /// The saved account the CLI is signed in as: same organization ID and same email, the email
+    /// compared without regard to case. nil when either is missing on either side, and when the
+    /// answer fits more than one saved account — choosing between them would be a guess.
+    public static func accountID(of login: Login?, among accounts: [Account]) -> String? {
+        guard let login, !login.orgID.isEmpty, !login.email.isEmpty else { return nil }
+        let matches = accounts.filter { account in
+            guard let email = account.email, !email.isEmpty, account.orgUuid == login.orgID else { return false }
+            return email.caseInsensitiveCompare(login.email) == .orderedSame
+        }
+        return matches.count == 1 ? matches[0].id : nil
+    }
+
+    /// The saved account the CLI was signed in as for the whole read. The CLI is asked before and
+    /// after its limits are read, and both answers have to name the account: a sign-in that
+    /// changed in between would put one account's limits on another account's row.
+    public static func accountID(before: Login?, after: Login?, among accounts: [Account]) -> String? {
+        guard let id = accountID(of: before, among: accounts),
+              id == accountID(of: after, among: accounts) else { return nil }
+        return id
+    }
+
+    /// The reading the account's one row shows. Its own CLI profile's when that read — the reading
+    /// the row always showed. When the profile could not be read, or there is none, the default
+    /// CLI's reading of the same account if that read. With neither read, the account's own again:
+    /// it is the one that keeps last known numbers.
+    public static func reading(own: AccountUsage?, cli: AccountUsage?) -> AccountUsage? {
+        [own, cli].compactMap { $0 }.first { $0.state == .ok } ?? own ?? cli
+    }
+
+    /// The ids of the readings the list has no row for: the default CLI's, when it is signed in as
+    /// a saved account whose row shows that account's own reading. One sign-in was then read twice.
+    /// The reading stays as it was read, but it does not speak a second time on its own — no alert
+    /// besides the row's, no entry of its own among the menu bar's choices.
+    public static func unshown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> Set<String> {
+        let hidden = readings.filter { cli in
+            guard cli.provider == .claude, cli.accountRef == "cli",
+                  let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account) else { return false }
+            let own = readings.first { $0.id == "claude:app:\(account)" }
+            return reading(own: own, cli: cli)?.id != cli.id
+        }
+        return Set(hidden.map(\.id))
+    }
+}
