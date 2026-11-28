@@ -36,8 +36,11 @@ struct UsageBar: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 track
-                if let left, left > 0 {
+                // The fill stays in place at zero width, so a new reading moves it from where it
+                // was — out of empty included — instead of putting a new one there.
+                if let left {
                     fill.frame(width: proxy.size.width * CGFloat(left) / 100)
+                        .opacity(left > 0 ? 1 : 0)
                 }
             }
         }

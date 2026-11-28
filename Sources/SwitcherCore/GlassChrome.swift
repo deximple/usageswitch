@@ -101,3 +101,24 @@ public struct ActionButtonLook: Equatable, Sendable {
                   verticalPadding: small ? 4 : 6.5)
     }
 }
+
+/// How a glyph-only button (info, rename, refresh) is drawn, as plain data like `ActionButtonLook`:
+/// the glyph alone at rest, a wash under the pointer, and a click target larger than the glyph.
+public enum IconButtonLook {
+    /// How far the click target and the wash reach past the glyph on every side, in points. The
+    /// reach is taken back from the layout, so the button's neighbors stay where they are.
+    public static let reach: Double = 6
+    /// The smallest glyph these buttons draw: the info and rename symbols, set at 11pt, are about
+    /// 12pt across.
+    public static let smallestGlyph: Double = 12
+    /// How far apart two of these buttons stand side by side: room for both reaches, so their
+    /// click targets meet and never overlap.
+    public static let sideBySideGap: Double = 12
+
+    /// How strongly the wash is drawn: nothing at rest, then the quiet button's two steps.
+    public static func washOpacity(hovering: Bool, pressed: Bool) -> Double {
+        let quiet = ActionButtonLook.Background.wash
+        if pressed { return quiet.opacity(hovering: true, pressed: false) }
+        return hovering ? quiet.opacity(hovering: false, pressed: false) : 0
+    }
+}

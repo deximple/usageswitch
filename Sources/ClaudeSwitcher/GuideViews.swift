@@ -15,7 +15,7 @@ struct GuideOutlookView: View {
                         .foregroundStyle(Theme.usageWarn)
                         .accessibilityHidden(true)
                 }
-                Text(line.text)
+                Text(wrapping: line.text)
                     .foregroundStyle(line.basis == .recentPace ? Theme.ink : Theme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -31,7 +31,7 @@ struct GuideNoteLines: View {
 
     var body: some View {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-            Text(line).font(.system(size: 12)).foregroundStyle(Theme.inkMuted)
+            Text(wrapping: line).font(.system(size: 12)).foregroundStyle(Theme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -47,7 +47,7 @@ struct GuideBasisView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapTight) {
             ForEach(Array(explanation.empty.enumerated()), id: \.offset) { index, line in
-                Text(line).font(.system(size: index == 0 ? 13 : 12))
+                Text(wrapping: line).font(.system(size: index == 0 ? 13 : 12))
                     .foregroundStyle(index == 0 ? Theme.ink : Theme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -58,7 +58,7 @@ struct GuideBasisView: View {
                                 isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: Theme.gapTight) {
                         ForEach(Array(explanation.compared.enumerated()), id: \.offset) { index, line in
-                            row(Text("\(index + 1). ").monospacedDigit() + Text(line),
+                            row(Text("\(index + 1). ").monospacedDigit() + Text(wrapping: line),
                                 tint: index == 0 ? Theme.ink : Theme.inkMuted)
                         }
                         if !explanation.leftOut.isEmpty {
@@ -68,7 +68,7 @@ struct GuideBasisView: View {
                                     .padding(.top, Theme.gapTight)
                             }
                             ForEach(Array(explanation.leftOut.enumerated()), id: \.offset) { _, text in
-                                row(Text(text), tint: Theme.inkMuted)
+                                row(Text(wrapping: text), tint: Theme.inkMuted)
                             }
                         }
                         if !explanation.compared.isEmpty {

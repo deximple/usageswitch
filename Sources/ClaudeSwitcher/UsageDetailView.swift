@@ -73,7 +73,8 @@ struct UsageDetailView: View {
                     .font(.system(size: 12)).foregroundStyle(Theme.inkMuted)
             }
         }
-        let savedApp = p.usage.provider == .claude && p.usage.accountRef.hasPrefix("app:")
+        // A saved Claude account, whichever reading stands for it (its own, or the default CLI's).
+        let savedApp = savedClaudeAccountID(p) != nil
         if savedApp {
             if !model.isDemo, let accountID = savedClaudeAccountID(p),
                let account = model.status?.accounts.first(where: { $0.id == accountID }) {
@@ -111,7 +112,7 @@ struct UsageDetailView: View {
                         .font(.system(size: 12)).foregroundStyle(Theme.quietAccent)
                         .accessibilityLabel(Text("\(displayedName(p)), \(L10n.t(.uiClaudeProfileConnect))"))
                 }
-            } else {
+            } else if p.usage.defaultCLIAccountID == nil {
                 Text(L10n.t(.usageNotLinked)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if let reason = UsageText.reason(for: p.usage) {
@@ -128,11 +129,11 @@ struct UsageDetailView: View {
         } else if let reason = UsageText.reason(for: p.usage) {
             Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        ForEach(p.usage.windows, id: \.self) { w in
-            UsageBarRow(usage: p.usage, window: w, settings: model, now: Date(),
+        ForEach(UsageRowIdentity.rows(p.usage.windows, among: p.usage.windows)) { row in
+            UsageBarRow(usage: p.usage, window: row.window, settings: model, now: Date(),
                         compact: false, stacked: true,
-                        pace: usage.pace[UsagePriority.key(p.usage, w)],
-                        held: usage.heldBarRole(p.usage, w))
+                        pace: usage.pace[UsagePriority.key(p.usage, row.window)],
+                        held: usage.heldBarRole(p.usage, row.window))
         }
         if p.usage.windows.isEmpty && !savedApp
             && !UsageCollection.canConnect(p.usage, enabledProviders: model.enabledUsageProviders) {
@@ -188,9 +189,11 @@ struct UsageDetailView: View {
         }
     }
 
+    /// The saved account the row belongs to. Read from the row's owner, not from the reading's
+    /// own reference: the default CLI's reading stands for a saved account too.
     private func savedClaudeAccountID(_ p: UsageAccountPresentation) -> String? {
-        guard p.usage.accountRef.hasPrefix("app:") else { return nil }
-        return String(p.usage.accountRef.dropFirst("app:".count))
+        guard case .claude(let id) = p.owner else { return nil }
+        return id
     }
 
     private func connectProfile(for account: AccountStatus) {

@@ -107,16 +107,10 @@ struct CodexRow: View {
     var focused = false
     @State private var hovering = false
 
-    private var stateText: String {
-        switch account.state {
-        case .running: return L10n.t(.codexStateRunning)
-        case .signedIn: return L10n.t(.codexStateSignedIn)
-        case .signedOut: return L10n.t(.codexStateSignedOut)
-        }
-    }
-
     private var title: String { revealed ? account.label : SwitcherModel.displayName(account.label) }
     private var titleIsMasked: Bool { SwitcherModel.displayName(account.label) != account.label }
+    /// A running account, or the one the Guide pointed at.
+    private var highlighted: Bool { account.state == .running || focused }
 
     @ViewBuilder
     private func titleView(font: Font) -> some View {
@@ -138,7 +132,7 @@ struct CodexRow: View {
         Button { showInfo.toggle() } label: {
             Image(systemName: "info.circle").font(.system(size: 11)).foregroundStyle(Theme.inkMuted)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle())
         .accessibilityLabel(L10n.t(.uiAccountDetails))
         .popover(isPresented: $showInfo, arrowEdge: .top) {
             Text(alwaysRevealed ? account.homePath : Privacy.maskEmails(in: account.homePath))
@@ -147,82 +141,104 @@ struct CodexRow: View {
         }
     }
 
-    /// Chips hold only what must stay on one line: the readable state (fixed so a long
-    /// locale never starves it) and the App source marker. Billing moves to its own line.
-    private var chips: some View {
-        HStack(spacing: 6) {
-            Chip(text: stateText, marker: .codex(account.state))
-                .layoutPriority(1).fixedSize()
-            Text(L10n.t(.usageEnvApp)).font(Theme.small).foregroundStyle(Theme.inkMuted).fixedSize()
+    private var marker: StatusMarker { .codex(account.state) }
+
+    /// What the row says about the account, in a word, and only when it differs from the ordinary
+    /// (`StatusMarker.isOrdinary`): a signed-in account says nothing, since Open already does.
+    @ViewBuilder
+    private var stateChip: some View {
+        if let word = StatusMarker.codexWord(account.state) {
+            Chip(text: L10n.t(word), marker: marker).fixedSize()
         }
     }
 
-    /// Billing never competes for chip-row width: nil/unknown identity shows nothing,
-    /// API keys are billed separately, subscriptions name their plan when one exists.
-    private var billingText: String? {
-        switch account.identity?.mode {
-        case .apiKey:
-            return L10n.t(.usageAuthApi)
-        case .chatgpt:
-            guard let plan = account.identity?.plan, !plan.isEmpty else {
-                return L10n.t(.usageAuthSubscription)
+    /// The word beside the name, as the usage list writes it: the plan, or "API" for an API key.
+    private var planTag: String? {
+        UsageText.planTag(apiKey: account.identity?.mode == .apiKey,
+                          plan: account.identity?.mode == .chatgpt ? account.identity?.plan : nil)
+    }
+
+    @ViewBuilder
+    private var planView: some View {
+        if let planTag {
+            let tag = Text(planTag).font(Theme.small).foregroundStyle(Theme.inkMuted).lineLimit(1).fixedSize()
+            if account.identity?.mode == .apiKey {
+                // What "API" means for the bill is one pointer away, not a line on every such row.
+                tag.help(L10n.t(.usageAuthApi))
+            } else {
+                tag
             }
-            // The same display name the Usage tab shows ("Pro Lite", not "Prolite").
-            return L10n.t(.usageAuthSubscription) + " · " + (UsageText.planName(plan) ?? plan)
-        case .unknown, .none:
-            return nil
+        }
+    }
+
+    /// The email line exists only for an email that isn't already the name.
+    private var email: String? { account.email.flatMap { $0 == account.label ? nil : $0 } }
+
+    /// The second line holds the email and what the row says about it, the same order the usage
+    /// list uses. With neither there is no second line.
+    private var hasSecondLine: Bool { email != nil || !marker.isOrdinary }
+
+    @ViewBuilder
+    private func emailView(_ email: String) -> some View {
+        // The address of a running account reads at full strength, as in the usage list.
+        let tint = account.state == .running ? Theme.ink : Theme.inkMuted
+        if alwaysRevealed {
+            Text(email).font(Theme.caption).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
+        } else {
+            Button(action: onToggleEmail) {
+                Text(revealed ? email : Privacy.maskEmail(email))
+                    .font(Theme.caption).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
+            }
+            .buttonStyle(.plain)
+            .help(revealed ? L10n.t(.uiEmailHide) : L10n.t(.uiEmailShow))
+            // As the Claude row reads it: a masked address is not spelled out dot by dot.
+            .accessibilityLabel(revealed ? L10n.t(.uiEmailAxRevealed, email) : L10n.t(.uiEmailAxMasked))
         }
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapTight) {
-                if compact {
-                    titleView(font: Theme.rowTitle).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) { chips; infoButton }
-                } else {
-                    HStack(spacing: 8) {
-                        titleView(font: Theme.rowTitle)
-                        Button(action: onRename) {
-                            Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.inkMuted)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                        .opacity(hovering ? 1 : 0)
-                        .help(L10n.t(.uiRename))
-                        .accessibilityLabel(L10n.t(.uiRename))
-                        chips
-                        infoButton
-                    }
-                }
-                if let billingText {
-                    Text(billingText).font(Theme.caption).foregroundStyle(Theme.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let email = account.email, email != account.label {
-                    if alwaysRevealed {
-                        Text(email).font(Theme.caption).foregroundStyle(Theme.inkMuted)
+                // line 1: the name and the plan
+                HStack(spacing: 8) {
+                    if compact {
+                        titleView(font: Theme.rowTitle).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Button(action: onToggleEmail) {
-                            Text(revealed ? email : Privacy.maskEmail(email)).font(Theme.caption).foregroundStyle(Theme.inkMuted)
+                        titleView(font: Theme.rowTitle)
+                    }
+                    planView
+                    // Rename last, so the room it keeps while hidden does not part Info from the name.
+                    // The two glyphs stand two reaches apart, so a click between them is the nearer one's.
+                    HStack(spacing: IconButtonLook.sideBySideGap) {
+                        infoButton
+                        if !compact {
+                            Button(action: onRename) {
+                                Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.inkMuted)
+                            }
+                            .buttonStyle(IconButtonStyle())
+                            .disabled(busy)
+                            .opacity(hovering ? 1 : 0)
+                            .help(L10n.t(.uiRename))
+                            .accessibilityLabel(L10n.t(.uiRename))
                         }
-                        .buttonStyle(.plain)
-                        .help(revealed ? L10n.t(.uiEmailHide) : L10n.t(.uiEmailShow))
                     }
                 }
-
+                // line 2: the email and what the row says about it
+                if hasSecondLine {
+                    AccountEmailLine(email: { if let email { emailView(email) } }, word: { stateChip })
+                }
             }
             Spacer(minLength: 8)
             // Fixed, so the stack sizes the button first and the name column gets the rest; a
             // button that could shrink would cap that column at half the row.
             trailing.fixedSize()
         }
-        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.horizontal, Theme.rowInset(compact: compact))
         .padding(.vertical, compact ? 8 : 12)
         .background(
             RoundedRectangle(cornerRadius: Theme.radiusCard - 4, style: .continuous)
-                .fill(account.state == .running || focused
-                    ? Theme.active.opacity(StatusPalette.currentRowOpacity) : .clear))
+                .fill(highlighted ? Theme.active.opacity(StatusPalette.currentRowOpacity) : .clear)
+                .motion(.swap, value: highlighted))
         .onHover { hovering = $0 }
         .contextMenu {
             Button(L10n.t(.uiRename), action: onRename).disabled(busy)
@@ -236,6 +252,7 @@ struct CodexRow: View {
                     .disabled(busy)
             }
         }
+        .padding(.horizontal, -Theme.rowInset(compact: compact))
         .accessibilityElement(children: .contain)
     }
 
@@ -368,11 +385,30 @@ struct CodexMainContent: View {
         guard let id = model.focusedAccountID,
               model.status?.accounts.contains(where: { $0.id == id }) == true else { return }
         let jump = {
-            if reduceMotion { proxy.scrollTo(id, anchor: .center) }
-            else { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+            withAnimation(Motion.animation(.value, reduceMotion: reduceMotion)) {
+                proxy.scrollTo(id, anchor: .center)
+            }
         }
         jump()
         DispatchQueue.main.async { jump() }
+    }
+
+    private var signingIn: Bool {
+        if case .signingIn = model.phase { return true }
+        return false
+    }
+
+    /// What stands above the account list; when it comes or goes, the list makes room.
+    private struct Notices: Equatable {
+        let banner: SwitcherModel.Banner?
+        let signingIn: Bool
+        let registryUnreadable: Bool
+
+        var isEmpty: Bool { banner == nil && !signingIn && !registryUnreadable }
+    }
+
+    private func notices(_ status: CodexStatus) -> Notices {
+        Notices(banner: model.banner, signingIn: signingIn, registryUnreadable: status.registryUnreadable)
     }
 
     var body: some View {
@@ -396,10 +432,11 @@ struct CodexMainContent: View {
                     ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: Theme.gapGroup) {
-                            if case .signingIn = model.phase { CodexSignInProgress(model: model) }
-                            if let banner = model.banner { BannerView(banner: banner) }
+                            if signingIn { CodexSignInProgress(model: model).transition(.reveal) }
+                            if let banner = model.banner { BannerView(banner: banner).transition(.reveal) }
                             if status.registryUnreadable {
                                 BannerView(banner: SwitcherModel.Banner(kind: .error, text: L10n.t(.codexRegistryUnreadable)))
+                                    .transition(.reveal)
                             }
                             VStack(alignment: .leading, spacing: Theme.gapRow) {
                                 Text(L10n.t(.uiAccounts)).font(Theme.eyebrow).foregroundStyle(Theme.inkMuted)
@@ -420,6 +457,8 @@ struct CodexMainContent: View {
                             }
                         }
                         .padding(Theme.gapGroup)
+                        // A result or a running sign-in arrives above the list, and the list makes room.
+                        .motion(notices(status).isEmpty ? .dismiss : .reveal, value: notices(status))
                     }
                     .onAppear { scrollToFocus(proxy) }
                     .onChange(of: model.focusedAccountID) { _, _ in scrollToFocus(proxy) }

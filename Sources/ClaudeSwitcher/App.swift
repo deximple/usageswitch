@@ -12,7 +12,8 @@ import SwitcherCore
 /// `--behind` (open the window behind other windows without activating, for screenshots while the Mac is in use).
 /// `--snapshot <path.png>` (render the window offscreen at 2x to a PNG and quit; no real window and no glass chrome, honors --ui-fixture, --menu-preview, --appearance, --lang),
 /// `--snapshot-height <points>` (override the snapshot height; width stays 360 for menus, 700 for windows),
-/// `--detail <usage-id>` (with --snapshot: render that account's usage detail, 460 wide, instead of the window).
+/// `--detail <usage-id>` (with --snapshot: render that account's usage detail, 460 wide, instead of the window),
+/// `--motion-scale <n>` (every animation takes n times as long, to look at its frames; not saved).
 enum LaunchOptions {
     static let args = CommandLine.arguments
     static var background: Bool { args.contains("--background") }
@@ -25,6 +26,7 @@ enum LaunchOptions {
     static var snapshot: String? { value("--snapshot") }
     static var snapshotHeight: Double? { value("--snapshot-height").flatMap(Double.init) }
     static var detail: String? { value("--detail") }
+    static let motionScale = Motion.inspectionScale(value("--motion-scale"))
 
     static func value(_ flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }

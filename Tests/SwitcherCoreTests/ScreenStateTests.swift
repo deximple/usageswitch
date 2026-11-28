@@ -80,14 +80,9 @@ struct ScreenStateTests {
                                                     codexInstalled: true))
     }
 
-    // MARK: - U-06 the lock glyph tells verified from saved without color
-
-    @Test func everyLoginStateThatShowsALockHasItsOwnGlyph() {
-        let shown = [UsageAccountPresentation.Login.verified, .saved, .requiresSignIn].compactMap(\.symbol)
-        #expect(shown.count == 3)
-        #expect(Set(shown).count == 3, "\(shown)")
-        #expect(UsageAccountPresentation.Login.unknown.symbol == nil)
-    }
+    // MARK: - U-06 the row's sign-in state never rides on color
+    // The list no longer draws a lock in three shapes. What a row says about its sign-in is a
+    // word in a chip, and only when there is something to say: `UsageStandingTests`.
 
     // MARK: - U-09 reset tickets from a failed read are the last known value
 

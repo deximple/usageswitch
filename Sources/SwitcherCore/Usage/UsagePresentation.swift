@@ -17,12 +17,17 @@ public struct UsageAccountPresentation: Equatable, Sendable {
     public let login: Login
     public let badgeActive: Bool
     public let owner: Owner?
+    /// Where the account is signed in or open right now, confirmed by this read: the app, the
+    /// CLI, or both. Empty exactly when `badgeActive` is false.
+    public let currentEnvironments: [Environment]
 
     public init(usage: AccountUsage, name: String, email: String?, environment: Environment?,
-                login: Login, badgeActive: Bool, owner: Owner?) {
+                login: Login, badgeActive: Bool, owner: Owner?, currentEnvironments: [Environment]? = nil) {
         self.usage = usage; self.name = name; self.email = email
         self.environment = environment; self.login = login
         self.badgeActive = badgeActive; self.owner = owner
+        // A row that only knows it is in use is in use in its own environment.
+        self.currentEnvironments = currentEnvironments ?? (badgeActive ? [environment].compactMap { $0 } : [])
     }
 }
 
@@ -45,6 +50,7 @@ public enum UsagePresentations {
         var out: [UsageAccountPresentation] = []
         var codexSeen = Set<String>()
         var claudeAppIds = Set<String>()
+        let savedClaudeIDs = Set((claude?.accounts ?? []).map(\.id))
         let codexAppInstalled = installations.contains { $0.provider == .codex && $0.app != nil }
 
         for usage in readings {
@@ -53,7 +59,10 @@ public enum UsagePresentations {
             switch usage.provider {
             case .claude:
                 guard !usage.id.hasPrefix("claude:app:") else { continue }
-                // The CLI reading is separate from saved App logins — never linked by email.
+                // The default CLI said it is signed in as a saved account: that account has the
+                // one row, and there is no second row for the CLI (`ClaudeDefaultCLI`).
+                guard usage.defaultCLIAccountID.map(savedClaudeIDs.contains) != true else { continue }
+                // Otherwise the CLI reading is separate from saved App logins — never linked on a guess.
                 out.append(UsageAccountPresentation(
                     usage: usage, name: UsageText.accountLabel(usage, showEmails: true), email: nil,
                     environment: .cli,
@@ -73,14 +82,16 @@ public enum UsagePresentations {
                     : fresh && currentCLI ? .verified
                     : account?.identity != nil ? .saved
                     : fresh ? .verified : .unknown
+                let signedInCLI = fresh && currentCLI && account?.state != .signedOut
                 out.append(UsageAccountPresentation(
                     usage: usage,
                     name: account?.label ?? usage.label,
                     email: account?.email,
                     environment: running ? .app : currentCLI ? .cli : codexAppInstalled ? .app : .cli,
                     login: login,
-                    badgeActive: running || (fresh && currentCLI && account?.state != .signedOut),
-                    owner: account.map { .codex($0.id) }))
+                    badgeActive: running || signedInCLI,
+                    owner: account.map { .codex($0.id) },
+                    currentEnvironments: (running ? [.app] : []) + (signedInCLI ? [.cli] : [])))
             case .cursor, .grok, .gemini, .antigravity, .devin, .opencode, .copilot:
                 let hasCLI = installations.contains { $0.provider == usage.provider && $0.cli != nil }
                 let hasAntigravityApp = usage.provider == .antigravity
@@ -111,15 +122,26 @@ public enum UsagePresentations {
                     && claude?.claude.activeAccountUuid == account.accountUuid
                     && claude?.claude.activeOrgUuid == account.orgUuid
                     && account.snapshot == .ready && !expired
-                let row = readings.first(where: { $0.id == "claude:app:\(account.id)" }) ?? AccountUsage(
+                // The default CLI's reading, when the CLI said it is signed in as this account. The
+                // account still has one row: its own reading, or the CLI's (`ClaudeDefaultCLI.reading`).
+                let cli = readings.first {
+                    $0.provider == .claude && $0.accountRef == "cli" && $0.defaultCLIAccountID == account.id
+                }
+                let own = readings.first { $0.id == "claude:app:\(account.id)" }
+                let row = ClaudeDefaultCLI.reading(own: own, cli: cli) ?? AccountUsage(
                     id: "claude:app:\(account.id)", provider: .claude,
                     accountRef: "app:\(account.id)", label: account.label,
                     plan: nil, windows: [], state: .notReporting,
                     readAt: now, toolVersion: nil)
+                // The CLI said so when that reading was made: an aged one no longer says it.
+                let signedInCLI = cli.map {
+                    (0...verifiedAgeLimit).contains(now.timeIntervalSince($0.readAt))
+                } ?? false
                 out.append(UsageAccountPresentation(
                     usage: row, name: account.label, email: account.email,
                     environment: .app, login: login,
-                    badgeActive: active, owner: .claude(account.id)))
+                    badgeActive: active || signedInCLI, owner: .claude(account.id),
+                    currentEnvironments: (active ? [.app] : []) + (signedInCLI ? [.cli] : [])))
             }
         }
 
@@ -201,6 +223,8 @@ extension UsagePresentations {
     /// account has no CLI profile binding — a bound row's windows are already that
     /// profile's reading. `usage.id` is `claude:<accountRef>`; `accountRef` is `app:<accountID>`.
     public static func claudeAppUnlinked(usage: AccountUsage, boundAccountIDs: Set<String>) -> Bool {
+        // A reading the default CLI made for the account is that account's CLI quota.
+        guard usage.defaultCLIAccountID == nil else { return false }
         guard usage.provider == .claude, usage.accountRef.hasPrefix("app:") else { return false }
         return !boundAccountIDs.contains(String(usage.accountRef.dropFirst("app:".count)))
     }

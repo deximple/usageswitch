@@ -127,6 +127,39 @@ final class UsageModel: ObservableObject {
         isDemo = true
     }
 
+    /// Opens or closes the Guide. It is the user's own, occasional action: what the Guide shows
+    /// arrives and the list makes room, instead of the screen being replaced.
+    func toggleGuide(reduceMotion: Bool) {
+        withAnimation(Motion.animation(guideExpanded ? .dismiss : .reveal, reduceMotion: reduceMotion)) {
+            guideExpanded.toggle()
+        }
+    }
+
+    /// Demo only (`--ui-fixture usage-motion`): replays what moves — a read in flight, a new
+    /// reading, the Guide opening and closing — one step every `step` seconds, to look at with
+    /// `--motion-scale`. `readings` are the same accounts at different times.
+    func playMotionDemo(readings: [[AccountUsage]], step: TimeInterval) {
+        guard isDemo, !readings.isEmpty else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.advanceMotionDemo(readings) }
+        }
+    }
+
+    private var motionDemoStep = 0
+
+    private func advanceMotionDemo(_ readings: [[AccountUsage]]) {
+        switch motionDemoStep % 4 {
+        case 0:
+            isRefreshing = true
+        case 1:
+            isRefreshing = false
+            usages = readings[(motionDemoStep / 4 + 1) % readings.count]
+        default:
+            toggleGuide(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        }
+        motionDemoStep += 1
+    }
+
     var pins: Set<String> { Set(settings.usagePins) }
 
     /// Usage rows the user could still act on. Expired Claude Desktop snapshots and
@@ -463,14 +496,24 @@ final class UsageModel: ObservableObject {
     /// The windows ⚙︎ › Menu Bar Usage offers, in list order: "Codex · Work · Weekly".
     var menuBarChoices: [(key: String, title: String)] {
         let names = displayNames()
+        // A reading the list has no row for is not offered a second time. The one already chosen
+        // stays, so the choice can still be seen and changed.
+        let unshown = unshownReadingIDs
+        let chosen = settings.menuBarUsageKey
         return MenuBarTitle.candidates(usages, now: Date()).enumerated().flatMap { index, windows in
-            windows.map { item in
+            windows.compactMap { item -> (key: String, title: String)? in
                 let usage = usages[index]
+                guard !unshown.contains(usage.id) || item.key == chosen else { return nil }
                 let title = [UsageText.providerName(usage.provider), names[usage.id] ?? label(of: usage),
                              UsageText.name(of: item.window)].joined(separator: " · ")
                 return (key: item.key, title: title)
             }
         }
+    }
+
+    /// The default CLI's reading while the list shows that account's own (`ClaudeDefaultCLI.unshown`).
+    private var unshownReadingIDs: Set<String> {
+        ClaudeDefaultCLI.unshown(usages, savedAccountIDs: Set((settings.status?.accounts ?? []).map(\.id)))
     }
 
     // MARK: - Refreshing
@@ -583,8 +626,13 @@ final class UsageModel: ObservableObject {
                     case .claude:
                         // App-only Claude gets an empty path list: honest cliMissing, never a guessed binary.
                         let binaryPaths = installation.cli.map { [$0] } ?? []
+                        // The default CLI's reading says which saved account the CLI is signed in
+                        // as, when it is one of them. Nothing else about the readings changes.
+                        let saved = (await AppModel.shared.status?.accounts ?? []).map {
+                            ClaudeDefaultCLI.Account(id: $0.id, orgUuid: $0.orgUuid, email: $0.email)
+                        }
                         var rows = [ClaudeUsageCollector(runner: runner,
-                            binaryPaths: binaryPaths, workingDirectory: claudeWorkDir).collect()]
+                            binaryPaths: binaryPaths, workingDirectory: claudeWorkDir).collect(among: saved)]
                         let excludedRoots = [env.claudeUserData, env.storeDir]
                         for binding in activeBindings {
                             if Task.isCancelled { break }
@@ -1004,9 +1052,13 @@ final class UsageModel: ObservableObject {
             unreadPrefix: refreshedWithoutClaudeStatus ? "claude:app:" : nil)
         let next = UsageAlertState(threshold: threshold, marks: alerted)
         if next != saved || alertStateNeedsSave { saveAlertState(next) }
-        guard !alerts.isEmpty else { return }
+        // One sign-in read twice warns once: the reading the list has no row for keeps its mark
+        // above and stays silent here.
+        let unshown = unshownReadingIDs
+        let spoken = alerts.filter { !unshown.contains($0.usage.id) }
+        guard !spoken.isEmpty else { return }
         let names = displayNames()
-        UsageNotifier.deliver(alerts) { alert in
+        UsageNotifier.deliver(spoken) { alert in
             UsageText.providerName(alert.usage.provider) + " · "
                 + (names[alert.usage.id] ?? label(of: alert.usage))
         }

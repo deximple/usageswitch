@@ -86,15 +86,41 @@ extension UsagePresentations {
     }
 }
 
-extension UsageAccountPresentation.Login {
-    /// The lock beside the name. Each state has its own shape, so a confirmed sign-in reads apart
-    /// from a saved one without its color: filled open, outlined open, closed. Unknown makes no claim.
-    public var symbol: String? {
-        switch self {
-        case .verified: "lock.open.fill"
-        case .saved: "lock.open"
-        case .requiresSignIn: "lock.fill"
-        case .unknown: nil
+extension UsageAccountPresentation {
+    /// The one thing an account row says about its sign-in, in a word.
+    public enum Standing: Equatable, Sendable {
+        /// Signed in or open right now, confirmed by this read.
+        case inUse
+        /// The saved sign-in has to be renewed before the account can be used.
+        case needsSignIn
+    }
+
+    /// What the row says, among the `count` accounts of its provider. nil is the ordinary case — a
+    /// saved account that is fine — and the row says nothing: only what differs is marked. A
+    /// provider's only account is not marked in use, since there is nothing to tell it from.
+    /// A sign-in that has to be renewed comes first, even with the account's window open: it is
+    /// what the user has to do. The one exception is the account the CLI itself answered as — the
+    /// limits on its row are that CLI's and the chip is the only thing that says so; the saved
+    /// sign-in to renew is said in the account's own tab.
+    public func standing(among count: Int) -> Standing? {
+        let inUse = badgeActive && count > 1
+        if login == .requiresSignIn, !(inUse && currentEnvironments.contains(.cli)) { return .needsSignIn }
+        return inUse ? .inUse : nil
+    }
+
+    /// The word on the row's chip. A saved Claude account can be in use in the app, on the CLI or
+    /// both, so it says where ("In use · CLI"); a Codex account with a window open is "Open", as
+    /// its own tab calls it; any other row is simply in use.
+    public func standingLabel(_ standing: Standing, language: AppLanguage) -> String {
+        func text(_ key: L10nKey) -> String { L10n.string(key, language: language) }
+        switch standing {
+        case .needsSignIn:
+            return text(.usageLockRequired)
+        case .inUse:
+            if usage.provider == .codex, currentEnvironments.contains(.app) { return text(.codexStateRunning) }
+            guard case .claude = owner, !currentEnvironments.isEmpty else { return text(.uiStateActive) }
+            let places = currentEnvironments.map { text($0 == .cli ? .usageEnvCLI : .usageEnvApp) }
+            return text(.uiStateActive) + " · " + places.joined(separator: ", ")
         }
     }
 }
