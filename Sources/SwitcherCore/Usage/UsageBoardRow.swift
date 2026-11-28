@@ -11,7 +11,8 @@ public struct UsageBoardRow: Equatable, Sendable {
         case notCurrent
         /// The level of what is left: warning, critical or used up.
         case level(UsageBarPalette.Role)
-        /// On course to run out before the reset, with room still left.
+        /// On course to run out before the reset, with room still left. Not in the menu, where the
+        /// heading over the row says it.
         case runsOutEarly
 
         public var symbol: String {
@@ -39,6 +40,9 @@ public struct UsageBoardRow: Equatable, Sendable {
     public let levelLabel: String?
     /// When the limit runs out, if that is before its reset and the reading is current.
     public let runsOutAt: Date?
+    /// The forecast that the limit runs out before it resets, from a measured pace or the limit's
+    /// average (`UsageVerdict`). The menu says it on the heading over the row.
+    public let verdict: UsageVerdict?
     /// The reset column: always the time to the reset, or a dash.
     public let resetText: String
     /// How strongly that time is written (`ResetEmphasis`): the nearer the reset, the stronger.
@@ -81,13 +85,15 @@ public struct UsageBoardRow: Equatable, Sendable {
         self.role = role
         self.levelLabel = levelLabel
         self.runsOutAt = runsOutAt
+        let verdict = UsageVerdict.of(window, in: usage, pace: pace, now: now, warnAt: warnAt, emphasis: emphasis)
+        self.verdict = verdict
 
         if stale {
             marker = compact ? .notCurrent : nil
         } else if levelLabel != nil {
             marker = .level(role)
         } else {
-            marker = runsOutAt != nil ? .runsOutEarly : nil
+            marker = !compact && runsOutAt != nil ? .runsOutEarly : nil
         }
 
         // Always the real reset time, so the column keeps one width and the bars line up. A row
@@ -131,11 +137,25 @@ public struct UsageBoardRow: Equatable, Sendable {
         case .lastKnown where usage.state != .ok:
             parts += [L10n.t(.usageLastKnownA11y), age, UsageText.reason(for: usage)]
         case .current:
-            parts += [levelLabel, window.resetsAt.flatMap { UsageText.resetsInClause($0, now: now) }, runOutText]
+            parts += [levelLabel, window.resetsAt.flatMap { UsageText.resetsInClause($0, now: now) },
+                      compact ? verdict.map { Self.spoken($0, now: now) } : runOutText]
         case .lastKnown:
             parts += [L10n.t(.usageStaleA11y), age]
         }
         summary = parts.compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The verdict as a clause of the row's spoken form, saying what it is measured from.
+    private static func spoken(_ verdict: UsageVerdict, now: Date) -> String {
+        switch verdict.basis {
+        case .recentPace:
+            return verdict.at.timeIntervalSince(now) < 60 ? L10n.t(.usageRunsOutSoon)
+                : L10n.t(.usageRunsOut, UsageText.countdown(to: verdict.at, from: now))
+        case .windowAverage:
+            // An average is never known to the minute: under a minute is still "a minute".
+            let moment = max(verdict.at, now.addingTimeInterval(60))
+            return L10n.t(.usageRunsOutAverage, UsageText.countdown(to: moment, from: now))
+        }
     }
 
     /// The level's spoken name, so it never rides on color alone; nil when ample or not current.

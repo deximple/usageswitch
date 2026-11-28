@@ -67,18 +67,36 @@ struct UsageBoardRowTests {
         #expect(low.summary.contains(spoken))
     }
 
-    /// With room still left, a limit on course to run out before its reset is marked for that.
+    /// With room still left, a limit on course to run out before its reset is marked for that, and
+    /// the line beneath says when. In the menu the heading over the row says it: the row carries the
+    /// verdict as a value and in its spoken form, with no mark and no line of its own.
     @Test func aLimitRunningOutEarlyIsMarkedWhileItStillHasRoom() throws {
         let limit = window(used: 40, resetsIn: 7200)
-        let early = row(limit, pace: .depleting(at: now.addingTimeInterval(1800)))
-        #expect(early.runsOutAt == now.addingTimeInterval(1800))
-        #expect(early.marker == .runsOutEarly)
-        // The menu keeps it on the mark; with room for a line beneath, the row says when.
-        #expect(early.note == nil)
-        let wide = row(limit, compact: false, pace: .depleting(at: now.addingTimeInterval(1800)))
+        let at = now.addingTimeInterval(1800)
+        let wide = row(limit, compact: false, pace: .depleting(at: at))
+        #expect(wide.runsOutAt == at)
+        #expect(wide.marker == .runsOutEarly)
         let said = try #require(wide.note)
-        #expect(said == L10n.t(.usageRunsOut, UsageText.countdown(to: now.addingTimeInterval(1800), from: now)))
+        #expect(said == L10n.t(.usageRunsOut, UsageText.countdown(to: at, from: now)))
         #expect(wide.summary.contains(said))
+
+        let menu = row(limit, pace: .depleting(at: at))
+        #expect(menu.verdict?.at == at)
+        #expect(menu.verdict?.basis == .recentPace)
+        #expect(menu.marker == nil)
+        #expect(menu.note == nil)
+        #expect(menu.summary.contains(said))
+    }
+
+    /// A verdict from the limit's average is spoken as an average, never as "at this pace".
+    @Test func anAverageVerdictIsSpokenAsAnAverage() throws {
+        let limit = window(used: 70, resetsIn: 9000)
+        let menu = row(limit)
+        let verdict = try #require(menu.verdict)
+        #expect(verdict.basis == .windowAverage)
+        let time = UsageText.countdown(to: verdict.at, from: now)
+        #expect(menu.summary.hasSuffix(", " + L10n.t(.usageRunsOutAverage, time)))
+        #expect(L10n.t(.usageRunsOutAverage, time) != L10n.t(.usageRunsOut, time))
     }
 
     @Test func runningOutAfterTheResetIsNotRunningOut() {

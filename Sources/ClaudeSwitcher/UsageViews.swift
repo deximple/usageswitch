@@ -27,9 +27,41 @@ struct UsageNote: View {
     }
 }
 
-/// List title plus the Guide disclosure, kept OUT of the scrolling body in both hosts so the
-/// control stays reachable no matter how long the account list grows.
+/// List title, kept OUT of the scrolling body in both hosts so it stays put no matter how long
+/// the account list grows. The main window has the Guide disclosure beside it; the menu names the
+/// list's two number columns there, once, and has the Guide control in its bottom bar.
 struct UsageListHeader: View {
+    @ObservedObject var model: UsageModel
+    @ObservedObject var settings: SwitcherModel
+    var compact = false
+
+    var body: some View {
+        HStack(spacing: UsageGlanceLook.gap) {
+            Text(L10n.t(.usageListTitle))
+                .font(Theme.title).foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if compact {
+                // Each row says its own numbers aloud; the column names are for the eye.
+                // A name wider than its column keeps its trailing edge on the column's and reaches
+                // back over the bars, where the header line is empty.
+                Group {
+                    Text(L10n.t(.usageColumnLeft)).lineLimit(1).fixedSize()
+                        .frame(width: UsageGlanceLook.numberWidth, alignment: .trailing)
+                    Text(L10n.t(.usageColumnReset)).lineLimit(1).fixedSize()
+                        .frame(width: UsageGlanceLook.resetWidth, alignment: .trailing)
+                }
+                .font(Theme.small).foregroundStyle(Theme.inkMuted)
+                .accessibilityHidden(true)
+            } else {
+                UsageGuideButton(model: model, settings: settings)
+            }
+        }
+    }
+}
+
+/// The Guide disclosure: opens and closes the Guide over the list.
+struct UsageGuideButton: View {
     @ObservedObject var model: UsageModel
     @ObservedObject var settings: SwitcherModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -42,11 +74,6 @@ struct UsageListHeader: View {
     }
 
     var body: some View {
-        HStack {
-            Text(L10n.t(.usageListTitle))
-                .font(Theme.title).foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
             Button {
                 model.toggleGuide(reduceMotion: reduceMotion)
             } label: {
@@ -73,15 +100,49 @@ struct UsageListHeader: View {
                 : L10n.t(.usageSegGuide))
             .accessibilityValue(model.guideExpanded ? L10n.t(.usageGuideExpandedA11y)
                                                     : L10n.t(.usageGuideCollapsedA11y))
-        }
     }
 }
 
 /// Last read / next refresh state plus the refresh control — fixed chrome, not scroll content.
+/// The menu's is one line: the legend for the in-use dot on the left, only while a dot is on
+/// screen, and when the list was last read on the right.
 struct UsageFooter: View {
     @ObservedObject var model: UsageModel
+    var compact = false
+    var showsInUseLegend = false
 
     var body: some View {
+        if compact { glanceFooter } else { fullFooter }
+    }
+
+    private var glanceFooter: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            HStack(spacing: UsageGlanceLook.gap) {
+                if showsInUseLegend {
+                    HStack(spacing: 0) {
+                        Circle().fill(Theme.environmentActive)
+                            .frame(width: UsageGlanceLook.dot, height: UsageGlanceLook.dot)
+                            .frame(width: UsageGlanceLook.markSlot, alignment: .leading)
+                        Text(L10n.t(.uiStateActive))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Spacer(minLength: 0)
+                Group {
+                    if model.isRefreshing {
+                        Text(L10n.t(.usageRefreshing))
+                    } else if let lastRead = model.usages.map(\.readAt).max() {
+                        Text(UsageText.updatedAgo(readAt: lastRead, now: context.date))
+                    }
+                }
+                .lineLimit(1)
+                UsageRefreshButton(model: model)
+            }
+            .font(Theme.small).foregroundStyle(Theme.inkMuted)
+        }
+    }
+
+    private var fullFooter: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             HStack {
                 // The two lines keep their place while a read runs and the notice stands in
@@ -458,20 +519,21 @@ struct UsageContent: View {
         return UsageBoardAccount.shownName(presentation.name, showEmails: settings.showEmails)
     }
 
-    /// The list as Core decides it (`UsageBoard`): the tools in order, their accounts, and what
-    /// each account's row says. This view draws that value and decides none of it.
-    private func board(now: Date) -> UsageBoard {
-        UsageBoard(accounts: presentations, readings: model.usages, refreshing: model.isRefreshing,
-                   boundClaudeAccountIDs: Set(model.claudeBindings.map(\.accountId)),
-                   codexInstalled: model.installations.contains { $0.provider == .codex },
-                   enabledProviders: settings.enabledUsageProviders, showEmails: settings.showEmails,
-                   compact: compact, now: now)
-    }
-
+    /// The list is a value Core makes (`UsageBoard`, and from it the menu's `UsageGlance`): the
+    /// tools in order, their accounts, and what each row says. The views draw it and decide none of it.
     @ViewBuilder
     private func allUsage(now: Date) -> some View {
+        if compact {
+            UsageGlanceList(glance: model.glance(claude: settings.status, codex: codex.status, now: now),
+                            model: model, settings: settings, tabs: tabs)
+        } else {
+            fullList(now: now)
+        }
+    }
+
+    private func fullList(now: Date) -> some View {
         VStack(alignment: .leading, spacing: Theme.gapGroup) {
-            ForEach(board(now: now).providers) { group in
+            ForEach(model.board(claude: settings.status, codex: codex.status, now: now).providers) { group in
                 VStack(alignment: .leading, spacing: Theme.gapTight) {
                     HStack(spacing: Theme.providerIconGap) {
                         ProviderIcon(provider: group.provider, size: Theme.providerIcon)
@@ -503,10 +565,20 @@ struct UsageContent: View {
         }
     }
 
+    @ViewBuilder
     private func limitRow(_ usage: AccountUsage, _ window: UsageWindow, now: Date) -> some View {
-        UsageBarRow(usage: usage, window: window, settings: settings, now: now, compact: compact,
-                    pace: model.pace[UsagePriority.key(usage, window)],
-                    held: model.heldBarRole(usage, window))
+        let key = UsagePriority.key(usage, window)
+        if compact {
+            // The Guide's own rows stand on the menu's grid, like the list under them.
+            UsageGlanceRow(row: UsageBoardRow(usage: usage, window: window, now: now, compact: true,
+                                              pace: model.pace[key], held: model.heldBarRole(usage, window),
+                                              pinned: settings.usagePins.contains(key),
+                                              warnAt: Double(settings.usageWarnPercent)),
+                           provider: usage.provider)
+        } else {
+            UsageBarRow(usage: usage, window: window, settings: settings, now: now,
+                        pace: model.pace[key], held: model.heldBarRole(usage, window))
+        }
     }
 
     /// One account: label + billing + confirmed environment + plan, then its windows —
@@ -592,20 +664,7 @@ struct UsageContent: View {
     @ViewBuilder
     private func accountDetails(_ account: UsageBoardAccount, now: Date) -> some View {
         let usage = account.usage
-        // In the menu a model group's name doesn't fit the 84pt name column next to the window
-        // kind, so it gets a line of its own over its rows.
-        ForEach(account.limits) { group in
-            VStack(alignment: .leading, spacing: Theme.gapTight) {
-                if let caption = group.caption {
-                    Text(caption).font(Theme.small).foregroundStyle(Theme.inkMuted)
-                        .lineLimit(1).truncationMode(.tail)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(group.rows) { limitRow(usage, $0.window, now: now) }
-                }
-            }
-        }
+        ForEach(account.limits) { limitRow(usage, $0.window, now: now) }
         if let balance = model.apiUsageBalanceHint(for: usage, shownWindows: usage.windows, now: now) {
             Text(L10n.t(.apiBalance, String(format: "$%.2f", balance)))
                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
@@ -618,13 +677,6 @@ struct UsageContent: View {
                 .accessibilityLabel(Text(resets.lastKnown
                     ? "\(account.spokenName), \(L10n.t(.usageLastKnownA11y)), \(resets.text)"
                     : "\(account.spokenName), \(resets.text)"))
-        }
-        if account.moreLimits > 0 {
-            Button(L10n.t(.usageMoreLimits, account.moreLimits)) {
-                AppDelegate.shared?.showUsageDetail(id: usage.id)
-            }
-            .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
-            .accessibilityLabel(Text("\(account.spokenName), \(L10n.t(.usageMoreLimits, account.moreLimits))"))
         }
         switch account.closing {
         case .connect:
@@ -676,16 +728,15 @@ struct UsageContent: View {
     }
 }
 
-/// One window under an account: name, a remaining-share bar, the remaining %, reset or
-/// freshness; pinning stays on the context menu. The bar and its number both show what is
-/// LEFT (invalid readings render a dash, never a fake hundred); `usedPercent` stays the
-/// JSON/storage meaning everywhere else.
+/// One window under an account in the main window and in Details: name, a remaining-share bar,
+/// the remaining %, reset or freshness; pinning stays on the context menu. The bar and its number
+/// both show what is LEFT (invalid readings render a dash, never a fake hundred); `usedPercent`
+/// stays the JSON/storage meaning everywhere else. The menu's row is `UsageGlanceRow`.
 struct UsageBarRow: View {
     let usage: AccountUsage
     let window: UsageWindow
     @ObservedObject var settings: SwitcherModel
     let now: Date
-    var compact = false
     /// The detail's own layout: name and remaining share on one line, a full-width bar, then
     /// the full reset sentence — the list's column widths don't apply there.
     var stacked = false
@@ -698,7 +749,7 @@ struct UsageBarRow: View {
     /// What the row says — the number, the one mark, the reset column, the note, the spoken form —
     /// is decided in Core (`UsageBoardRow`), where tests hold it. This view only draws it.
     private var board: UsageBoardRow {
-        UsageBoardRow(usage: usage, window: window, now: now, compact: compact, pace: pace, held: held,
+        UsageBoardRow(usage: usage, window: window, now: now, compact: false, pace: pace, held: held,
                       pinned: settings.usagePins.contains(UsagePriority.key(usage, window)),
                       warnAt: Double(settings.usageWarnPercent))
     }
@@ -727,27 +778,24 @@ struct UsageBarRow: View {
         }
     }
 
-    /// Width of the name column outside the menu; the note below the row lines up with the bar.
+    /// Width of the name column; the note below the row lines up with the bar.
     /// Fits the longest full name seen, "週間 · Claude And Gpt Models" (196pt), without cutting it.
     private static let wideNameWidth: CGFloat = 200
     /// Fits the longest localized countdown ("11日 23時間") without scaling.
     private static let wideResetWidth: CGFloat = 88
 
-    /// One line: name 84 (compact: scope only, else the unscoped kind) · bar ≤88 (flexible in
-    /// the main window) · marker + percent 58 · reset 52 (88 in the main window), 8pt gaps; the
-    /// compact cells flex so percent and reset sit on the row's right edge. Every column is a
-    /// fixed width, so bars and numbers align down the list.
+    /// One line: the full name · a bar that takes the room left · marker + percent 58 · reset,
+    /// 8pt gaps. Every other column is a fixed width, so bars and numbers align down the list.
     private func listRow(_ row: UsageBoardRow) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                nameLabel(row).frame(width: compact ? 84 : Self.wideNameWidth, alignment: .leading)
-                bar(row).frame(maxWidth: compact ? 88 : .infinity)
-                if compact { Spacer(minLength: 0) }
+                nameLabel(row).frame(width: Self.wideNameWidth, alignment: .leading)
+                bar(row).frame(maxWidth: .infinity)
                 percent(row).frame(width: 58, alignment: .trailing)
                 Text(row.resetText).font(Theme.small.monospacedDigit())
                     .foregroundStyle(Theme.inkMuted)
                     .lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(width: compact ? 52 : Self.wideResetWidth, alignment: .trailing)
+                    .frame(width: Self.wideResetWidth, alignment: .trailing)
             }
             if let note = row.note {
                 Text(note).font(Theme.small).foregroundStyle(Theme.inkMuted)
@@ -781,7 +829,7 @@ struct UsageBarRow: View {
             Text(row.label)
                 .font(.system(size: 12)).foregroundStyle(row.isCurrent ? Theme.ink : Theme.inkMuted)
                 .lineLimit(1).truncationMode(.tail)
-                .minimumScaleFactor(usage.provider == .gemini ? 0.8 : (compact ? 0.85 : 1))
+                .minimumScaleFactor(usage.provider == .gemini ? 0.8 : 1)
         }
     }
 
@@ -815,7 +863,7 @@ struct UsageBarRow: View {
 }
 
 /// Refresh button: a system progress indicator while a read is in flight, disabled meanwhile.
-private struct UsageRefreshButton: View {
+struct UsageRefreshButton: View {
     @ObservedObject var model: UsageModel
 
     var body: some View {

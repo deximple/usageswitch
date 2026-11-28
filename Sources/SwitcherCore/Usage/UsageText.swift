@@ -19,7 +19,7 @@ public enum UsageText {
     /// The menu's short name for a window: its scope when that alone names it ("Fable"), else
     /// its kind. A scope shared with another window of the same account (Antigravity reports a
     /// weekly and a 5-hour window per model group) is the caption of their group (`menuGroups`),
-    /// so each row under it is named by its kind alone: the 84pt column can't hold both.
+    /// so each row under it is named by its kind alone: the name column can't hold both.
     public static func compactName(of window: UsageWindow, among windows: [UsageWindow]) -> String {
         guard let scope = window.scope, sharedScope(of: window, among: windows) == nil else {
             return name(of: window, scoped: false)

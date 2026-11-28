@@ -131,7 +131,7 @@ struct UsageDetailView: View {
         }
         ForEach(UsageRowIdentity.rows(p.usage.windows, among: p.usage.windows)) { row in
             UsageBarRow(usage: p.usage, window: row.window, settings: model, now: Date(),
-                        compact: false, stacked: true,
+                        stacked: true,
                         pace: usage.pace[UsagePriority.key(p.usage, row.window)],
                         held: usage.heldBarRole(p.usage, row.window))
         }

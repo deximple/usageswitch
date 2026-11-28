@@ -20,7 +20,7 @@ enum TextFit: Equatable, CustomStringConvertible {
 
 /// A system font as the views ask for it: `Font.system(size:weight:)`, optionally `.monospacedDigit()`.
 struct TextStyle: Sendable {
-    enum Weight: Sendable { case regular, medium, semibold }
+    enum Weight: Sendable { case regular, medium, semibold, bold }
 
     let size: Double
     var weight: Weight = .regular
@@ -31,6 +31,7 @@ struct TextStyle: Sendable {
         case .regular: .regular
         case .medium: .medium
         case .semibold: .semibold
+        case .bold: .bold
         }
         return monospacedDigits ? .monospacedDigitSystemFont(ofSize: size, weight: weight)
                                 : .systemFont(ofSize: size, weight: weight)

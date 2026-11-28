@@ -796,6 +796,23 @@ final class UsageModel: ObservableObject {
                                            claude: claude, codex: codex, now: now)
     }
 
+    /// The usage list as Core decides it (`UsageBoard`): the tools in order, their accounts, and
+    /// what each account's row says. The main window draws this.
+    func board(claude: SwitcherStatus?, codex: CodexStatus?, now: Date) -> UsageBoard {
+        UsageBoard(accounts: presentations(claude: claude, codex: codex, now: now), readings: usages,
+                   refreshing: isRefreshing,
+                   boundClaudeAccountIDs: Set(claudeBindings.map(\.accountId)),
+                   codexInstalled: installations.contains { $0.provider == .codex },
+                   enabledProviders: settings.enabledUsageProviders, showEmails: settings.showEmails,
+                   now: now)
+    }
+
+    /// The menu's shorter list (`UsageGlance`), made from the same board.
+    func glance(claude: SwitcherStatus?, codex: CodexStatus?, now: Date) -> UsageGlance {
+        UsageGlance(board(claude: claude, codex: codex, now: now), pace: pace, pins: Set(settings.usagePins),
+                    held: { heldBarRole($0, $1) }, warnAt: Double(settings.usageWarnPercent), now: now)
+    }
+
     /// A single provider's fresh rows replace its previous rows in place; the
     /// remaining providers' values are untouched. Called on MainActor.
     private func publishPartial(_ provider: UsageProvider, _ rows: [AccountUsage], generation: Int) {

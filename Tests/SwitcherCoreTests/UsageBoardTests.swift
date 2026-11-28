@@ -30,11 +30,10 @@ struct UsageBoardTests {
 
     private func board(_ accounts: [UsageAccountPresentation], readings: [AccountUsage]? = nil,
                        refreshing: Bool = false, bound: Set<String> = [], codexInstalled: Bool = true,
-                       enabled: Set<UsageProvider> = [], showEmails: Bool = true,
-                       compact: Bool = true) -> UsageBoard {
+                       enabled: Set<UsageProvider> = [], showEmails: Bool = true) -> UsageBoard {
         UsageBoard(accounts: accounts, readings: readings ?? accounts.map(\.usage), refreshing: refreshing,
                    boundClaudeAccountIDs: bound, codexInstalled: codexInstalled, enabledProviders: enabled,
-                   showEmails: showEmails, compact: compact, now: now)
+                   showEmails: showEmails, now: now)
     }
 
     private func only(_ board: UsageBoard) throws -> UsageBoardAccount {
@@ -183,44 +182,16 @@ struct UsageBoardTests {
 
     // MARK: - The limits
 
-    /// The menu shows three limits and says how many more there are; a model's limits stand under
-    /// the model's name. The main window shows every limit, with nothing folded.
-    @Test func theMenuFoldsLimitsBeyondThreeAndTheWindowShowsAll() throws {
+    /// The main window shows every limit of an account, in the order it reports them, each with
+    /// the id that stays with it from one reading to the next. Folding is the menu's (`UsageGlance`).
+    @Test func theWindowShowsEveryLimit() throws {
         let windows = [
             window(used: 10), window(used: 20, weekly: true),
             window(used: 50, scope: "opus"), window(used: 60, weekly: true, scope: "opus"),
             window(used: 5, scope: "sonnet"),
         ]
-        let reading = usage(.claude, "cli", windows: windows)
-
-        let menu = try only(board([account(reading)]))
-        let shown = UsagePresentations.compactWindows(reading, now: now)
-        #expect(menu.limits.flatMap(\.rows).map(\.window) == shown)
-        #expect(menu.limits.map(\.caption) == UsageText.menuGroups(shown, among: windows).map(\.caption))
-        #expect(menu.moreLimits == 2)
-        // The same limit keeps its id from one reading to the next.
-        #expect(menu.limits.flatMap(\.rows) == UsageText.menuGroups(shown, among: windows).flatMap {
-            UsageRowIdentity.rows($0.windows, among: windows)
-        })
-
-        let wide = try only(board([account(reading)], compact: false))
-        #expect(wide.limits.count == 1)
-        #expect(wide.limits.first?.caption == nil)
-        #expect(wide.limits.flatMap(\.rows) == UsageRowIdentity.rows(windows, among: windows))
-        #expect(wide.moreLimits == 0)
-    }
-
-    /// In the main window every limit is a row of its own. The group that holds them is the same
-    /// group whatever its first row is, so the other rows are not rebuilt when that one changes.
-    @Test func theWindowsLimitGroupIsTheSameGroupWhateverItsFirstRowIs() throws {
-        let session = window(used: 10), week = window(used: 20, weekly: true)
-        let both = try only(board([account(usage(.codex, "a", windows: [session, week]))], compact: false))
-        let weekOnly = try only(board([account(usage(.codex, "a", windows: [week]))], compact: false))
-        #expect(both.limits.first?.id == weekOnly.limits.first?.id)
-    }
-
-    @Test func anAccountWithNoLimitsHasNoLimitGroups() throws {
+        let wide = try only(board([account(usage(.claude, "cli", windows: windows))]))
+        #expect(wide.limits == UsageRowIdentity.rows(windows, among: windows))
         #expect(try only(board([account(usage(.codex, "a"))])).limits.isEmpty)
-        #expect(try only(board([account(usage(.codex, "a"))], compact: false)).limits.isEmpty)
     }
 }
