@@ -41,6 +41,8 @@ public struct UsageBoardRow: Equatable, Sendable {
     public let runsOutAt: Date?
     /// The reset column: always the time to the reset, or a dash.
     public let resetText: String
+    /// How strongly that time is written (`ResetEmphasis`): the nearer the reset, the stronger.
+    public let resetEmphasis: ResetEmphasis.Step
     /// What does not fit a fixed column, for a line of its own where there is one: why a number
     /// is not current, or when the limit runs out.
     public let note: String?
@@ -53,7 +55,8 @@ public struct UsageBoardRow: Equatable, Sendable {
 
     /// `compact` is the menu's row of fixed columns; otherwise the row has a line beneath it.
     public init(usage: AccountUsage, window: UsageWindow, now: Date, compact: Bool,
-                pace: UsagePace.Reading?, held: UsageBarPalette.Role?, pinned: Bool, warnAt: Double) {
+                pace: UsagePace.Reading?, held: UsageBarPalette.Role?, pinned: Bool, warnAt: Double,
+                emphasis: ResetEmphasisSettings = .standard) {
         let display = UsagePresentations.windowDisplay(usage, window, now: now)
         let stale = display != .current
         let role = UsageBarPalette.role(usedPercent: window.usedPercent, warnAt: warnAt,
@@ -93,6 +96,9 @@ public struct UsageBoardRow: Equatable, Sendable {
         } else {
             resetText = "—"
         }
+        // A dash has nothing to stress.
+        resetEmphasis = stale ? .plain : ResetEmphasis.step(
+            window, among: usage.windows, atWarning: role.isAtWarning, now: now, settings: emphasis)
 
         let wideNote: String?
         if display == .resetSinceRead {
