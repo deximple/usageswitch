@@ -112,6 +112,9 @@ struct ResetEmphasisTests {
         // A number whose reset has passed is no longer a spent limit.
         #expect(!UsageLimitHold.isHeld(session, among: [session, window(minutes: 10_080, resetsIn: -60, used: 100)],
                                        now: now))
+        // A spent limit that does not say when it resets is still spent.
+        #expect(UsageLimitHold.isHeld(session, among: [session, window(minutes: 10_080, resetsIn: nil, used: 100)],
+                                      now: now))
         // Which is longer is unknown without both lengths.
         #expect(!UsageLimitHold.isHeld(window(minutes: nil, resetsIn: 1200), among: [week], now: now))
     }

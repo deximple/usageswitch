@@ -82,6 +82,29 @@ struct UsageVerdictTests {
         #expect(verdict(limit, state: .failed(.timeout)) == nil)
         #expect(verdict(limit, age: UsagePresentations.verifiedAgeLimit + 1) == nil)
         #expect(verdict(window(resetsIn: -60, used: 70), pace: .depleting(at: after(60))) == nil)
+        #expect(verdict(window(used: .nan), pace: .depleting(at: after(60))) == nil)
+    }
+
+    // MARK: - The same forecast the Guide makes
+
+    /// No rule of its own: for limits with room, an account's earliest verdict is the run-out the
+    /// Guide's outlook lists for that account — the same limit, the same moment, the same basis.
+    @Test func itAgreesWithTheGuidesOutlook() throws {
+        let session = window(used: 70)
+        let week = window(minutes: 10_080, resetsIn: 4 * day, used: 30)
+        let reading = usage([session, week])
+        let pace = [UsagePriority.key(reading, week): UsagePace.Reading.depleting(at: after(2 * day))]
+        let verdicts = reading.windows.compactMap {
+            UsageVerdict.of($0, in: reading, pace: pace[UsagePriority.key(reading, $0)], now: now, warnAt: 80)
+        }
+        #expect(verdicts.map(\.basis) == [.windowAverage, .recentPace])
+
+        let outlook = try #require(
+            SuggestionOutlook.runOuts(usages: [reading], pace: pace, now: now, warnThreshold: 80).first)
+        let earliest = try #require(UsageVerdict.earliest(verdicts))
+        #expect(earliest.windowKey == outlook.windowKey)
+        #expect(earliest.at == outlook.at)
+        #expect(earliest.basis == outlook.basis)
     }
 
     /// A limit that cannot be drawn on — a longer one over it is spent — is not running out.
@@ -114,6 +137,26 @@ struct UsageVerdictTests {
         let made = UsageVerdict.of(session, in: usage([session]), pace: .depleting(at: after(1.5 * hour)),
                                    now: now, warnAt: 80, emphasis: wide)
         #expect(made?.stressed == true)
+    }
+
+    /// The weight is the forecast's own nearness. Which reset times are stressed is a separate
+    /// choice: turning that off does not make a run-out twenty minutes away any less near.
+    @Test func theStressDoesNotDependOnWhichResetTimesAreStressed() {
+        let session = window(used: 40)
+        for mode in ResetEmphasisSettings.Mode.allCases {
+            let settings = ResetEmphasisSettings(mode: mode, long: ResetEmphasisSettings.standard.long,
+                                                 short: ResetEmphasisSettings.standard.short)
+            let made = UsageVerdict.of(session, in: usage([session]), pace: .depleting(at: after(1200)),
+                                       now: now, warnAt: 80, emphasis: settings)
+            #expect(made?.stressed == true)
+        }
+    }
+
+    /// A limit that says neither how long it is nor when it resets is weighed as a long one.
+    @Test func aLimitWithNoLengthAndNoResetIsWeighedAsALongOne() {
+        let open = window(minutes: nil, resetsIn: nil, used: 40)
+        #expect(verdict(open, pace: .depleting(at: after(2 * hour)))?.stressed == true)
+        #expect(verdict(open, pace: .depleting(at: after(2 * day)))?.stressed == false)
     }
 
     // MARK: - One to a heading

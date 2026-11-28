@@ -61,7 +61,9 @@ public struct UsageBoardRow: Equatable, Sendable {
         let stale = display != .current
         let role = UsageBarPalette.role(usedPercent: window.usedPercent, warnAt: warnAt,
                                         stale: stale, previous: held)
-        let runsOutAt = stale ? nil : pace.flatMap { UsagePace.runsOutEarly($0, window: window) }
+        // A spent limit is out, not running out: a pace that reaches the end "now" has nothing to add.
+        let runsOutAt = stale || role == .exhausted ? nil
+            : pace.flatMap { UsagePace.runsOutEarly($0, window: window) }
         // The menu shows no remaining share for a reading that is not current — a dash, never a
         // gauge number; a number whose reset has passed is dropped everywhere.
         let left = display == .resetSinceRead || (compact && stale) ? nil : UsageText.percentLeft(window.usedPercent)

@@ -45,6 +45,15 @@ struct UsageBoardRowTests {
         #expect(row(window(used: 31, resetsIn: nil)).resetText == "—")
     }
 
+    /// A spent limit is out, not running out: a pace that reaches the end "now" adds nothing to say.
+    @Test func aSpentLimitIsNotSaidToBeRunningOut() {
+        let spent = row(window(used: 100), compact: false, pace: .depleting(at: now))
+        #expect(spent.runsOutAt == nil)
+        #expect(spent.note == nil)
+        #expect(spent.marker == .level(.exhausted))
+        #expect(!spent.summary.contains(L10n.t(.usageRunsOutSoon)))
+    }
+
     // MARK: - The mark before the number
 
     /// Each level has its own mark, so the level never rides on the bar's colour alone.

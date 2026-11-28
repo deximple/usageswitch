@@ -210,6 +210,15 @@ struct UsageBoardTests {
         #expect(wide.moreLimits == 0)
     }
 
+    /// In the main window every limit is a row of its own. The group that holds them is the same
+    /// group whatever its first row is, so the other rows are not rebuilt when that one changes.
+    @Test func theWindowsLimitGroupIsTheSameGroupWhateverItsFirstRowIs() throws {
+        let session = window(used: 10), week = window(used: 20, weekly: true)
+        let both = try only(board([account(usage(.codex, "a", windows: [session, week]))], compact: false))
+        let weekOnly = try only(board([account(usage(.codex, "a", windows: [week]))], compact: false))
+        #expect(both.limits.first?.id == weekOnly.limits.first?.id)
+    }
+
     @Test func anAccountWithNoLimitsHasNoLimitGroups() throws {
         #expect(try only(board([account(usage(.codex, "a"))])).limits.isEmpty)
         #expect(try only(board([account(usage(.codex, "a"))], compact: false)).limits.isEmpty)

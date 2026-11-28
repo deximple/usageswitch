@@ -25,6 +25,11 @@ public struct UsageVerdict: Equatable, Sendable {
     /// - a limit held by a longer spent one cannot be drawn on (`UsageLimitHold`);
     /// - a measured pace is said at any level, as the row says it; the average only while the
     ///   limit is above the warning line, where its colour and mark do not already speak.
+    ///
+    /// For a limit with room this is the run-out the Guide's outlook lists
+    /// (`SuggestionOutlook.runOuts`). The outlook is a list of what to plan around, so it leaves a
+    /// limit at the warning line to the attention list and drops a run-out under a minute away; a
+    /// row still says both.
     public static func of(_ window: UsageWindow, in usage: AccountUsage, pace: UsagePace.Reading?,
                           now: Date, warnAt: Double,
                           emphasis: ResetEmphasisSettings = .standard) -> UsageVerdict? {

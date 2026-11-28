@@ -47,7 +47,8 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
     /// Limits under one caption. The menu gives a model's limits a line with the model's name; a
     /// limit of the whole plan, and every limit in the main window, has no caption.
     public struct LimitGroup: Equatable, Identifiable, Sendable {
-        /// The first row's id: a group is the same group when its numbers change.
+        /// A captioned group has its first row's id: it is the same group when its numbers change.
+        /// The main window's one group has a fixed id, so its rows keep theirs whichever comes first.
         public let id: String
         public let caption: String?
         public let rows: [UsageRow]
@@ -128,7 +129,7 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
                                captioned: Bool) -> [LimitGroup] {
         guard captioned else {
             let rows = UsageRowIdentity.rows(shown, among: windows)
-            return rows.isEmpty ? [] : [LimitGroup(id: rows[0].id, caption: nil, rows: rows)]
+            return rows.isEmpty ? [] : [LimitGroup(id: "limits", caption: nil, rows: rows)]
         }
         return UsageText.menuGroups(shown, among: windows).map { group in
             let rows = UsageRowIdentity.rows(group.windows, among: windows)
