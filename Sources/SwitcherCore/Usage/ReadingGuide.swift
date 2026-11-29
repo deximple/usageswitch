@@ -125,3 +125,52 @@ public enum ReadingGuide {
         return Sample(glance: glance, ordinary: main.id, busy: work.id, spent: side.id)
     }
 }
+
+// MARK: - What the steps say
+
+extension ReadingGuide {
+    /// The step's sentences, a paragraph each. The tab and the settings item are called by the
+    /// app's own names for them, so the guide can never name something the screen does not show.
+    public static func text(for step: Step, language: AppLanguage = L10n.language) -> [String] {
+        func t(_ key: L10nKey, _ args: CVarArg...) -> String { L10n.string(key, language: language, args) }
+        switch step {
+        case .row: return [t(.guideStepRow)]
+        case .color: return [t(.guideStepColor)]
+        case .resetTime: return [t(.guideStepReset)]
+        case .accountLine: return [t(.guideStepAccount)]
+        case .tabs: return [t(.guideStepTabs, t(.tabUsage)), t(.guideStepTabsAgain, t(.guideTitle))]
+        }
+    }
+
+    /// What VoiceOver says before a step's text: "How to read the list, step 2 of 5".
+    public static func spokenTitle(for step: Step, language: AppLanguage = L10n.language) -> String {
+        L10n.string(.guideStepA11y, language: language,
+                    [L10n.string(.guideTitle, language: language), step.number, Step.allCases.count])
+    }
+
+    /// One level of what is left, as the colour step draws it: an example and what it is called.
+    public struct Level: Equatable, Sendable {
+        public let left: Int
+        public let role: UsageBarPalette.Role
+        public let caption: String
+    }
+
+    /// The levels a bar goes through as it empties, by the user's own warning line: plenty, at the
+    /// line, at the critical line, used up. A level the setting leaves no whole percent for is
+    /// left out — the legend never shows a level the list cannot.
+    public static func levels(warnAt: Double, language: AppLanguage = L10n.language) -> [Level] {
+        func t(_ key: L10nKey, _ args: CVarArg...) -> String { L10n.string(key, language: language, args) }
+        let warning = Int(UsageBarPalette.warningLine(warnAt: warnAt).rounded(.down))
+        let critical = Int(UsageBarPalette.criticalLine(warnAt: warnAt).rounded(.down))
+        let examples: [(left: Int, role: UsageBarPalette.Role, caption: String)] = [
+            (62, .ample, t(.guideLevelAmple)),
+            ((critical + warning + 2) / 2, .warning, t(.guideLevelBelow, warning, t(.guideLevelWarning))),
+            (max(1, critical - 2), .critical, t(.guideLevelBelow, critical, t(.guideLevelCritical))),
+            (0, .exhausted, t(.guideLevelSpent)),
+        ]
+        return examples.compactMap { example in
+            let role = UsageBarPalette.role(usedPercent: Double(100 - example.left), warnAt: warnAt, stale: false)
+            return role == example.role ? Level(left: example.left, role: role, caption: example.caption) : nil
+        }
+    }
+}

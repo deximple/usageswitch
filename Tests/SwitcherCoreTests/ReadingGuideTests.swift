@@ -35,6 +35,59 @@ struct ReadingGuideTests {
         #expect(saved.effectiveReadingGuideSeen)
     }
 
+    // MARK: - What the steps say
+
+    /// Every step has something to say in every language, with nothing left unfilled.
+    @Test(arguments: AppLanguage.allCases)
+    func everyStepHasItsTextInEveryLanguage(language: AppLanguage) {
+        for step in ReadingGuide.Step.allCases {
+            let paragraphs = ReadingGuide.text(for: step, language: language)
+            #expect(!paragraphs.isEmpty)
+            #expect(paragraphs.allSatisfy { !$0.isEmpty && !$0.contains("%") }, "\(language.rawValue) \(step): \(paragraphs)")
+            let spoken = ReadingGuide.spokenTitle(for: step, language: language)
+            #expect(spoken.contains(L10n.string(.guideTitle, language: language)))
+            #expect(spoken.contains("\(step.number)") && spoken.contains("\(ReadingGuide.Step.allCases.count)"))
+        }
+    }
+
+    /// The last step names the Usage tab and the settings item by the names the app shows them
+    /// under, in that language.
+    @Test(arguments: AppLanguage.allCases)
+    func theLastStepUsesTheAppsOwnNames(language: AppLanguage) {
+        let paragraphs = ReadingGuide.text(for: .tabs, language: language)
+        #expect(paragraphs.count == 2)
+        #expect(paragraphs[0].contains(L10n.string(.tabUsage, language: language)))
+        #expect(paragraphs[1].contains(L10n.string(.guideTitle, language: language)))
+    }
+
+    /// The colour step shows the levels by the user's own warning line, each example at the level
+    /// the list itself would give it.
+    @Test(arguments: [70.0, 80.0, 90.0])
+    func theLevelsFollowTheWarningLine(warnAt: Double) {
+        let levels = ReadingGuide.levels(warnAt: warnAt, language: .en)
+        #expect(levels.map(\.role) == [.ample, .warning, .critical, .exhausted])
+        for level in levels {
+            #expect(UsageBarPalette.role(usedPercent: Double(100 - level.left), warnAt: warnAt, stale: false) == level.role)
+        }
+        #expect(levels[1].caption.contains("\(Int(100 - warnAt))%"))
+        #expect(levels[2].caption.contains("\(Int(UsageBarPalette.criticalLine(warnAt: warnAt)))%"))
+        #expect(levels.map(\.left) == levels.map(\.left).sorted(by: >))
+    }
+
+    @Test func atTheUsualWarningLineTheLevelsAreTheDesignsExamples() {
+        #expect(ReadingGuide.levels(warnAt: 80, language: .ko).map(\.left) == [62, 16, 8, 0])
+        #expect(ReadingGuide.levels(warnAt: 80, language: .ko).map(\.caption)
+            == ["여유", "20% 이하 · 주의", "10% 이하 · 위험", "다 씀"])
+    }
+
+    /// A warning line so low that no whole percent is left for a level leaves that level out.
+    @Test func aLevelWithNoRoomIsLeftOut() {
+        let levels = ReadingGuide.levels(warnAt: 99, language: .en)
+        #expect(Set(levels.map(\.role)).count == levels.count)
+        #expect(!levels.map(\.role).contains(.critical))
+        #expect(levels.first?.role == .ample && levels.last?.role == .exhausted)
+    }
+
     // MARK: - The sample list
 
     private var sample: ReadingGuide.Sample { ReadingGuide.sample(now: now) }
