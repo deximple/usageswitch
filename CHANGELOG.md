@@ -1,5 +1,113 @@
 # Changelog
 
+## 2.6.0 — a menu to read at a glance, bars colored by what's left, and a guide to reading them
+
+**The menu's usage list is redrawn on one grid.** Each limit is one row — its
+name, a bar, the share left, the time until it resets — and every bar starts and
+ends at the same place. The two number columns are named once at the top:
+**Left** and **Resets**. An account is one line above its rows: a blue dot when
+it is the sign-in in use, its name, and, only when there is something to do or
+to know, one word at the end of the line — **Sign-in required**, **Not
+connected**, **API billing**, or a short run-out outlook such as
+`↘ Weekly out in ~2d 4h`. Clicking the line opens that account's details. A tool
+with a single account has no account line; the tool's own line does that job.
+
+- A reset time is drawn clearer and bolder the nearer the reset is — by
+  brightness and weight, not by color. A used-up limit's reset time stays clear
+  however far off, unless a longer limit over it is used up too.
+- Saved Claude accounts that have no linked CLI profile, aren't in use and need
+  nothing done fold into one line, such as **2 accounts not connected ›**, which
+  opens the Claude tab. A single such account stays on the list as **Not
+  connected**.
+- An account shows three limits, plus any pinned limit and any limit with a
+  run-out outlook; when only one would be left out, all are shown. **More limits
+  (2) ›** opens the account's details.
+- Limits stand in one order, whatever order the tool reports them in: plan-wide
+  limits first, then limits for particular models, the shorter one first.
+- The line under the list shows **● In use** when the list has a dot, then when
+  the list was read and the refresh button. **Guide ›** moved to the menu's
+  bottom row.
+- The menu's usage list no longer shows the email line, the plan, the
+  **Details** button, Codex limit resets, the API balance line or the time of
+  the next update. An account with no display name is still called by its masked
+  email. All of these are still in the main window; emails and plans are also in
+  the Claude and Codex tabs, and limit resets in the details window.
+
+**Bars show how much is left by their color.** A bar is green while there is
+room, amber from your warning level, red from 10 % left (5 % when your warning
+level is 90 % used), and empty once the limit is used up. Each level also has
+its own mark beside the number — a warning triangle, an exclamation octagon, a
+"no" ring — and its own VoiceOver name, so the level never depends on color
+alone. Tool logo colors are no longer used for bars. Light and dark mode use the
+same amber and red and nearly the same green; in light mode a darker outline
+keeps the bar distinct. Bars have a slightly raised look, drawn flat with Reduce
+Transparency or Increase Contrast.
+
+- Fixed: in light mode, the amber of a warning and the red of a used-up limit
+  looked alike with green-weak color vision.
+- Fixed: of two rows showing `20%`, one could carry the warning mark and the
+  other not, and a row showing `0%` could be drawn as a warning rather than as
+  used up. The level now follows the number the row shows.
+- A limit that is recovering keeps its level until it is 2 points clear of the
+  line, so a bar doesn't flicker between levels at the boundary.
+
+**Alerts, the Guide and suggestions go by the number you see.** The warning
+alert, the Guide's attention line and the suggestions now judge the warning
+level and "used up" by the percent the row shows, as the bar does. An alert
+comes on the read where the bar reaches the warning level — up to half a point
+earlier than before — and a limit shown as `0%` counts as used up everywhere. A
+recovering limit stays in the Guide's attention line for as long as its bar
+keeps its warning color.
+
+**Quieter account lines in the main window and the tabs.** The locks and the
+`CLI` and `App` badges are gone. An account's line carries a word only when
+there is something to say, such as **In use**, **In use · CLI**, **In use ·
+App**, **Sign-in required**, **Sign in again**, **Damaged**, or for Codex
+**Open** and **Signed out**. An account that is simply ready has no word; its
+button already says so.
+
+- **The default Claude CLI joins its account.** When you have saved Claude
+  accounts, UsageSwitch asks the default `claude` CLI who it is signed in as
+  (`claude auth status --json`, before its limits are read and, when the answer
+  names a saved account, again after). When the organization ID and the email
+  both match the same saved account both times, that account's row stands for
+  the default CLI too: there is no separate **CLI sign-in** row, the row carries
+  the CLI's limits where the account has no reading of its own, and with more
+  than one Claude row it says **In use · CLI**. The answer is compared in memory
+  and never stored, and with no saved account the command isn't run.
+  `PRIVACY.md` has the details.
+- Grok, Gemini, Devin, OpenCode and GitHub Copilot show their app's icon when
+  the app is installed, as Claude, Codex, Cursor and Antigravity already did.
+- When a reading changes while the list is on screen, its bar moves to the new
+  value and the level mark fades with it; the number changes at once. Opening
+  the menu or changing tabs animates nothing, and Reduce Motion is respected.
+- A note that was repeated under every account without limits is shown once,
+  under that tool's accounts. The empty list, when no tool is found, says why
+  and what to do.
+- Notes, banners and Guide lines no longer break just before a middle dot or a
+  dash.
+
+**How to read the list.** The first time you open the menu, five steps point at
+an example list — one row, the colors, the reset time, the account's line, the
+tabs — and say what each part means. **Skip** ends it, and once it has ended it
+doesn't come back. **⚙︎ › How to read the list** in the menu shows the same
+things on one page, adds the marks for "no current value" and for the pinned
+limit, and can start the steps again. Return, → and Space go on, ← goes back and
+Esc skips. The steps use example values, marked **Example**, never your own.
+
+**Fixed.** In the main window and the details window, a limit that had just
+reached 100 % showed "may run out within a minute" under a row that already
+read `0%`.
+
+**Behind the scenes:**
+- What the usage list shows — which accounts get a line, which word, which
+  limits and in what order — is decided in the core library as plain values
+  (`UsageBoard`, `UsageGlance`, `UsageBoardRow`), with tests, and the views only
+  draw them.
+- `DESIGN.md` and a new `design-persona.md` record the rules the screens follow;
+  motion has its own rules and a `--motion-scale` launch option for looking at
+  it frame by frame.
+
 ## 2.5.1 — steadier Claude outlooks, clearer reasons for failed reads, and the rest of the 2.5.0 audit
 
 **Claude's run-out outlook no longer starts over.** Claude's reset time moves by

@@ -120,28 +120,29 @@ UsageSwitch solo muestra los números cuando antes y después de cada lectura el
 
 ## Cómo leer la lista de uso
 
-Cada cuenta es un pequeño bloque: quién es y luego una línea por límite.
+La primera vez que abre el menú, una guía breve señala una lista de ejemplo y dice qué significa cada parte. Puede omitirla. **⚙︎ › Cómo leer la lista**, en el menú, muestra lo mismo en una sola página cuando quiera.
+
+Cada límite es una fila. Cuando una herramienta tiene más de una cuenta, cada cuenta es una línea encima de sus filas.
 
 | Lo que ve | Qué significa |
 |---|---|
+| `Semanal ▬▬▬▭▭ 45%  3d 23h` | Un límite: su nombre, una barra, la parte que **queda** y el tiempo hasta el reinicio. En el menú, los dos números van bajo **Restante** y **Reinicio**, escritos una vez arriba. |
+| Una hora de reinicio tenue, normal o en negrita | En el menú, cuanto más cerca está el reinicio, más clara se ve su hora. La de un límite agotado no se atenúa por lejos que esté, salvo que un límite más largo también esté agotado. |
 | **Personal** | El nombre visible de la cuenta. Cámbielo en **Detalles** → **Editar nombre**. |
-| <img src="https://img.shields.io/badge/CLI-0A84FF?style=flat-square" alt="CLI"> <img src="https://img.shields.io/badge/App-8E8E93?style=flat-square" alt="App"> | De dónde viene la lectura: un inicio de sesión de línea de comandos o una app de escritorio. **Azul** significa que es el inicio de sesión en uso ahora (la sesión de la CLI actual o la app abierta). |
-| Candado abierto, en su color de acento | Sesión verificada. |
-| Candado abierto, gris | Sesión guardada. |
-| Candado cerrado | Sesión requerida. Sin candado, UsageSwitch no puede saberlo, así que no afirma nada. |
-| `Pro Lite`, `Plus`, `Team`… | El plan que informa el proveedor. |
-| `API` · *Clave API · facturación aparte* | Un perfil de clave de API. Se factura por uso y no tiene límite de suscripción, así que nunca cuenta como cuota restante. |
-| `al•••kim@example.com` | El correo oculto. Active **⚙︎ › Mostrar siempre los correos** para verlo completo. |
-| `Semanal ▬▬▬▭▭ 45%  3d 23h` | Un límite: su nombre, una barra, la parte que **queda** y el tiempo hasta el reinicio. |
+| Un punto azul antes del nombre | La sesión en uso ahora mismo: la sesión CLI actual o la app que está abierta. La ventana principal lo dice con palabras, como **En uso**, **En uso · CLI**, **En uso · App** o, en Codex, **Abierta**. |
+| Una palabra al final de la línea de una cuenta | Solo aparece cuando hay algo que hacer o que saber. **Sesión requerida**. **Sin conectar**: una cuenta de Claude guardada sin perfil CLI vinculado. **Pago por API**: un perfil de clave de API; se factura por uso y no tiene límite de suscripción, así que nunca cuenta como cuota restante. |
+| `↘ Semanal se agota en ~2d 4h` | Este límite va camino de vaciarse antes de reiniciarse: al ritmo de las últimas lecturas, o a su ritmo medio hasta ahora. Cuando el ritmo se midió con lecturas recientes, la ventana principal y **Detalles** lo dicen además con una frase: *podría agotarse en 5h*. |
 | `Cursor Models`, `Gemini Models`… | Un límite que aplica solo a algunos modelos, con el nombre que le da el proveedor. En el menú, un grupo de modelos con más de un límite (Antigravity) lleva una línea de título, y las filas debajo solo muestran *Semanal*, *Sesión*… |
-| *podría agotarse en 5h* | Al ritmo actual, este límite se vacía antes de reiniciarse. |
-| *Reinicios de límite: 2 · el primero vence en 18d 5h* | Reinicios de límite gratuitos que OpenAI dio a esta cuenta de Codex: cuántos hay y cuándo vence el primero. UsageSwitch solo los lee; use un reinicio en el propio Codex. |
-| **Más límites (2)** | El menú compacto muestra hasta tres límites por cuenta. El resto está en **Detalles**. |
-| **Detalles** | Abre una ventana con todos los límites, horas de reinicio, el origen de la lectura y la versión de la herramienta. |
+| **2 cuentas sin conectar ›** | Cuentas de Claude guardadas sin nada que mostrar ni que hacer — sin perfil CLI vinculado, sin estar en uso y con la sesión en orden — en una sola línea. Abre la pestaña Claude. |
+| **Más límites (2) ›** | El menú muestra tres límites por cuenta, más los que estén fijados o vayan camino de agotarse. El resto está en **Detalles**. |
+| Una chincheta junto al nombre de un límite | Un límite que fijó para la barra de menús (vea *Elegir el límite de la barra de menús* más abajo). |
+| Un reloj y `—` | No hay un valor actual: la lectura falló o es antigua. No se inventa ningún número y, cuando la lectura falló, una línea bajo la cuenta dice por qué. |
 
-**Colores de la barra:** una barra con margen se rellena con el color del logotipo de la herramienta — terracota para Claude, azul para Gemini y Antigravity, negro (blanco en modo oscuro) para las demás; ámbar con un icono de aviso ha pasado su nivel de aviso (80% usado por defecto); un icono rojo y la barra vacía indican que está agotado; una barra gris difuminada es una lectura antigua esperando actualización — o, para una cuenta de Claude guardada o un inicio de Codex que no se puede leer ahora, su última lectura correcta con la hora en que se vio. Una ventana cuyo reinicio ya pasó no muestra número.
+Al hacer clic en la línea de una cuenta en el menú se abre **Detalles**: una ventana con todos los límites, horas de reinicio, el origen de la lectura y la versión de la herramienta. La ventana principal muestra además lo que la lista del menú omite: el correo oculto (`al•••kim@example.com`; active **⚙︎ › Mostrar siempre los correos** para verlo completo) y el plan que informa el proveedor (`Pro Lite`, `Plus`, `Team`…), que también están en las pestañas Claude y Codex, y los reinicios de límite gratuitos que OpenAI dio a una cuenta de Codex (*Reinicios de límite: 2 · el primero vence en 18d 5h*; UsageSwitch solo los lee, use un reinicio en el propio Codex).
 
-**Pie:** *actualizado hace 1m · Próxima actualización en 4m*. UsageSwitch se actualiza cada 5 minutos, justo después de que un límite se reinicie y al pulsar ↻. Cuando el Mac sale del reposo, una lectura que falló se vuelve a intentar 30 segundos, 1 minuto y 2 minutos después — como máximo tres veces por cada reactivación.
+**Colores de la barra:** el color es cuánto queda. Verde: hay margen. Ámbar con un triángulo de aviso: ha llegado a su nivel de aviso (80 % usado por defecto). Rojo con un signo de exclamación: casi agotado, queda un 10 % o menos (un 5 % con el nivel de aviso del 90 %). Una barra vacía con una señal de prohibido: agotado. Cuando una lectura no es actual, el menú muestra una barra vacía con un reloj, y la ventana principal muestra el valor antiguo como una barra gris atenuada con cuánto hace que se leyó (*actualizado hace 12m*); para una cuenta de Claude guardada o una sesión de Codex que no se puede leer ahora, es su última lectura correcta. Una ventana cuyo reinicio ya pasó no muestra número.
+
+**Pie:** *actualizado hace 1m*, y en la ventana principal también *Próxima actualización en 4m*. UsageSwitch se actualiza cada 5 minutos, justo después de que un límite se reinicie y al pulsar ↻. Cuando el Mac sale del reposo, una lectura que falló se vuelve a intentar 30 segundos, 1 minuto y 2 minutos después — como máximo tres veces por cada reactivación.
 
 **Elegir el límite de la barra de menús:** elija un límite en **⚙︎ › Uso en la barra de menús**, o haga clic con el botón derecho en un límite y elija **Fijar**. La barra de menús muestra entonces ese límite (por ejemplo *Semanal 25% restante*) en lugar del más ajustado. Lo elegido en **Uso en la barra de menús** tiene prioridad sobre lo fijado; **Automático (el límite con menos restante)** vuelve a lo fijado y, si no hay, al más ajustado.
 
@@ -176,7 +177,7 @@ Una fila sin números siempre dice por qué. Esto es lo que significa cada mensa
 
 | Herramienta | Lo que ve | De dónde vienen los números | Cómo activarla |
 |---|---|---|---|
-| **Claude Code** | Límites de sesión (5 h), semanales y semanales por modelo | El `/usage` del CLI `claude` | Automático |
+| **Claude Code** | Límites de sesión (5 h), semanales y semanales por modelo | El `/usage` del CLI `claude`. Con cuentas de Claude guardadas, también `claude auth status`: si nombra una de ellas, el CLI por defecto se muestra en la fila de esa cuenta, no en una fila propia | Automático |
 | **Cuentas de Claude Desktop guardadas** | Igual que Claude Code | Un perfil de Claude Code que usted vincula (`claude auth status`, luego `/usage`) | Por cuenta, en **Detalles** |
 | **Codex** | Límites de sesión y semanales, por cuenta de ChatGPT, y los reinicios de límite que tenga la cuenta | `codex app-server` | Automático |
 | **Cursor** | Total Mensual, más *Cursor Models* y *Other Models* | La API de uso de Cursor, con el inicio de sesión de `cursor-agent` | ⚙︎ › Conexiones de uso |

@@ -487,7 +487,7 @@ extension Strings {
         .guideTitle: "Cómo leer la lista",
         .guideStepRow: "Cada fila es un límite. La barra y el número muestran lo que queda; a la derecha, el tiempo hasta el reinicio.",
         .guideStepColor: "El color indica cuánto queda. Al bajar, cambian a la vez el color y la marca.",
-        .guideStepReset: "Cuanto más cerca está el reinicio, más nítida y gruesa es su hora. La de un límite agotado nunca se atenúa.",
+        .guideStepReset: "Cuanto más cerca está el reinicio, más nítida y gruesa es su hora. La de un límite agotado no se atenúa, por lejos que esté.",
         .guideStepAccount: "El punto azul es la cuenta en uso ahora. Si hay algo que hacer, aparece una palabra al final de la línea. Aquí dice que, a este ritmo, el límite se agota antes del reinicio.",
         .guideStepTabs: "Cada pestaña hace una cosa distinta. %@ muestra los límites restantes de todas las herramientas, API tu presupuesto restante, y Claude y Codex tus cuentas.",
         .guideStepTabsAgain: "Puedes volver a verlo en una sola página en «%@», en Ajustes.",
