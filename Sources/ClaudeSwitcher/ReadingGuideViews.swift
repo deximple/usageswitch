@@ -14,9 +14,21 @@ struct GuideSpotKey: PreferenceKey {
 }
 
 extension View {
-    /// Says where this view is, so a step of the reading guide can light it.
-    func guideSpot(_ spot: ReadingGuide.Spot) -> some View {
-        anchorPreference(key: GuideSpotKey.self, value: .bounds) { [spot: $0] }
+    /// Says where this view is, so a step of the reading guide can light it. In the guide's own
+    /// example list it is also somewhere the list can be moved to (`ReadingGuide.scrollTarget`).
+    func guideSpot(_ spot: ReadingGuide.Spot, scrollTarget: Bool = false) -> some View {
+        modifier(GuideScrollTarget(spot: scrollTarget ? spot : nil))
+            .anchorPreference(key: GuideSpotKey.self, value: .bounds) { [spot: $0] }
+    }
+}
+
+/// The spot as an identity the scroll view can find. Only in the example list: the user's own
+/// rows keep the identity the list gave them.
+private struct GuideScrollTarget: ViewModifier {
+    let spot: ReadingGuide.Spot?
+
+    func body(content: Content) -> some View {
+        if let spot { content.id(spot) } else { content }
     }
 }
 

@@ -10,6 +10,9 @@ struct UsageGlanceList: View {
     @ObservedObject var model: UsageModel
     @ObservedObject var settings: SwitcherModel
     @ObservedObject var tabs: TabSelection
+    /// The reading guide's example list: a picture to point at. Its rows offer no Pin, and the
+    /// guide can move the list to any of them.
+    var isExample = false
 
     private typealias Look = UsageGlanceLook
 
@@ -74,7 +77,7 @@ struct UsageGlanceList: View {
         // The label only: the line stays a button VoiceOver can press.
         .accessibilityLabel(Text(account.spokenLine))
         .accessibilityHint(Text(account.wordHelp ?? L10n.t(.uiDetails)))
-        .guideSpot(.accountLine(account.id))
+        .guideSpot(.accountLine(account.id), scrollTarget: isExample)
     }
 
     // MARK: - Under an account
@@ -94,8 +97,9 @@ struct UsageGlanceList: View {
                 .padding(.leading, indent)
             }
             ForEach(group.limits) { limit in
-                UsageGlanceRow(row: limit.row, provider: account.usage.provider, indent: indent)
-                    .guideSpot(.limit(account: account.id, key: limit.row.key))
+                UsageGlanceRow(row: limit.row, provider: account.usage.provider, indent: indent,
+                               isExample: isExample)
+                    .guideSpot(.limit(account: account.id, key: limit.row.key), scrollTarget: isExample)
             }
         }
         if account.moreLimits > 0 {
@@ -228,6 +232,8 @@ struct UsageGlanceRow: View {
     let row: UsageBoardRow
     let provider: UsageProvider
     var indent: Double = 0
+    /// A row drawn to explain rows, with made-up values: it is not a limit that can be pinned.
+    var isExample = false
 
     private typealias Look = UsageGlanceLook
 
@@ -251,7 +257,9 @@ struct UsageGlanceRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.summary)
         .contextMenu {
-            Button(row.pinned ? L10n.t(.usageUnpin) : L10n.t(.usagePin)) { AppModel.usage.togglePin(row.key) }
+            if !isExample {
+                Button(row.pinned ? L10n.t(.usageUnpin) : L10n.t(.usagePin)) { AppModel.usage.togglePin(row.key) }
+            }
         }
     }
 

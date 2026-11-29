@@ -115,4 +115,42 @@ struct ReadingGuideFitTests {
             + Self.small.width(of: text(.guideSampleTag)) + Look.gap + columns
         #expect(needed <= Look.contentWidth, "\(language.rawValue) needs \(needed.rounded())pt")
     }
+
+    // MARK: - An example is not the user's
+
+    private static func source(_ name: String) throws -> String {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/ClaudeSwitcher")
+        return try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    /// A row of the example list or of the page is a picture: it offers no Pin, which would save
+    /// a limit that does not exist to the user's settings.
+    @Test func anExampleRowCannotBePinned() throws {
+        let rows = try Self.source("UsageGlanceViews.swift")
+        #expect(rows.contains("if !isExample {"))
+        #expect(rows.contains("UsageGlanceRow(row: limit.row, provider: account.usage.provider, indent: indent,"))
+        #expect(rows.contains("isExample: isExample)"))
+        #expect(try Self.source("ReadingGuidePage.swift")
+            .contains("UsageGlanceRow(row: example, provider: .codex, isExample: true)"))
+        #expect(try Self.source("Views.swift").contains("tabs: tabs, isExample: true)"))
+    }
+
+    /// "Show my limits" shows them: finishing the guide leaves the menu on the Usage tab, whatever
+    /// tab it was started from. Skipping leaves the tab alone.
+    @Test func finishingTheGuideShowsTheList() throws {
+        let menu = try Self.source("Views.swift")
+        #expect(menu.contains("if guide.step.isLast { tabs.tab = .usage }"))
+        #expect(menu.contains("onSkip: { model.endReadingGuide() }"))
+    }
+
+    /// The guide moves its example list to what a step lights, by Core's rule, and the example is
+    /// drawn by the user's warning line in the menu and on the page alike.
+    @Test func theExampleListFollowsTheStepAndTheWarningLine() throws {
+        let menu = try Self.source("Views.swift")
+        #expect(menu.contains("ReadingGuide.scrollTarget(for:"))
+        #expect(!menu.contains("ReadingGuide.sample(now: Date())"))
+        #expect(!(try Self.source("ReadingGuidePage.swift")).contains("ReadingGuide.sample(now: now)"))
+    }
 }

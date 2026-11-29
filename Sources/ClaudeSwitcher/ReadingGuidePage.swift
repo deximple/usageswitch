@@ -19,7 +19,7 @@ struct ReadingGuidePage: View {
     var body: some View {
         // Fixed while the page is open: an example that counts down would be one more thing to explain.
         let now = Date()
-        let sample = ReadingGuide.sample(now: now)
+        let sample = ReadingGuide.sample(now: now, warnAt: warnAt)
         VStack(alignment: .leading, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapTight) {
                 // Beside the title where both fit on one line; under it where they do not.
@@ -104,7 +104,7 @@ struct ReadingGuidePage: View {
                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
                 .accessibilityHidden(true)
             }
-            UsageGlanceRow(row: example, provider: .codex)
+            UsageGlanceRow(row: example, provider: .codex, isExample: true)
             // Each caption under its own part: the name, the bar with its number, the reset.
             HStack(alignment: .top, spacing: Look.gap) {
                 caption(.guidePageRowName).frame(width: Look.nameWidth, alignment: .leading)

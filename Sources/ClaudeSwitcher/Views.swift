@@ -632,6 +632,28 @@ struct MenuView: View {
         DispatchQueue.main.async { jump() }
     }
 
+    /// The top of the menu's scrolling content.
+    private static let listTop = "menu-list-top"
+
+    /// The reading guide's example list, drawn by the user's own warning line.
+    private var guideSample: ReadingGuide.Sample {
+        ReadingGuide.sample(now: Date(), warnAt: Double(model.usageWarnPercent))
+    }
+
+    /// On a screen too short for the whole example list, moves the list to what the step lights.
+    /// The list cannot be scrolled by hand while the guide is open.
+    private func scrollToGuideSpot(_ proxy: ScrollViewProxy) {
+        guard let step = model.readingGuideStep,
+              let target = ReadingGuide.scrollTarget(for: step, in: guideSample) else { return }
+        let jump = {
+            withAnimation(Motion.animation(.value, reduceMotion: reduceMotion)) {
+                proxy.scrollTo(target, anchor: .center)
+            }
+        }
+        jump()
+        DispatchQueue.main.async { jump() }
+    }
+
     /// The menu's side margin. The scrolling body spans the full width and takes the margin
     /// inside, so the scroller sits in the margin and a row's wash can reach into it.
     private static let inset: CGFloat = UsageGlanceLook.inset
@@ -668,7 +690,7 @@ struct MenuView: View {
 
     private var menu: some View {
         // The reading guide runs over a sample list, on the Usage tab, whatever is in the user's own.
-        let guide = model.readingGuideStep.map { (step: $0, sample: ReadingGuide.sample(now: Date())) }
+        let guide = model.readingGuideStep.map { (step: $0, sample: guideSample) }
         let tab = guide == nil ? tabs.effectiveTab(providers) : .usage
         return VStack(alignment: .leading, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapRow) {
@@ -687,7 +709,8 @@ struct MenuView: View {
                     VStack(alignment: .leading, spacing: Theme.gapRow) {
                         if let guide {
                             // A picture to point at, not a list to use: the guide's bubble speaks for it.
-                            UsageGlanceList(glance: guide.sample.glance, model: usage, settings: model, tabs: tabs)
+                            UsageGlanceList(glance: guide.sample.glance, model: usage, settings: model,
+                                            tabs: tabs, isExample: true)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         } else {
@@ -699,6 +722,7 @@ struct MenuView: View {
                             }
                         }
                     }
+                    .id(Self.listTop)
                     .padding(.horizontal, Self.inset)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { bodyHeight = $0 }
                 }
@@ -708,6 +732,14 @@ struct MenuView: View {
                 .onAppear { scrollToFocus(proxy) }
                 .onChange(of: codex.focusedAccountID) { _, _ in scrollToFocus(proxy) }
                 .onChange(of: tabs.tab) { _, _ in scrollToFocus(proxy) }
+                .onChange(of: model.readingGuideStep, initial: true) { before, step in
+                    if step != nil {
+                        scrollToGuideSpot(proxy)
+                    } else if before != nil {
+                        // The user's own list stands at its top when the guide leaves.
+                        proxy.scrollTo(Self.listTop, anchor: .top)
+                    }
+                }
             }
             VStack(alignment: .leading, spacing: Theme.gapRow) {
                 if tab == .usage {
@@ -752,7 +784,11 @@ struct MenuView: View {
                         spots: ReadingGuide.spots(for: guide.step, in: guide.sample)
                             .compactMap { anchors[$0].map { proxy[$0] } },
                         warnAt: Double(model.usageWarnPercent),
-                        onNext: { model.advanceReadingGuide() },
+                        onNext: {
+                            // "Show my limits" shows them, whatever tab the guide was started from.
+                            if guide.step.isLast { tabs.tab = .usage }
+                            model.advanceReadingGuide()
+                        },
                         onBack: { model.stepBackInReadingGuide() },
                         onSkip: { model.endReadingGuide() })
                 }

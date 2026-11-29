@@ -229,7 +229,7 @@ struct ReadingGuideTests {
 
     // MARK: - The sample list
 
-    private var sample: ReadingGuide.Sample { ReadingGuide.sample(now: now) }
+    private var sample: ReadingGuide.Sample { ReadingGuide.sample(now: now, warnAt: 80) }
 
     private func account(_ id: String) throws -> UsageGlance.Account {
         try #require(sample.glance.providers.flatMap(\.accounts).first { $0.id == id })
@@ -285,6 +285,48 @@ struct ReadingGuideTests {
         #expect(ReadingGuide.spots(for: .color, in: sample).contains { if case .accountLine = $0 { true } else { false } })
     }
 
+    /// The sample is drawn by the user's own warning line, as the legend in the colour step's
+    /// bubble is. The row the step lights as nearly used up is the legend's own example, and no
+    /// row of the sample is drawn at a level the legend would not give its number.
+    @Test(arguments: [70.0, 80.0, 90.0])
+    func theSampleFollowsTheUsersWarningLine(warnAt: Double) throws {
+        let sample = ReadingGuide.sample(now: now, warnAt: warnAt)
+        let all = sample.glance.providers.flatMap(\.accounts).flatMap(\.groups).flatMap(\.limits).map(\.row)
+        for row in all {
+            let left = try #require(row.left)
+            #expect(row.role == UsageBarPalette.role(usedPercent: Double(100 - left), warnAt: warnAt, stale: false),
+                    "\(left)% at a warning line of \(warnAt)")
+        }
+        let lit = ReadingGuide.spots(for: .color, in: sample).compactMap { spot -> UsageBoardRow? in
+            guard case .limit(let account, let key) = spot else { return nil }
+            return sample.glance.providers.flatMap(\.accounts).first { $0.id == account }?
+                .groups.flatMap(\.limits).first { $0.row.key == key }?.row
+        }
+        let nearlyUsedUp = try #require(ReadingGuide.levels(warnAt: warnAt, language: .en).first { $0.role == .critical })
+        #expect(lit.contains { $0.role == .critical && $0.left == nearlyUsedUp.left })
+        #expect(Set(lit.map(\.role)).isSuperset(of: [.ample, .critical, .exhausted]))
+        // The first step's row stays an ordinary one whatever the line.
+        let first = try #require(ReadingGuide.spots(for: .row, in: sample).first)
+        guard case .limit(let account, let key) = first else { return }
+        let ordinary = try #require(sample.glance.providers.flatMap(\.accounts).first { $0.id == account }?
+            .groups.flatMap(\.limits).first { $0.row.key == key }?.row)
+        #expect(ordinary.role == .ample)
+    }
+
+    /// On a screen too short for the whole sample, the list is moved to what the step lights:
+    /// to the middle one of its spots, so the group stands in the middle. The tabs are not in the
+    /// list, so their step moves nothing.
+    @Test(arguments: ReadingGuide.Step.allCases)
+    func aStepSaysWhereTheListShouldStand(step: ReadingGuide.Step) {
+        let spots = ReadingGuide.spots(for: step, in: sample)
+        let target = ReadingGuide.scrollTarget(for: step, in: sample)
+        if step == .tabs {
+            #expect(target == nil)
+        } else {
+            #expect(target == spots[spots.count / 2])
+        }
+    }
+
     /// The reset step lights rows whose reset times are written differently.
     @Test func theResetStepLightsRowsWithDifferentEmphasis() throws {
         let steps = try ReadingGuide.spots(for: .resetTime, in: sample).map { try row($0).resetEmphasis }
@@ -336,7 +378,7 @@ struct ReadingGuideTests {
 
     /// The sample is the same whenever it is made: its times are relative to now.
     @Test func theSampleDoesNotDependOnTheMoment() {
-        let later = ReadingGuide.sample(now: now.addingTimeInterval(12_345))
+        let later = ReadingGuide.sample(now: now.addingTimeInterval(12_345), warnAt: 80)
         #expect(later.glance.providers.flatMap(\.accounts).map(\.word?.text)
             == sample.glance.providers.flatMap(\.accounts).map(\.word?.text))
         #expect(later.glance.providers.flatMap(\.accounts).flatMap(\.groups).flatMap(\.limits).map(\.row.resetText)

@@ -91,10 +91,21 @@ public enum ReadingGuide {
         }
     }
 
+    /// Where the sample list should stand for `step` on a screen too short to show it whole: at
+    /// the middle one of the spots the step lights, so the lit group stands in the middle. The
+    /// list cannot be scrolled by hand while the guide is open. Nil for the tabs, which are not
+    /// in the list.
+    public static func scrollTarget(for step: Step, in sample: Sample) -> Spot? {
+        let spots = spots(for: step, in: sample).filter { $0 != .tabs }
+        return spots.isEmpty ? nil : spots[spots.count / 2]
+    }
+
     /// The sample list: two tools, each with several accounts, holding every state the steps
     /// explain. Made by the same rules as a real list (`UsageBoard`, `UsageGlance`), so it can never
-    /// show something the app would not. Its times are relative to `now`.
-    public static func sample(now: Date) -> Sample {
+    /// show something the app would not. Its times are relative to `now`, and its levels are
+    /// drawn by the user's own warning line — the same line the colour step's legend goes by, so
+    /// the list and the legend beside it never disagree.
+    public static func sample(now: Date, warnAt: Double) -> Sample {
         func window(_ minutes: Int, used: Double, resetsIn seconds: TimeInterval, scope: String? = nil) -> UsageWindow {
             UsageWindow(scope: scope, durationMinutes: minutes, usedPercent: used,
                         resetsAt: now.addingTimeInterval(seconds))
@@ -125,7 +136,8 @@ public enum ReadingGuide {
             window(week, used: 31, resetsIn: 4 * day + 8 * hour),
         ])
         let work = codex("sample-work", "Work", inUse: true, [
-            window(session, used: 92, resetsIn: hour + 12 * 60),
+            // Nearly used up at any warning line: the legend's own example of that level.
+            window(session, used: Double(100 - nearlyUsedUp(warnAt: warnAt)), resetsIn: hour + 12 * 60),
             window(week, used: 64, resetsIn: 3 * day + hour),
         ])
         let side = codex("sample-side", "Side project", [
@@ -153,8 +165,14 @@ public enum ReadingGuide {
             board,
             pace: [UsagePriority.key(work.usage, work.usage.windows[0]): .depleting(at: now.addingTimeInterval(20 * 60))],
             pins: [UsagePriority.key(main.usage, main.usage.windows[1])],
-            held: { _, _ in nil }, warnAt: 80, now: now)
+            held: { _, _ in nil }, warnAt: warnAt, now: now)
         return Sample(glance: glance, ordinary: main.id, busy: work.id, spent: side.id)
+    }
+
+    /// The share left that shows the "nearly used up" level at this warning line: a little under
+    /// the line where that level begins.
+    static func nearlyUsedUp(warnAt: Double) -> Int {
+        max(1, Int(UsageBarPalette.criticalLine(warnAt: warnAt).rounded(.down)) - 2)
     }
 }
 
@@ -294,7 +312,7 @@ extension ReadingGuide {
         let examples: [(left: Int, role: UsageBarPalette.Role, threshold: String?, word: String)] = [
             (62, .ample, nil, t(.guideLevelAmple)),
             ((critical + warning + 2) / 2, .warning, t(.guideLevelAtMost, warning), t(.guideLevelWarning)),
-            (max(1, critical - 2), .critical, t(.guideLevelAtMost, critical), t(.guideLevelCritical)),
+            (nearlyUsedUp(warnAt: warnAt), .critical, t(.guideLevelAtMost, critical), t(.guideLevelCritical)),
             (0, .exhausted, nil, t(.guideLevelSpent)),
         ]
         return examples.compactMap { example in
