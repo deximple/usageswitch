@@ -177,7 +177,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 
 | 工具 | 显示内容 | 数字来源 | 开启方式 |
 |---|---|---|---|
-| **Claude Code** | 会话（5 小时）、每周和按模型的每周额度 | `claude` CLI 的 `/usage`。有已保存的 Claude 账户时，还会运行 `claude auth status`：如果结果是其中某个账户，额度就显示在该账户的行上 | 自动 |
+| **Claude Code** | 会话（5 小时）、每周和按模型的每周额度 | `claude` CLI 的 `/usage`。有已保存的 Claude 账户时，还会运行 `claude auth status`：如果结果是其中某个账户，默认 CLI 就并入该账户的行，而不单独占一行 | 自动 |
 | **已保存的 Claude Desktop 账户** | 同 Claude Code | 你关联的 Claude Code 配置（`claude auth status`，然后 `/usage`） | 每个账户在**详情**中开启 |
 | **Codex** | 会话和每周额度，按 ChatGPT 账户，以及账户持有的额度重置券 | `codex app-server` | 自动 |
 | **Cursor** | 月度总额，外加 *Cursor Models* 和 *Other Models* | Cursor 用量 API，使用 `cursor-agent` 登录 | ⚙︎ › 用量连接 |

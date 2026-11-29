@@ -54,9 +54,10 @@ Transparency or Increase Contrast.
 **Alerts, the Guide and suggestions go by the number you see.** The warning
 alert, the Guide's attention line and the suggestions now judge the warning
 level and "used up" by the percent the row shows, as the bar does. An alert
-comes on the read where the bar turns amber — up to half a point earlier than
-before — and a limit shown as `0%` counts as used up everywhere. A recovering
-limit stays in the Guide's attention line for as long as its bar stays amber.
+comes on the read where the bar reaches the warning level — up to half a point
+earlier than before — and a limit shown as `0%` counts as used up everywhere. A
+recovering limit stays in the Guide's attention line for as long as its bar
+keeps its warning color.
 
 **Quieter account lines in the main window and the tabs.** The locks and the
 `CLI` and `App` badges are gone. An account's line carries a word only when

@@ -178,7 +178,7 @@ A row without numbers always says why. Here is what each message means and what 
 
 | Tool | What you see | Where the numbers come from | How to turn it on |
 |---|---|---|---|
-| **Claude Code** | Session (5 h), weekly, and per-model weekly limits | The `claude` CLI's `/usage`. With saved Claude accounts, also `claude auth status`: when it names one of them, the limits appear on that account's row | Automatic |
+| **Claude Code** | Session (5 h), weekly, and per-model weekly limits | The `claude` CLI's `/usage`. With saved Claude accounts, also `claude auth status`: when it names one of them, the default CLI is shown on that account's row, not on a row of its own | Automatic |
 | **Saved Claude Desktop accounts** | Same as Claude Code | A Claude Code profile you link (`claude auth status`, then `/usage`) | Per account, in **Details** |
 | **Codex** | Session and weekly limits, per ChatGPT account, plus any limit resets the account holds | `codex app-server` | Automatic |
 | **Cursor** | Monthly total, plus *Cursor Models* and *Other Models* | Cursor's usage API, using the `cursor-agent` sign-in | ⚙︎ › Usage Connections |

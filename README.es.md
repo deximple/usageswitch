@@ -177,7 +177,7 @@ Una fila sin números siempre dice por qué. Esto es lo que significa cada mensa
 
 | Herramienta | Lo que ve | De dónde vienen los números | Cómo activarla |
 |---|---|---|---|
-| **Claude Code** | Límites de sesión (5 h), semanales y semanales por modelo | El `/usage` del CLI `claude`. Con cuentas de Claude guardadas, también `claude auth status`: si nombra una de ellas, los límites aparecen en la fila de esa cuenta | Automático |
+| **Claude Code** | Límites de sesión (5 h), semanales y semanales por modelo | El `/usage` del CLI `claude`. Con cuentas de Claude guardadas, también `claude auth status`: si nombra una de ellas, el CLI por defecto se muestra en la fila de esa cuenta, no en una fila propia | Automático |
 | **Cuentas de Claude Desktop guardadas** | Igual que Claude Code | Un perfil de Claude Code que usted vincula (`claude auth status`, luego `/usage`) | Por cuenta, en **Detalles** |
 | **Codex** | Límites de sesión y semanales, por cuenta de ChatGPT, y los reinicios de límite que tenga la cuenta | `codex app-server` | Automático |
 | **Cursor** | Total Mensual, más *Cursor Models* y *Other Models* | La API de uso de Cursor, con el inicio de sesión de `cursor-agent` | ⚙︎ › Conexiones de uso |

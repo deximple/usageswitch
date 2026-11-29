@@ -177,7 +177,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 
 | ツール | 見えるもの | 数字の出どころ | 有効化 |
 |---|---|---|---|
-| **Claude Code** | セッション（5 時間）、週間、モデル別週間の上限 | `claude` CLI の `/usage`。保存済みの Claude アカウントがあるときは `claude auth status` も実行し、その答えが保存済みアカウントのどれかなら、上限をそのアカウントの行に表示します | 自動 |
+| **Claude Code** | セッション（5 時間）、週間、モデル別週間の上限 | `claude` CLI の `/usage`。保存済みの Claude アカウントがあるときは `claude auth status` も実行し、その答えが保存済みアカウントのどれかなら、デフォルトの CLI を別の行にせず、そのアカウントの行にまとめて表示します | 自動 |
 | **保存済み Claude Desktop アカウント** | Claude Code と同じ | リンクした Claude Code プロファイル（`claude auth status`、続いて `/usage`） | アカウントごとに**詳細**で |
 | **Codex** | セッションと週間の上限、ChatGPT アカウント別、アカウントが持つ上限リセットチケット | `codex app-server` | 自動 |
 | **Cursor** | 月次合計に加え *Cursor Models* と *Other Models* | Cursor の使用量 API、`cursor-agent` のサインインを使用 | ⚙︎ › 使用量の接続 |

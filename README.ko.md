@@ -178,7 +178,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 
 | 도구 | 보이는 것 | 숫자를 가져오는 곳 | 켜는 방법 |
 |---|---|---|---|
-| **Claude Code** | 세션(5시간), 주간, 모델별 주간 한도 | `claude` CLI의 `/usage`. 저장된 Claude 계정이 있으면 `claude auth status`도 실행합니다. 그 답이 저장된 계정 가운데 하나이면 한도가 그 계정 행에 보입니다 | 자동 |
+| **Claude Code** | 세션(5시간), 주간, 모델별 주간 한도 | `claude` CLI의 `/usage`. 저장된 Claude 계정이 있으면 `claude auth status`도 실행합니다. 그 답이 저장된 계정 가운데 하나이면 기본 CLI를 따로 행으로 두지 않고 그 계정 행에 함께 보입니다 | 자동 |
 | **저장된 Claude Desktop 계정** | Claude Code와 같음 | 연결한 Claude Code 프로필 (`claude auth status` 후 `/usage`) | 계정마다 **상세 보기**에서 |
 | **Codex** | ChatGPT 계정별 세션·주간 한도, 계정이 가진 한도 리셋 티켓 | `codex app-server` | 자동 |
 | **Cursor** | 월간 합계, *Cursor Models*, *Other Models* | `cursor-agent` 로그인을 사용하는 Cursor 사용량 API | ⚙︎ › 사용량 연결 |
