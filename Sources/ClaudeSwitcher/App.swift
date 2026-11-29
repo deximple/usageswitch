@@ -26,6 +26,12 @@ enum LaunchOptions {
     static var snapshot: String? { value("--snapshot") }
     static var snapshotHeight: Double? { value("--snapshot-height").flatMap(Double.init) }
     static var detail: String? { value("--detail") }
+    /// `--guide-page`: a demo menu showing the reading guide's one page.
+    static var guidePage: Bool { args.contains("--guide-page") }
+    /// `--guide-step <1…5>`: a demo screen with the reading guide open at that step.
+    static var guideStep: ReadingGuide.Step? {
+        value("--guide-step").flatMap(Int.init).flatMap { ReadingGuide.Step(rawValue: $0 - 1) }
+    }
     static let motionScale = Motion.inspectionScale(value("--motion-scale"))
 
     static func value(_ flag: String) -> String? {

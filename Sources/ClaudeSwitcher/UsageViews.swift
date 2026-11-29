@@ -34,12 +34,21 @@ struct UsageListHeader: View {
     @ObservedObject var model: UsageModel
     @ObservedObject var settings: SwitcherModel
     var compact = false
+    /// The list under this header is the reading guide's sample, and says so: it must not be
+    /// taken for the user's own numbers.
+    var sample = false
 
     var body: some View {
         HStack(spacing: UsageGlanceLook.gap) {
-            Text(L10n.t(.usageListTitle))
-                .font(Theme.title).foregroundStyle(Theme.ink)
-                .accessibilityAddTraits(.isHeader)
+            // The tag sits on the title's baseline; the line's other parts keep their places.
+            HStack(alignment: .firstTextBaseline, spacing: UsageGlanceLook.gap) {
+                Text(L10n.t(.usageListTitle))
+                    .font(Theme.title).foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if sample {
+                    Text(L10n.t(.guideSampleTag)).font(Theme.small).foregroundStyle(Theme.inkMuted)
+                }
+            }
             Spacer()
             if compact {
                 // Each row says its own numbers aloud; the column names are for the eye.

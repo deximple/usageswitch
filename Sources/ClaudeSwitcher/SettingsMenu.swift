@@ -8,6 +8,9 @@ struct SettingsMenu: View {
     @ObservedObject var model: SwitcherModel
     @ObservedObject var codex: CodexModel
     @ObservedObject var usage: UsageModel
+    /// Opens "How to read the list" where this menu stands. The guide explains the menu's list, so
+    /// only the menu's gear offers it.
+    var onReadingGuide: (() -> Void)?
     @State private var confirmingLearningFlush = false
 
     var body: some View {
@@ -80,6 +83,9 @@ struct SettingsMenu: View {
                     .disabled(codex.isBusy)
             }
             Divider()
+            if let onReadingGuide {
+                Button(L10n.t(.guideTitle), action: onReadingGuide)
+            }
             Button(L10n.t(.suggestionFlushTitle), role: .destructive) {
                 confirmingLearningFlush = true
             }

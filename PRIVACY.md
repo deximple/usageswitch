@@ -62,7 +62,7 @@ All data stays in `~/Library/Application Support/com.jaysong.usageswitch/`, with
 | `codex-app-data/` | The Codex app's data for homes added from **Found on this Mac**. A home that already has its own Codex app-data folder in `~/Library/Application Support` keeps using that one instead. |
 | `codex-accounts.json` | Names, the homes you added from this Mac, and the homes you hid. |
 
-**Settings:** `settings.json` holds the language, display options, usage-connection grants, and any explicitly enabled saved-Claude-account profile bindings (account/organization IDs and the canonical profile path), not provider tokens. The profile path is not included in the usage snapshot. The window position and a few launch details are kept in macOS preferences (`com.jaysong.usageswitch`).
+**Settings:** `settings.json` holds the language, display options, whether the first-run "how to read the list" guide has been shown, usage-connection grants, and any explicitly enabled saved-Claude-account profile bindings (account/organization IDs and the canonical profile path), not provider tokens. The profile path is not included in the usage snapshot. The window position and a few launch details are kept in macOS preferences (`com.jaysong.usageswitch`).
 
 ## What UsageSwitch reads
 
