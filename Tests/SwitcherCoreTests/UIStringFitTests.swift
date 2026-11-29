@@ -366,6 +366,31 @@ struct UIStringFitTests {
         #expect(MenuLimitRow.nestStep == 18 + 8)
     }
 
+    /// What a limit row says is decided in Core (`UsageBoardRow`): whether the number is current,
+    /// its level, whether it runs out early. A view that worked one of these out for itself could
+    /// say something the tests never saw, and something a terminal showing the same row would not.
+    @Test func noViewDecidesWhatALimitRowSays() throws {
+        let views = try Self.viewSources()
+        #expect(views.contains("UsageBoardRow(usage: usage, window: window"))
+        for decision in ["UsagePresentations.windowDisplay(", "UsagePace.runsOutEarly(", "UsageBarPalette.role("] {
+            #expect(!views.contains(decision), "a view calls `\(decision)`: take it from UsageBoardRow")
+        }
+    }
+
+    /// What the list shows for an account is decided in Core (`UsageBoard`): which tool it stands
+    /// under, what it says about its sign-in, whether anything reads its limits, which limits are
+    /// shown and what closes the row. A view that worked one of these out for itself would be the
+    /// only place that rule exists.
+    @Test func noViewDecidesWhatAnAccountRowSays() throws {
+        let views = try Self.viewSources()
+        #expect(views.contains("UsageBoard(accounts: presentations"))
+        for decision in ["UsagePresentations.awaitsFirstRead(", "UsagePresentations.claudeAppUnlinked(",
+                         "UsagePresentations.compactWindows(", "UsageText.menuGroups(", ".standing(among:",
+                         "UsageProvider.allCases.compactMap"] {
+            #expect(!views.contains(decision), "a view calls `\(decision)`: take it from UsageBoard")
+        }
+    }
+
     /// Info and Rename stand side by side on the Claude and the Codex account rows. Both rows take
     /// the gap between them from Core, where a test holds it to two reaches.
     @Test func glyphButtonsSideBySideTakeTheirGapFromCore() throws {

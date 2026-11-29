@@ -455,26 +455,28 @@ struct UsageContent: View {
         guard let presentation = presentations.first(where: { $0.id == usage.id }) else {
             return model.label(of: usage)
         }
-        return displayedName(presentation, fallback: usage)
+        return UsageBoardAccount.shownName(presentation.name, showEmails: settings.showEmails)
     }
 
-    private var providerGroups: [(UsageProvider, [AccountUsage])] {
-        let rows = presentations
-        return UsageProvider.allCases.compactMap { provider in
-            let usages = rows.filter { $0.usage.provider == provider }.map(\.usage)
-            return usages.isEmpty ? nil : (provider, usages)
-        }
+    /// The list as Core decides it (`UsageBoard`): the tools in order, their accounts, and what
+    /// each account's row says. This view draws that value and decides none of it.
+    private func board(now: Date) -> UsageBoard {
+        UsageBoard(accounts: presentations, readings: model.usages, refreshing: model.isRefreshing,
+                   boundClaudeAccountIDs: Set(model.claudeBindings.map(\.accountId)),
+                   codexInstalled: model.installations.contains { $0.provider == .codex },
+                   enabledProviders: settings.enabledUsageProviders, showEmails: settings.showEmails,
+                   compact: compact, now: now)
     }
 
     @ViewBuilder
     private func allUsage(now: Date) -> some View {
         VStack(alignment: .leading, spacing: Theme.gapGroup) {
-            ForEach(providerGroups, id: \.0) { provider, usages in
+            ForEach(board(now: now).providers) { group in
                 VStack(alignment: .leading, spacing: Theme.gapTight) {
                     HStack(spacing: Theme.providerIconGap) {
-                        ProviderIcon(provider: provider, size: Theme.providerIcon)
+                        ProviderIcon(provider: group.provider, size: Theme.providerIcon)
                             .frame(width: Theme.providerIcon, height: Theme.providerIcon)
-                        Text(UsageText.providerName(provider))
+                        Text(UsageText.providerName(group.provider))
                             .font(Theme.title).foregroundStyle(Theme.ink)
                     }
                     .padding(.bottom, Theme.gapTight)
@@ -484,18 +486,15 @@ struct UsageContent: View {
                     // The provider's accounts stand one step in, and so do the hairlines between
                     // them: what belongs to the provider reads as belonging to it.
                     VStack(alignment: .leading, spacing: Theme.gapTight) {
-                        ForEach(usages) { usage in
-                            accountBlock(usage, now: now, among: usages.count,
-                                         presentation: presentations.first { $0.id == usage.id })
-                            if usage.id != usages.last?.id { Divider().padding(.vertical, Theme.gapTight) }
+                        ForEach(group.accounts) { account in
+                            accountBlock(account, now: now)
+                            if account.id != group.accounts.last?.id { Divider().padding(.vertical, Theme.gapTight) }
                         }
                         // Why some accounts show no limits, and what to do about it: said once
                         // for the provider, not under every account it is true of.
-                        if usages.contains(where: { usage in
-                            isUnlinked(usage, presentations.first { $0.id == usage.id })
-                        }) {
+                        if let note = group.note {
                             Divider().padding(.vertical, Theme.gapTight)
-                            UsageNote(text: L10n.t(.usageNotLinkedGroup))
+                            UsageNote(text: note)
                         }
                     }
                     .padding(.leading, Theme.nestStep)
@@ -512,41 +511,28 @@ struct UsageContent: View {
 
     /// One account: label + billing + confirmed environment + plan, then its windows —
     /// remaining share on a plain bar. Non-reporting accounts stay listed; nothing disappears.
-    private func accountBlock(_ usage: AccountUsage, now: Date, among count: Int,
-                              presentation p: UsageAccountPresentation? = nil) -> some View {
-        let p = p ?? presentations.first { $0.id == usage.id }
-        // A registered row whose first reading is still on its way says so, not "not reporting".
-        let awaiting = p.map {
-            UsagePresentations.awaitsFirstRead($0, readings: model.usages, refreshing: model.isRefreshing,
-                                               boundClaudeAccountIDs: Set(model.claudeBindings.map(\.accountId)),
-                                               codexInstalled: model.installations.contains { $0.provider == .codex })
-        } ?? false
-        let accessibilityContext =
-            "\(UsageText.providerName(usage.provider)), \(displayedName(p, fallback: usage))"
-        // The second identity line exists only for an email that isn't already the name.
-        let email = p?.email.flatMap { $0 == p?.name ? nil : $0 }
-        let details = Button(L10n.t(.uiDetails)) { AppDelegate.shared?.showUsageDetail(id: usage.id) }
+    private func accountBlock(_ account: UsageBoardAccount, now: Date) -> some View {
+        let details = Button(L10n.t(.uiDetails)) { AppDelegate.shared?.showUsageDetail(id: account.id) }
             .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
             .fixedSize()
-            .accessibilityLabel(Text("\(accessibilityContext), \(L10n.t(.uiDetails))"))
+            .accessibilityLabel(Text("\(account.spokenName), \(L10n.t(.uiDetails))"))
             // The note under the provider is outside this row: VoiceOver hears on the row itself
             // why it has no limits and where to change that.
-            .accessibilityHint(Text(isUnlinked(usage, p) ? L10n.t(.usageNotLinkedGroup) : ""))
+            .accessibilityHint(Text(account.detailsHint ?? ""))
         // An account row says one thing about its sign-in, in a word, and only when there is
         // something to say: in use right now, or sign in again. A saved account that is fine says
         // nothing. The word stands beside the sign-in itself — the email — not beside a name the
         // user gave the account.
-        let standing = p?.standing(among: count)
-        let badge = standingBadge(standing, for: p)
+        let badge = standingBadge(account)
         // line 1: the name and the plan — both from the current registry
         func nameLine(word: Bool) -> some View {
             HStack(spacing: 6) {
-                Text(displayedName(p, fallback: usage))
+                Text(account.name)
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
                     .lineLimit(1).truncationMode(.middle)
                 // No email line: the name is the sign-in (or all there is), so the word stands here.
                 if word { badge }
-                if let plan = shortPlan(usage) {
+                if let plan = account.plan {
                     Text(plan).font(Theme.small).foregroundStyle(Theme.inkMuted)
                         .lineLimit(1).fixedSize()
                 }
@@ -554,15 +540,16 @@ struct UsageContent: View {
         }
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: Theme.gapTight) {
-                if let email {
+                if let email = account.email {
                     // line 1: the name, and Details at its end — every row opens the read-only detail
                     HStack(spacing: 0) { nameLine(word: false); Spacer(minLength: 8); details }
                     // line 2: the masked email and what the row says about it. The line is the
                     // email's own, so the address of the account in use is not cut to make room
                     // for a button, and it reads at full strength.
                     HStack(spacing: 6) {
-                        Text(settings.showEmails ? email : Privacy.maskEmails(in: email))
-                            .font(Theme.small).foregroundStyle(standing == .inUse ? Theme.ink : Theme.inkMuted)
+                        Text(email)
+                            .font(Theme.small)
+                            .foregroundStyle(account.standing == .inUse ? Theme.ink : Theme.inkMuted)
                             .lineLimit(1).truncationMode(.middle)
                         badge
                         Spacer(minLength: 0)
@@ -594,40 +581,29 @@ struct UsageContent: View {
                 }
             }
             // What stands under the account's name — limits, notes, actions — stands a small step in.
-            accountDetails(usage, presentation: p, awaiting: awaiting,
-                           accessibilityContext: accessibilityContext, now: now)
+            accountDetails(account, now: now)
                 .padding(.leading, Theme.accountStep)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(accessibilityContext))
+        .accessibilityLabel(Text(account.spokenName))
     }
 
     /// Everything under an account's name line: its limit rows, then what it has to say or offer.
     @ViewBuilder
-    private func accountDetails(_ usage: AccountUsage, presentation p: UsageAccountPresentation?,
-                                awaiting: Bool, accessibilityContext: String, now: Date) -> some View {
-        // "Not linked" is the reason such an account reports nothing. The provider says it once
-        // under its accounts (`allUsage`), so the row adds neither it nor the general "not reporting".
-        let unlinked = isUnlinked(usage, p)
-        let shown = compact ? UsagePresentations.compactWindows(usage, now: now) : usage.windows
-        if compact {
-            // A model group's name doesn't fit the 84pt name column next to the window kind,
-            // so it gets a line of its own over its rows.
-            ForEach(MenuLimitGroup.groups(shown, among: usage.windows)) { group in
-                VStack(alignment: .leading, spacing: Theme.gapTight) {
-                    if let caption = group.caption {
-                        Text(caption).font(Theme.small).foregroundStyle(Theme.inkMuted)
-                            .lineLimit(1).truncationMode(.tail)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(group.rows) { limitRow(usage, $0.window, now: now) }
-                    }
+    private func accountDetails(_ account: UsageBoardAccount, now: Date) -> some View {
+        let usage = account.usage
+        // In the menu a model group's name doesn't fit the 84pt name column next to the window
+        // kind, so it gets a line of its own over its rows.
+        ForEach(account.limits) { group in
+            VStack(alignment: .leading, spacing: Theme.gapTight) {
+                if let caption = group.caption {
+                    Text(caption).font(Theme.small).foregroundStyle(Theme.inkMuted)
+                        .lineLimit(1).truncationMode(.tail)
+                        .accessibilityAddTraits(.isHeader)
                 }
-            }
-        } else {
-            ForEach(UsageRowIdentity.rows(shown, among: usage.windows)) {
-                limitRow(usage, $0.window, now: now)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(group.rows) { limitRow(usage, $0.window, now: now) }
+                }
             }
         }
         if let balance = model.apiUsageBalanceHint(for: usage, shownWindows: usage.windows, now: now) {
@@ -635,34 +611,29 @@ struct UsageContent: View {
                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
         }
         // A count kept from an earlier read carries its age, like a last-known bar.
-        if let resets = UsageText.resetCreditsLine(usage, now: now) {
+        if let resets = account.resetCredits {
             Label(resets.text, systemImage: "ticket")
                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
                 .lineLimit(2)
                 .accessibilityLabel(Text(resets.lastKnown
-                    ? "\(accessibilityContext), \(L10n.t(.usageLastKnownA11y)), \(resets.text)"
-                    : "\(accessibilityContext), \(resets.text)"))
+                    ? "\(account.spokenName), \(L10n.t(.usageLastKnownA11y)), \(resets.text)"
+                    : "\(account.spokenName), \(resets.text)"))
         }
-        if compact, usage.windows.count > shown.count {
-            Button(L10n.t(.usageMoreLimits, usage.windows.count - shown.count)) {
+        if account.moreLimits > 0 {
+            Button(L10n.t(.usageMoreLimits, account.moreLimits)) {
                 AppDelegate.shared?.showUsageDetail(id: usage.id)
             }
             .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
-            .accessibilityLabel(Text("\(accessibilityContext), \(L10n.t(.usageMoreLimits, usage.windows.count - shown.count))"))
+            .accessibilityLabel(Text("\(account.spokenName), \(L10n.t(.usageMoreLimits, account.moreLimits))"))
         }
-        if usage.accountRef.hasPrefix("app:"), usage.provider == .claude {
-            if awaiting {
-                UsageNote(text: L10n.t(.usageRefreshing))
-            } else if let reason = UsageText.reason(for: usage), !(unlinked && usage.state == .notReporting) {
-                UsageNote(text: reason, tone: isFailure(usage.state) ? .failure : .neutral)
-            }
-        } else if UsageCollection.canConnect(usage, enabledProviders: settings.enabledUsageProviders) {
+        switch account.closing {
+        case .connect:
             HStack(spacing: 8) {
                 Button(L10n.t(.uiConnectUsage)) {
                     SettingsMenu.enableUsageConnection(usage.provider, model: settings, usage: model)
                 }
                 .buttonStyle(ActionButtonStyle(tint: Theme.quietAccent, prominent: false, small: true))
-                .accessibilityLabel(Text("\(accessibilityContext), \(L10n.t(.uiConnectUsage))"))
+                .accessibilityLabel(Text("\(account.spokenName), \(L10n.t(.uiConnectUsage))"))
                 // A tool the user doesn't use leaves the list; ⚙︎ › Usage Connections brings it back.
                 Button(L10n.t(.uiConnectUsageHide)) {
                     settings.hideUsageConnection(usage.provider)
@@ -670,44 +641,29 @@ struct UsageContent: View {
                                        hidden: settings.hiddenUsageProviders)
                 }
                 .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
-                .accessibilityLabel(Text("\(accessibilityContext), \(L10n.t(.uiConnectUsageHide))"))
+                .accessibilityLabel(Text("\(account.spokenName), \(L10n.t(.uiConnectUsageHide))"))
             }
-        } else if awaiting {
-            UsageNote(text: L10n.t(.usageRefreshing))
-        } else if let reason = UsageText.reason(for: usage) {
-            UsageNote(text: reason, tone: isFailure(usage.state) ? .failure : .neutral)
+        case .note(let text, let failure):
+            UsageNote(text: text, tone: failure ? .failure : .neutral)
+        case nil:
+            EmptyView()
         }
-    }
-
-    /// A saved Claude account with no CLI profile connected: nothing reads its limits.
-    private func isUnlinked(_ usage: AccountUsage, _ p: UsageAccountPresentation?) -> Bool {
-        p?.environment == .app && UsagePresentations.claudeAppUnlinked(
-            usage: usage, boundAccountIDs: Set(model.claudeBindings.map(\.accountId)))
-    }
-
-    private func displayedName(_ p: UsageAccountPresentation?, fallback: AccountUsage) -> String {
-        let raw = p?.name ?? model.label(of: fallback)
-        return !settings.showEmails && raw.contains("@") ? Privacy.maskEmails(in: raw) : raw
     }
 
     /// What the row says about its sign-in: the same chip, marker and words the Claude and Codex
     /// tabs use for the same fact, so the app has one way of saying it.
     @ViewBuilder
-    private func standingBadge(_ standing: UsageAccountPresentation.Standing?,
-                               for p: UsageAccountPresentation?) -> some View {
-        switch standing {
-        case .inUse:
-            Chip(text: p?.standingLabel(.inUse, language: L10n.language) ?? L10n.t(.uiStateActive),
-                 marker: .current, markerTint: Theme.environmentActive)
-                .fixedSize()
-        case .needsSignIn:
-            // A Codex account signs in again from its own tab, not Claude's.
-            Chip(text: L10n.t(.usageLockRequired), marker: .attention)
-                .fixedSize()
-                .help(p?.usage.provider == .codex ? L10n.t(.usageLockRequiredHelpCodex)
-                                                  : L10n.t(.usageLockRequiredHelp, L10n.t(.uiRelogin)))
-        case nil:
-            EmptyView()
+    private func standingBadge(_ account: UsageBoardAccount) -> some View {
+        if let standing = account.standing, let label = account.standingLabel {
+            switch standing {
+            case .inUse:
+                Chip(text: label, marker: .current, markerTint: Theme.environmentActive)
+                    .fixedSize()
+            case .needsSignIn:
+                Chip(text: label, marker: .attention)
+                    .fixedSize()
+                    .help(account.standingHelp ?? "")
+            }
         }
     }
 
@@ -716,30 +672,6 @@ struct UsageContent: View {
         case .cli: return L10n.t(.usageEnvCLI)
         case .app: return L10n.t(.usageEnvApp)
         case nil: return nil
-        }
-    }
-
-    private func shortPlan(_ usage: AccountUsage) -> String? {
-        UsageText.planTag(apiKey: usage.authentication == .apiKey, plan: usage.plan)
-    }
-
-    private func isFailure(_ state: UsageState) -> Bool {
-        if case .failed = state { return true }
-        return false
-    }
-}
-
-/// The menu's limit rows under one caption, with ids that stay the same from one reading to the
-/// next (`UsageRowIdentity`): a group is the same group when its numbers change.
-private struct MenuLimitGroup: Identifiable {
-    let id: String
-    let caption: String?
-    let rows: [UsageRow]
-
-    static func groups(_ shown: [UsageWindow], among windows: [UsageWindow]) -> [MenuLimitGroup] {
-        UsageText.menuGroups(shown, among: windows).map { group in
-            let rows = UsageRowIdentity.rows(group.windows, among: windows)
-            return MenuLimitGroup(id: rows.first?.id ?? "", caption: group.caption, rows: rows)
         }
     }
 }
@@ -763,141 +695,35 @@ struct UsageBarRow: View {
     /// has clearly recovered (`UsageBarPalette.role`).
     var held: UsageBarPalette.Role?
 
-    /// Remaining 0…100, nil for a reading that isn't a real non-negative number.
-    private var left: Int? { UsageText.percentLeft(window.usedPercent) }
-    /// How this window renders: current, greyed last-known, or reset-since-read (no number).
-    private var display: UsagePresentations.UsageWindowDisplay {
-        UsagePresentations.windowDisplay(usage, window, now: now)
-    }
-    /// Anything that isn't a live current reading renders greyed.
-    private var stale: Bool { display != .current }
-    /// Pinned for the menu bar title: a pin before the name, and in the spoken summary.
-    private var pinned: Bool { settings.usagePins.contains(UsagePriority.key(usage, window)) }
-    /// Ample, warning, critical or used up by the number the row shows; stale when it isn't current.
-    private var role: UsageBarPalette.Role {
-        UsageBarPalette.role(usedPercent: window.usedPercent, warnAt: Double(settings.usageWarnPercent),
-                             stale: stale, previous: held)
-    }
-    private var earlyRunOut: Date? {
-        guard !stale, let pace else { return nil }
-        return UsagePace.runsOutEarly(pace, window: window)
+    /// What the row says — the number, the one mark, the reset column, the note, the spoken form —
+    /// is decided in Core (`UsageBoardRow`), where tests hold it. This view only draws it.
+    private var board: UsageBoardRow {
+        UsageBoardRow(usage: usage, window: window, now: now, compact: compact, pace: pace, held: held,
+                      pinned: settings.usagePins.contains(UsagePriority.key(usage, window)),
+                      warnAt: Double(settings.usageWarnPercent))
     }
 
-    /// The compact row shows no remaining share for a stale reading — a dash, never a gauge
-    /// number; a reset-passed window drops its number in every mode.
-    private var shownLeft: Int? {
-        display == .resetSinceRead || (compact && stale) ? nil : left
-    }
-    /// Estimated run-out in the full localized form, for help and accessibility.
-    private var runOutText: String? {
-        earlyRunOut.map {
-            $0.timeIntervalSince(now) < 60 ? L10n.t(.usageRunsOutSoon)
-                : L10n.t(.usageRunsOut, UsageText.countdown(to: $0, from: now))
+    /// The mark's color: the level's own, the warning color for an early run-out, none for a
+    /// reading that is not current.
+    private func tint(of marker: UsageBoardRow.Marker) -> Color {
+        switch marker {
+        case .notCurrent: Theme.inkMuted
+        case .level(let role): Theme.usageMarker(role)
+        case .runsOutEarly: Theme.usageWarn
         }
-    }
-
-    /// Reset column text: ALWAYS the real reset time (compact form in the menu, the readable one
-    /// in the main window), so the column keeps one width and the bars line up. A stale row
-    /// never shows a countdown — a dash here, its age in `note`.
-    private var trailingText: String {
-        guard !stale, let resetsAt = window.resetsAt else { return "—" }
-        return compact ? UsageText.compactCountdown(to: resetsAt, from: now)
-                       : UsageText.countdown(to: resetsAt, from: now)
-    }
-
-    /// What doesn't fit a fixed column, shown on its own line outside the menu: why a stale
-    /// number is stale, or the estimated run-out (the menu keeps that on the marker alone).
-    private var note: String? {
-        if display == .resetSinceRead { return L10n.t(.usageResetSinceRead) }
-        if stale { return UsageText.updatedAgo(readAt: usage.readAt, now: now) }
-        return runOutText
-    }
-
-    /// The detail's reset line: the full sentence, then the note.
-    private var stackedCaption: String? {
-        let reset = stale ? nil : window.resetsAt.map {
-            $0.timeIntervalSince(now) < 60 ? L10n.t(.usageRefreshingSoon)
-                : L10n.t(.usageResetsIn, UsageText.countdown(to: $0, from: now))
-        }
-        let parts = [reset, note].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// The level's glyph and spoken name, so it never rides on color alone; nil when ample or stale.
-    private var statusIcon: (name: String, label: String)? {
-        guard let name = role.symbol else { return nil }
-        switch role {
-        case .warning: return (name, L10n.t(.usageWarnA11y))
-        case .critical: return (name, L10n.t(.usageCriticalA11y))
-        case .exhausted: return (name, L10n.t(.usageExhaustedA11y))
-        case .stale, .ample: return nil
-        }
-    }
-
-    /// Marker before the percentage: the compact stale clock, else the level's glyph, else the
-    /// early run-out warning — a state is never told by the bar's color or the note's text alone.
-    private var marker: (name: String, tint: Color)? {
-        if stale { return compact ? ("clock", Theme.inkMuted) : nil }
-        if let statusIcon { return (statusIcon.name, Theme.usageMarker(role)) }
-        if earlyRunOut != nil { return ("exclamationmark.triangle.fill", Theme.usageWarn) }
-        return nil
-    }
-
-    /// Full-length reading for help and VoiceOver: full window name (kind + scope), remaining
-    /// share, then either the stale state with its age, or status, the FULL localized reset and
-    /// the separately labeled early run-out estimate.
-    private var accessibilitySummary: String {
-        let value = shownLeft.map { L10n.t(.usageLeft, $0) } ?? "—"
-        var parts: [String?] = [UsageText.name(of: window), pinned ? L10n.t(.usagePinnedA11y) : nil, value]
-        switch display {
-        case .resetSinceRead:
-            parts += [L10n.t(.usageResetSinceRead),
-                      UsageText.updatedAgo(readAt: usage.readAt, now: now)]
-        case .lastKnown where usage.state != .ok:
-            parts += [L10n.t(.usageLastKnownA11y),
-                      UsageText.updatedAgo(readAt: usage.readAt, now: now),
-                      UsageText.reason(for: usage)]
-        case .current:
-            parts += [statusIcon?.label,
-                      window.resetsAt.flatMap { UsageText.resetsInClause($0, now: now) },
-                      runOutText,]
-            return parts.compactMap { $0 }.joined(separator: ", ")
-        default:
-            parts += [L10n.t(.usageStaleA11y), UsageText.updatedAgo(readAt: usage.readAt, now: now)]
-        }
-        return parts.compactMap { $0 }.joined(separator: ", ")
-    }
-
-    /// Gemini metric scopes like `gemini-2.5-pro [input]` are unreadably long —
-    /// label them `IN <model>`/`OUT <model>` by stripping the exact bracketed
-    /// metric suffix and only the leading `gemini-` vendor prefix, preserving all
-    /// remaining model/version text. Any other provider/shape uses the full name.
-    private var windowLabel: String {
-        let fallback = compact
-            ? UsageText.compactName(of: window, among: usage.windows)
-            : UsageText.name(of: window)
-        guard usage.provider == .gemini, let scope = window.scope else { return fallback }
-        for (suffix, tag) in [(" [input]", "IN"), (" [output]", "OUT")] where scope.hasSuffix(suffix) {
-            var stem = String(scope.dropLast(suffix.count))
-            if stem.hasPrefix("gemini-") { stem.removeFirst("gemini-".count) }
-            let trimmed = stem.trimmingCharacters(in: .whitespaces)
-            return trimmed.isEmpty ? fallback : "\(tag) \(trimmed)"
-        }
-        return fallback
     }
 
     /// Reading order is the same in every layout: name, bar, marker + remaining share, reset.
     var body: some View {
+        let row = board
         Group {
-            if stacked { stackedRow } else { listRow }
+            if stacked { stackedRow(row) } else { listRow(row) }
         }
-        .help(accessibilitySummary)
+        .help(row.summary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
+        .accessibilityLabel(row.summary)
         .contextMenu {
-            let key = UsagePriority.key(usage, window)
-            let isPinned = settings.usagePins.contains(key)
-            Button(isPinned ? L10n.t(.usageUnpin) : L10n.t(.usagePin)) { AppModel.usage.togglePin(key) }
+            Button(row.pinned ? L10n.t(.usageUnpin) : L10n.t(.usagePin)) { AppModel.usage.togglePin(row.key) }
         }
     }
 
@@ -911,19 +737,19 @@ struct UsageBarRow: View {
     /// the main window) · marker + percent 58 · reset 52 (88 in the main window), 8pt gaps; the
     /// compact cells flex so percent and reset sit on the row's right edge. Every column is a
     /// fixed width, so bars and numbers align down the list.
-    private var listRow: some View {
+    private func listRow(_ row: UsageBoardRow) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                nameLabel.frame(width: compact ? 84 : Self.wideNameWidth, alignment: .leading)
-                bar.frame(maxWidth: compact ? 88 : .infinity)
+                nameLabel(row).frame(width: compact ? 84 : Self.wideNameWidth, alignment: .leading)
+                bar(row).frame(maxWidth: compact ? 88 : .infinity)
                 if compact { Spacer(minLength: 0) }
-                percent.frame(width: 58, alignment: .trailing)
-                Text(trailingText).font(Theme.small.monospacedDigit())
+                percent(row).frame(width: 58, alignment: .trailing)
+                Text(row.resetText).font(Theme.small.monospacedDigit())
                     .foregroundStyle(Theme.inkMuted)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: compact ? 52 : Self.wideResetWidth, alignment: .trailing)
             }
-            if !compact, let note {
+            if let note = row.note {
                 Text(note).font(Theme.small).foregroundStyle(Theme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, Self.wideNameWidth + 8)
@@ -932,28 +758,28 @@ struct UsageBarRow: View {
     }
 
     /// The detail's two-line limit: name and remaining share, a full-width bar, the reset sentence.
-    private var stackedRow: some View {
+    private func stackedRow(_ row: UsageBoardRow) -> some View {
         VStack(alignment: .leading, spacing: Theme.gapTight) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                nameLabel
+                nameLabel(row)
                 Spacer(minLength: 8)
-                percent
+                percent(row)
             }
-            bar
-            if let stackedCaption {
-                Text(stackedCaption).font(Theme.small).foregroundStyle(Theme.inkMuted)
+            bar(row)
+            if let caption = row.caption {
+                Text(caption).font(Theme.small).foregroundStyle(Theme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private var nameLabel: some View {
+    private func nameLabel(_ row: UsageBoardRow) -> some View {
         HStack(spacing: 2) {
-            if pinned {
+            if row.pinned {
                 Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.inkMuted)
             }
-            Text(windowLabel)
-                .font(.system(size: 12)).foregroundStyle(stale ? Theme.inkMuted : Theme.ink)
+            Text(row.label)
+                .font(.system(size: 12)).foregroundStyle(row.isCurrent ? Theme.ink : Theme.inkMuted)
                 .lineLimit(1).truncationMode(.tail)
                 .minimumScaleFactor(usage.provider == .gemini ? 0.8 : (compact ? 0.85 : 1))
         }
@@ -961,30 +787,30 @@ struct UsageBarRow: View {
 
     /// A reading that changes while the row is on screen moves the bar to its new length and
     /// level; a row that appears is drawn where it stands.
-    private var bar: some View {
-        UsageBar(left: shownLeft, role: role)
-            .motion(.value, value: shownLeft)
-            .motion(.value, value: role)
+    private func bar(_ row: UsageBoardRow) -> some View {
+        UsageBar(left: row.left, role: row.role)
+            .motion(.value, value: row.left)
+            .motion(.value, value: row.role)
     }
 
-    private var percent: some View {
+    private func percent(_ row: UsageBoardRow) -> some View {
         HStack(spacing: 3) {
-            if let marker {
+            if let marker = row.marker {
                 // The used-up ring is drawn in outline, so it gets the weight the filled glyphs have.
-                Image(systemName: marker.name)
-                    .font(.system(size: 10, weight: role == .exhausted ? .bold : .regular))
-                    .foregroundStyle(marker.tint)
+                Image(systemName: marker.symbol)
+                    .font(.system(size: 10, weight: row.role == .exhausted ? .bold : .regular))
+                    .foregroundStyle(tint(of: marker))
                     .transition(.opacity)
             }
             // A new number is there at once — never rolled or faded through values that were not
             // read. Only a change of the number is exempt: the text still moves with its row.
-            Text(shownLeft.map { "\($0)%" } ?? "—")
+            Text(row.left.map { "\($0)%" } ?? "—")
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
-                .foregroundStyle(stale ? Theme.inkMuted : Theme.ink)
-                .animation(nil, value: shownLeft)
+                .foregroundStyle(row.isCurrent ? Theme.ink : Theme.inkMuted)
+                .animation(nil, value: row.left)
         }
         // The level's glyph fades in or out beside the number.
-        .motion(.swap, value: marker?.name)
+        .motion(.swap, value: row.marker?.symbol)
     }
 }
 
