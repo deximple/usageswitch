@@ -15,12 +15,13 @@ struct UsageBar: View {
     /// Remaining share 0…100; nil draws the empty track.
     let left: Int?
     let role: UsageBarPalette.Role
+    /// The bar's thickness: 6pt in the main window and Details, 8pt in the menu's list.
+    var height: CGFloat = 6
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
-    private static let height: CGFloat = 6
     private static let rimWidth: CGFloat = 1
     /// How far the gloss and shade lines reach in from the fill's edge.
     private static let lineWidth: CGFloat = 0.9
@@ -44,7 +45,7 @@ struct UsageBar: View {
                 }
             }
         }
-        .frame(height: Self.height)
+        .frame(height: height)
     }
 
     /// A shallow well: shaded inside its top edge, a lip of light along the bottom.

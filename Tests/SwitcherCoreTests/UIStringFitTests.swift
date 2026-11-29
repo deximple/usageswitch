@@ -3,14 +3,15 @@ import SwiftUI
 import Testing
 @testable import SwitcherCore
 
-/// The menu's limit row, from DESIGN.md › "한도 행 (메뉴 목록)": window name 84 · bar ≤88 · marker +
-/// percent 58 · compact reset 52, 8pt gaps, in a 360pt menu with 14pt insets. What belongs to a provider
-/// stands one step in (the provider's 18pt icon and the 8pt gap after it). Fonts are the ones
-/// `UsageBarRow` sets. These are copies — `limitRowContractMatchesTheViews` pins the widths to the code.
+/// The usage list outside the menu's rows: the menu's width and margins (from `UsageGlanceLook`),
+/// how far a provider's accounts and an account's limits stand in in the main window, and the
+/// main window row's percent column. The step and the percent width are copies —
+/// `limitRowContractMatchesTheViews` pins them to the code. The menu's own grid is measured in
+/// `UsageGlanceFitTests`.
 enum MenuLimitRow {
-    static let menuWidth = 360.0
-    static let inset = 14.0
-    static let gap = 8.0
+    static let menuWidth = UsageGlanceLook.menuWidth
+    static let inset = UsageGlanceLook.inset
+    static let gap = UsageGlanceLook.gap
     static var contentWidth: Double { menuWidth - 2 * inset }
     /// The provider's icon and the gap after it: how far a provider's accounts stand in.
     static let nestStep = 26.0
@@ -19,10 +20,6 @@ enum MenuLimitRow {
     /// The width of what stands under an account's name: limit rows, captions, notes.
     static var nestedWidth: Double { contentWidth - nestStep - accountStep }
 
-    static let name = TextSlot(width: 84, style: TextStyle(size: 12), minimumScale: 0.85)
-    static let barMaxWidth = 88.0
-    /// The bar is the one column that gives way; under an account it keeps at least this much.
-    static let barMinWidth = 74.0
     static let percentWidth = 58.0
     /// Medium is the wider of the two weights the percent has had; what fits here fits at regular.
     static let percentStyle = TextStyle(size: 12, weight: .medium, monospacedDigits: true)
@@ -30,7 +27,6 @@ enum MenuLimitRow {
     static let markerGap = 3.0
     /// Every level's glyph and the stale clock.
     static let markers = UsageBarPalette.Role.allCases.compactMap(\.symbol) + ["clock"]
-    static let reset = TextSlot(width: 52, style: TextStyle(size: 11, monospacedDigits: true), minimumScale: 0.8)
 }
 
 /// Strings that must fit a fixed-width cell or a one-line row, in every shipped language. The app's own
@@ -39,56 +35,22 @@ enum MenuLimitRow {
 /// longer occurs fails, so the lists stay true.
 @Suite("UI string fit")
 struct UIStringFitTests {
-    // MARK: - Menu limit row
-
-    @Test func limitRowColumnsFitTheMenu() {
-        // name | bar | flexible spacer | percent | reset: four gaps
-        let fixed = MenuLimitRow.name.width + MenuLimitRow.percentWidth + MenuLimitRow.reset.width
-            + 4 * MenuLimitRow.gap
-        // At the menu's full content width (the Guide's own rows) the bar is whole.
-        #expect(fixed + MenuLimitRow.barMaxWidth <= MenuLimitRow.contentWidth)
-        // Under an account the name, the number and the reset keep their widths and the bar gives way,
-        // by no more than the difference between its two widths.
-        #expect(fixed + MenuLimitRow.barMinWidth <= MenuLimitRow.nestedWidth)
-        #expect(MenuLimitRow.barMinWidth <= MenuLimitRow.barMaxWidth)
-    }
+    // MARK: - Limit names
 
     /// "Session", "Weekly", … — every window kind, found by key so a new kind is covered.
     private static let windowNameKeys = L10nKey.allCases.filter {
         $0.rawValue.hasPrefix("usage.win.") && $0 != .usageWinScope
     }
 
-    @Test(arguments: AppLanguage.allCases)
-    func windowNamesFitTheNameColumn(language: AppLanguage) {
-        #expect(Self.windowNameKeys.count >= 5)
-        for key in Self.windowNameKeys {
-            let text = L10n.string(key, language: language)
-            #expect(MenuLimitRow.name.fit(text) == .fits,
-                    "\(language.rawValue) \(key.rawValue): \(MenuLimitRow.name.describe(text))")
-        }
-    }
-
     /// A scoped window is named by its scope. The app names Cursor's two pools; the rest are vendor names
     /// as they arrive today.
-    private static let scopes = [CursorUsageParser.cursorModelsScope, CursorUsageParser.otherModelsScope,
+    static let scopes = [CursorUsageParser.cursorModelsScope, CursorUsageParser.otherModelsScope,
                                  "Fable", "Gemini Models", "Claude And Gpt Models"]
     /// Antigravity's model groups each report a weekly and a 5-hour window, so the menu puts the group
     /// name on a caption line over its rows (`UsageText.menuGroups`) instead of in the name column.
-    private static let captionScopes: Set<String> = ["Gemini Models", "Claude And Gpt Models"]
+    static let captionScopes: Set<String> = ["Gemini Models", "Claude And Gpt Models"]
 
-    @Test(arguments: scopes.filter { !captionScopes.contains($0) })
-    func scopeIsNotCutInTheNameColumn(scope: String) {
-        #expect(MenuLimitRow.name.fit(scope) != .truncates, "\(MenuLimitRow.name.describe(scope))")
-    }
-
-    /// The caption is one 11pt line across the width under a provider.
-    @Test(arguments: Array(captionScopes))
-    func groupCaptionFitsOneLine(scope: String) {
-        let caption = TextSlot(width: MenuLimitRow.nestedWidth, style: TextStyle(size: 11))
-        #expect(caption.fit(scope) == .fits, "\(caption.describe(scope))")
-    }
-
-    /// Under a caption each row is named by its kind, which `windowNamesFitTheNameColumn` measures.
+    /// Under a caption each row is named by its kind, which `UsageGlanceFitTests` measures.
     @Test func sharedScopesBecomeCaptions() {
         let windows = Self.captionScopes.sorted().flatMap { scope in
             [10080, 300].map { UsageWindow(scope: scope, durationMinutes: $0, usedPercent: 10, resetsAt: nil) }
@@ -98,6 +60,7 @@ struct UIStringFitTests {
         #expect(windows.allSatisfy { UsageText.compactName(of: $0, among: windows) == UsageText.name(of: $0, scoped: false) })
     }
 
+    /// The main window's row: any level's mark and a full percent, side by side.
     @Test func percentColumnHoldsAMarkerAndAFullPercent() throws {
         for symbol in MenuLimitRow.markers {
             let marker = try #require(MenuLimitRow.markerStyle.width(ofSymbol: symbol), "no symbol \(symbol)")
@@ -106,45 +69,13 @@ struct UIStringFitTests {
         }
     }
 
-    /// Every reset the menu can print for a window of up to a month: `5m`, `23h 59m`, `30d 23h`.
-    @Test func everyCompactCountdownFitsTheResetColumn() {
-        let now = Date(timeIntervalSince1970: 0)
-        var seen = Set<String>()
-        var tooWide: [String] = []
-        for minute in 1...(31 * 24 * 60) {
-            let text = UsageText.compactCountdown(to: now.addingTimeInterval(Double(minute) * 60), from: now)
-            guard seen.insert(text).inserted, MenuLimitRow.reset.fit(text) != .fits else { continue }
-            tooWide.append(MenuLimitRow.reset.describe(text))
-        }
-        #expect(seen.count > 2000)
-        #expect(tooWide.isEmpty, "\(tooWide.count) resets do not fit, e.g. \(tooWide.prefix(3))")
-        #expect(MenuLimitRow.reset.fit("—") == .fits)
-    }
-
-    /// Longer windows (a yearly plan) may shrink, never lose characters.
-    @Test func yearLongCountdownIsNeverCut() {
-        let now = Date(timeIntervalSince1970: 0)
-        for day in 32...366 {
-            let text = UsageText.compactCountdown(to: now.addingTimeInterval(Double(day * 24 + 23) * 3600), from: now)
-            #expect(MenuLimitRow.reset.fit(text) != .truncates, "\(MenuLimitRow.reset.describe(text))")
-        }
-    }
-
-    @Test(arguments: AppLanguage.allCases)
-    func nowFitsTheResetColumn(language: AppLanguage) {
-        let text = L10n.string(.usageNow, language: language)
-        #expect(MenuLimitRow.reset.fit(text) == .fits, "\(language.rawValue): \(MenuLimitRow.reset.describe(text))")
-    }
-
     // MARK: - Main window limit row
 
     /// The main window's name column: the full window name ("Monthly · Cursor Models"), never shrunk. Its
-    /// width is read from the view, written either beside the menu's 84 or as `wideNameWidth`, so there is
-    /// no copy here to fall behind.
+    /// width is read from the view (`wideNameWidth`), so there is no copy here to fall behind.
     private static func wideNameColumn() throws -> TextSlot {
         let views = try viewSources()
-        let match = try #require(views.firstMatch(of: /wideNameWidth: CGFloat = (\d+)/)
-                                    ?? views.firstMatch(of: /frame\(width: compact \? 84 : (\d+)/),
+        let match = try #require(views.firstMatch(of: /wideNameWidth: CGFloat = (\d+)/),
                                  "the main window's name column width is not where this test reads it")
         return TextSlot(width: try #require(Double(match.output.1)), style: TextStyle(size: 12))
     }
@@ -173,7 +104,7 @@ struct UIStringFitTests {
     /// Rows of the menu that hold localized text on one line. Their paddings and gaps are modelled from the
     /// views, not pinned to them; the `WRAPS` report of `scripts/ui-snapshots.sh` shows what really wrapped.
     enum MenuRow: String, CaseIterable, Sendable {
-        case header, footer, bottomBar = "bottom bar", resetTickets = "reset tickets"
+        case header, footer, bottomBar = "bottom bar"
     }
 
     /// The width a row needs: its text plus the fixed padding, gaps and icons around it.
@@ -183,32 +114,44 @@ struct UIStringFitTests {
         /// `ActionButtonStyle`: 12pt semibold with 12pt of padding either side.
         func button(_ title: String) -> Double { TextStyle(size: 12, weight: .semibold).width(of: title) + 24 }
         switch row {
-        case .header:   // list title, then the Guide toggle with its dot and chevron
-            let chevron = try #require(TextStyle(size: 9).width(ofSymbol: "chevron.right"))
-            return TextStyle(size: 14, weight: .semibold).width(of: text(.usageListTitle)) + gap
-                + TextStyle(size: 11.5).width(of: text(.usageSegGuide)) + 4 + 5 + 4 + chevron
-        case .footer:   // the longer of two text lines beside the 16pt refresh button
-            let longest = text(.usageDurDH, 30, 23)
-            let lines = [text(.usageUpdatedAgo, longest), text(.usageNextUpdate, longest),
-                         text(.usageRefreshingSoon), text(.usageRefreshing)]
-            return (lines.map(TextStyle(size: 11).width(of:)).max() ?? 0) + gap + 16
-        case .bottomBar:   // Open window · gear · Quit
-            let gear = try #require(TextStyle(size: 13).width(ofSymbol: "gearshape"))
-            return button(text(.uiOpenWindow)) + gear + button(text(.uiQuit)) + 3 * gap
-        case .resetTickets:   // ticket icon, then the count and the first expiry; one line, cut if too long
+        case .header:   // list title, then the names of the two number columns over their columns
             let small = TextStyle(size: 11)
-            let ticket = try #require(small.width(ofSymbol: "ticket"))
-            return ticket + gap + small.width(of: text(.usageResetCreditsExpiry, 99, text(.usageDurDH, 30, 23)))
+            let left = max(small.width(of: text(.usageColumnLeft)), UsageGlanceLook.numberWidth)
+            let reset = max(small.width(of: text(.usageColumnReset)), UsageGlanceLook.resetWidth)
+            return TextStyle(size: 14, weight: .semibold).width(of: text(.usageListTitle)) + gap + left + gap + reset
+        case .footer:   // the in-use legend, then when the list was read, beside the 16pt refresh button
+            let small = TextStyle(size: 11)
+            let legend = UsageGlanceLook.markSlot + small.width(of: text(.uiStateActive))
+            let longest = text(.usageDurDH, 30, 23)
+            let read = [text(.usageUpdatedAgo, longest), text(.usageRefreshing)].map(small.width(of:)).max() ?? 0
+            return legend + gap + read + gap + 16
+        case .bottomBar:   // Open window · the Guide toggle with its dot and chevron · gear · Quit
+            let gear = try #require(TextStyle(size: 13).width(ofSymbol: "gearshape"))
+            let chevron = try #require(TextStyle(size: 9).width(ofSymbol: "chevron.right"))
+            let guide = max(28, TextStyle(size: 11.5).width(of: text(.usageSegGuide)) + 4 + 5 + 4 + chevron)
+            return button(text(.uiOpenWindow)) + guide + gear + button(text(.uiQuit)) + 4 * gap
         }
     }
 
-    /// A row wider than the room it has wraps to a second line or squeezes its neighbours. The reset
-    /// tickets line belongs to an account, so it stands under a provider.
+    /// A row wider than the room it has wraps to a second line or squeezes its neighbours.
     @Test(arguments: MenuRow.allCases, AppLanguage.allCases)
     func menuRowFitsOneLine(row: MenuRow, language: AppLanguage) throws {
         let needed = try Self.width(of: row, in: language)
-        let room = row == .resetTickets ? MenuLimitRow.nestedWidth : MenuLimitRow.contentWidth
+        let room = MenuLimitRow.contentWidth
         #expect(needed <= room, "\(language.rawValue) \(row.rawValue) needs \(needed.rounded())pt of \(room)")
+    }
+
+    /// The reset tickets line of the main window's list: ticket icon, then the count and the first
+    /// expiry, on one line under an account. It has to fit the narrowest the list is drawn.
+    @Test(arguments: AppLanguage.allCases)
+    func resetTicketsLineFitsUnderAnAccount(language: AppLanguage) throws {
+        let small = TextStyle(size: 11)
+        let ticket = try #require(small.width(ofSymbol: "ticket"))
+        let text = L10n.string(.usageResetCreditsExpiry, language: language,
+                               [99, L10n.string(.usageDurDH, language: language, [30, 23])])
+        let needed = ticket + MenuLimitRow.gap + small.width(of: text)
+        #expect(needed <= MenuLimitRow.nestedWidth,
+                "\(language.rawValue) reset tickets needs \(needed.rounded())pt of \(MenuLimitRow.nestedWidth)")
     }
 
     // MARK: - Account rows of the usage list
@@ -344,16 +287,13 @@ struct UIStringFitTests {
             .joined(separator: "\n")
     }
 
-    /// The widths in `MenuLimitRow` are copies of literals in the views. This fails when a column changes
+    /// The numbers in `MenuLimitRow` are copies of literals in the views. This fails when one changes
     /// in the code, so DESIGN.md, the view and `MenuLimitRow` change together.
     @Test func limitRowContractMatchesTheViews() throws {
         let views = try Self.viewSources()
         for literal in [
-            "frame(width: compact ? \(Int(MenuLimitRow.name.width)) :",
-            "frame(maxWidth: compact ? \(Int(MenuLimitRow.barMaxWidth)) :",
             "frame(width: \(Int(MenuLimitRow.percentWidth)), alignment: .trailing)",
-            "frame(width: compact ? \(Int(MenuLimitRow.reset.width)) :",
-            ".frame(width: \(Int(MenuLimitRow.menuWidth)))",
+            ".frame(width: UsageGlanceLook.menuWidth)",
             "providerIcon: CGFloat = 18",
             "providerIconGap: CGFloat = 8",
             "nestStep = providerIcon + providerIconGap",
@@ -412,18 +352,7 @@ struct UIStringFitTests {
         }
     }
 
-    // MARK: - Pinned rows and the budget row
-
-    /// A pinned row puts a 9pt pin and a 2pt gap before the window name, in the same 84pt column.
-    @Test(arguments: AppLanguage.allCases)
-    func pinnedWindowNamesFitTheNameColumn(language: AppLanguage) throws {
-        let pin = try #require(TextStyle(size: 9).width(ofSymbol: "pin.fill"))
-        let slot = TextSlot(width: MenuLimitRow.name.width - pin - 2, style: MenuLimitRow.name.style)
-        for key in Self.windowNameKeys {
-            let text = L10n.string(key, language: language)
-            #expect(slot.fit(text) == .fits, "\(language.rawValue) \(key.rawValue): \(slot.describe(text))")
-        }
-    }
+    // MARK: - The budget row
 
     /// The budget row's text fields, as `APIBudgetRow` sizes them. A rounded field keeps about 10pt
     /// on each side of its 13pt placeholder (measured on a render: "Importe (USD" was cut at 100).

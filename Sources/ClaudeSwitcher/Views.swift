@@ -628,14 +628,14 @@ struct MenuView: View {
 
     /// The menu's side margin. The scrolling body spans the full width and takes the margin
     /// inside, so the scroller sits in the margin and a row's wash can reach into it.
-    private static let inset: CGFloat = 14
+    private static let inset: CGFloat = UsageGlanceLook.inset
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapRow) {
                 TabSwitcher(selection: tabs, visibleProviders: providers).frame(maxWidth: .infinity)
                 if tabs.effectiveTab(providers) == .usage {
-                    UsageListHeader(model: usage, settings: model)
+                    UsageListHeader(model: usage, settings: model, compact: true)
                 }
             }
             .padding(.horizontal, Self.inset)
@@ -661,12 +661,20 @@ struct MenuView: View {
                 .onChange(of: tabs.tab) { _, _ in scrollToFocus(proxy) }
             }
             VStack(alignment: .leading, spacing: Theme.gapRow) {
-                if tabs.effectiveTab(providers) == .usage { UsageFooter(model: usage) }
+                if tabs.effectiveTab(providers) == .usage {
+                    UsageFooter(model: usage, compact: true,
+                                showsInUseLegend: UsageGlance.showsInUseLegend(
+                                    for: usage.board(claude: model.status, codex: codex.status, now: Date())))
+                }
                 Divider()
                 HStack {
                     Button(L10n.t(.uiOpenWindow)) { AppDelegate.shared?.showMainWindow() }
                         .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false))
                     Spacer()
+                    // The Guide belongs to the usage list; its control stands with the menu's others.
+                    if tabs.effectiveTab(providers) == .usage {
+                        UsageGuideButton(model: usage, settings: model)
+                    }
                     SettingsMenu(model: model, codex: codex, usage: usage)
                     Button(L10n.t(.uiQuit)) { NSApp.terminate(nil) }
                         .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false))
@@ -679,7 +687,7 @@ struct MenuView: View {
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { chromeHeight = $0 }
         }
         .padding(.vertical, Self.inset)
-        .frame(width: 360)
+        .frame(width: UsageGlanceLook.menuWidth)
         .background(Theme.canvas)
         .modifier(ConfirmationModifier(model: model))
         .modifier(RenameModifier(model: model))

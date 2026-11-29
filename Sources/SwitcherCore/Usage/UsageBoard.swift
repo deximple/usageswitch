@@ -3,7 +3,8 @@ import Foundation
 /// The usage list as a value: the tools in their fixed order, each with its accounts, each account
 /// with its name line, its limits and what it has to say. Which of these there is to show is
 /// decided here, where tests hold it; a view draws what it is given, and anything else that shows
-/// the same list — a terminal, an agent — says the same thing.
+/// the same list — a terminal, an agent — says the same thing. This is the full list, as the main
+/// window shows it; the menu's shorter one is made from it (`UsageGlance`).
 public struct UsageBoard: Equatable, Sendable {
     public struct Provider: Equatable, Identifiable, Sendable {
         public let provider: UsageProvider
@@ -20,10 +21,10 @@ public struct UsageBoard: Equatable, Sendable {
 
     /// `accounts` are the rows to list (`UsagePresentations.accounts`); `readings` are what the
     /// collectors returned, which tells a row still waiting for its first reading from one that
-    /// has none. `compact` is the menu, which shows three limits an account; otherwise all of them.
+    /// has none.
     public init(accounts: [UsageAccountPresentation], readings: [AccountUsage], refreshing: Bool,
                 boundClaudeAccountIDs: Set<String>, codexInstalled: Bool,
-                enabledProviders: Set<UsageProvider>, showEmails: Bool, compact: Bool, now: Date) {
+                enabledProviders: Set<UsageProvider>, showEmails: Bool, now: Date) {
         providers = UsageProvider.allCases.compactMap { provider in
             let own = accounts.filter { $0.usage.provider == provider }
             guard !own.isEmpty else { return nil }
@@ -34,7 +35,7 @@ public struct UsageBoard: Equatable, Sendable {
                         account, readings: readings, refreshing: refreshing,
                         boundClaudeAccountIDs: boundClaudeAccountIDs, codexInstalled: codexInstalled),
                     boundClaudeAccountIDs: boundClaudeAccountIDs, enabledProviders: enabledProviders,
-                    showEmails: showEmails, compact: compact, now: now)
+                    showEmails: showEmails, now: now)
             }
             return Provider(provider: provider, accounts: rows,
                             note: rows.contains(where: \.unlinked) ? L10n.t(.usageNotLinkedGroup) : nil)
@@ -44,16 +45,6 @@ public struct UsageBoard: Equatable, Sendable {
 
 /// One account of the list: its name line, its limits, and what stands under them.
 public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
-    /// Limits under one caption. The menu gives a model's limits a line with the model's name; a
-    /// limit of the whole plan, and every limit in the main window, has no caption.
-    public struct LimitGroup: Equatable, Identifiable, Sendable {
-        /// A captioned group has its first row's id: it is the same group when its numbers change.
-        /// The main window's one group has a fixed id, so its rows keep theirs whichever comes first.
-        public let id: String
-        public let caption: String?
-        public let rows: [UsageRow]
-    }
-
     /// The last thing under an account's limits.
     public enum Closing: Equatable, Sendable {
         /// The tool is installed but its usage is not connected yet: offer to connect it, or to hide it.
@@ -78,9 +69,8 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
     public let unlinked: Bool
     /// What VoiceOver adds on the row's way into Details, since the tool's note is outside the row.
     public let detailsHint: String?
-    public let limits: [LimitGroup]
-    /// How many limits the menu leaves to Details.
-    public let moreLimits: Int
+    /// Every limit of the account, each with the id that stays with it from one reading to the next.
+    public let limits: [UsageRow]
     public let resetCredits: UsageText.ResetCreditsLine?
     public let closing: Closing?
     /// The tool and the account, said before anything on the row.
@@ -90,7 +80,7 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
 
     init(_ account: UsageAccountPresentation, among count: Int, awaiting: Bool,
          boundClaudeAccountIDs: Set<String>, enabledProviders: Set<UsageProvider>,
-         showEmails: Bool, compact: Bool, now: Date) {
+         showEmails: Bool, now: Date) {
         let usage = account.usage
         self.usage = usage
         name = Self.shownName(account.name, showEmails: showEmails)
@@ -113,9 +103,7 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
         self.unlinked = unlinked
         detailsHint = unlinked ? L10n.t(.usageNotLinkedGroup) : nil
 
-        let shown = compact ? UsagePresentations.compactWindows(usage, now: now) : usage.windows
-        limits = Self.groups(shown, among: usage.windows, captioned: compact)
-        moreLimits = usage.windows.count - shown.count
+        limits = UsageRowIdentity.rows(usage.windows, among: usage.windows)
         resetCredits = UsageText.resetCreditsLine(usage, now: now)
         closing = Self.closing(usage, awaiting: awaiting, unlinked: unlinked, enabledProviders: enabledProviders)
     }
@@ -123,18 +111,6 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
     /// A name that is an address follows the address policy.
     public static func shownName(_ name: String, showEmails: Bool) -> String {
         !showEmails && name.contains("@") ? Privacy.maskEmails(in: name) : name
-    }
-
-    private static func groups(_ shown: [UsageWindow], among windows: [UsageWindow],
-                               captioned: Bool) -> [LimitGroup] {
-        guard captioned else {
-            let rows = UsageRowIdentity.rows(shown, among: windows)
-            return rows.isEmpty ? [] : [LimitGroup(id: "limits", caption: nil, rows: rows)]
-        }
-        return UsageText.menuGroups(shown, among: windows).map { group in
-            let rows = UsageRowIdentity.rows(group.windows, among: windows)
-            return LimitGroup(id: rows.first?.id ?? "", caption: group.caption, rows: rows)
-        }
     }
 
     /// "Not linked" is the reason an unlinked account reports nothing, and its tool says it once:
