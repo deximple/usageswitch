@@ -512,7 +512,7 @@ extension Strings {
         .guidePageDot: "青い点は使用中",
         .guidePageVerdict: "このペースだとリセット前に枯渇",
         .guidePageNotCurrent: "現在の値を読めません。数字は作りません",
-        .guidePagePin: "メニューバーに表示する上限",
+        .guidePagePin: "メニューバー用にピン留めした上限",
         .guidePageTabs: "タブ",
         .guidePageTabUsage: "すべてのツール",
         .guidePageTabAPI: "残りの予算",

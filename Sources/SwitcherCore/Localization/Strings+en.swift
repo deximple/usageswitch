@@ -512,7 +512,7 @@ extension Strings {
         .guidePageDot: "The blue dot: in use now",
         .guidePageVerdict: "At this pace it runs out before the reset",
         .guidePageNotCurrent: "No current value could be read. No number is made up.",
-        .guidePagePin: "The limit shown in the menu bar",
+        .guidePagePin: "Pinned for the menu bar",
         .guidePageTabs: "Tabs",
         .guidePageTabUsage: "Every tool",
         .guidePageTabAPI: "Remaining budget",

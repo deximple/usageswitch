@@ -647,7 +647,7 @@ struct MenuView: View {
               let target = ReadingGuide.scrollTarget(for: step, in: guideSample) else { return }
         let jump = {
             withAnimation(Motion.animation(.value, reduceMotion: reduceMotion)) {
-                proxy.scrollTo(target, anchor: .center)
+                proxy.scrollTo(target, anchor: .top)
             }
         }
         jump()

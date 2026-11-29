@@ -512,7 +512,7 @@ extension Strings {
         .guidePageDot: "蓝点：当前使用中",
         .guidePageVerdict: "按此速度会在重置前耗尽",
         .guidePageNotCurrent: "未能读取当前值，不会编造数字",
-        .guidePagePin: "显示在菜单栏中的限额",
+        .guidePagePin: "已置顶的限额，用于菜单栏",
         .guidePageTabs: "标签页",
         .guidePageTabUsage: "所有工具",
         .guidePageTabAPI: "剩余预算",

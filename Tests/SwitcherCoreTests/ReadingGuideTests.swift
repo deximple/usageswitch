@@ -313,9 +313,10 @@ struct ReadingGuideTests {
         #expect(ordinary.role == .ample)
     }
 
-    /// On a screen too short for the whole sample, the list is moved to what the step lights:
-    /// to the middle one of its spots, so the group stands in the middle. The tabs are not in the
-    /// list, so their step moves nothing.
+    /// On a screen too short for the whole sample, the list is moved so that what the step lights
+    /// starts at the top of what can be seen: its first spot. Then the whole group shows whenever
+    /// there is room for it, which standing on a middle spot does not promise. The tabs are not
+    /// in the list, so their step moves nothing.
     @Test(arguments: ReadingGuide.Step.allCases)
     func aStepSaysWhereTheListShouldStand(step: ReadingGuide.Step) {
         let spots = ReadingGuide.spots(for: step, in: sample)
@@ -323,7 +324,16 @@ struct ReadingGuideTests {
         if step == .tabs {
             #expect(target == nil)
         } else {
-            #expect(target == spots[spots.count / 2])
+            #expect(target == spots.first)
+        }
+    }
+
+    /// The colour step lights two accounts: the list stands at the first one's line, not at a row
+    /// inside the group.
+    @Test func theColourStepStandsAtItsFirstAccountsLine() {
+        guard case .accountLine = ReadingGuide.scrollTarget(for: .color, in: sample) else {
+            Issue.record("expected the first account's line")
+            return
         }
     }
 

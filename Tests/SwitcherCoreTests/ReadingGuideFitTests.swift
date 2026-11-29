@@ -116,6 +116,17 @@ struct ReadingGuideFitTests {
         #expect(needed <= Look.contentWidth, "\(language.rawValue) needs \(needed.rounded())pt")
     }
 
+    /// A pin marks a limit pinned for the menu bar. It does not say the menu bar shows it: a
+    /// limit chosen in Settings comes first, and of several pins the menu bar shows one.
+    @Test(arguments: AppLanguage.allCases)
+    func thePinIsNotSaidToBeWhatTheMenuBarShows(language: AppLanguage) {
+        let caption = L10n.string(.guidePagePin, language: language)
+        let overstated = ["The limit shown in the menu bar", "메뉴 막대에 보이는 한도", "メニューバーに表示する上限",
+                          "El límite que se muestra en la barra de menús", "显示在菜单栏中的限额"]
+        #expect(!overstated.contains(caption), "\(language.rawValue)")
+        #expect(caption.contains(L10n.string(.usagePinnedA11y, language: language).prefix(2)), "\(language.rawValue)")
+    }
+
     // MARK: - An example is not the user's
 
     private static func source(_ name: String) throws -> String {
@@ -150,6 +161,7 @@ struct ReadingGuideFitTests {
     @Test func theExampleListFollowsTheStepAndTheWarningLine() throws {
         let menu = try Self.source("Views.swift")
         #expect(menu.contains("ReadingGuide.scrollTarget(for:"))
+        #expect(menu.contains("proxy.scrollTo(target, anchor: .top)"))
         #expect(!menu.contains("ReadingGuide.sample(now: Date())"))
         #expect(!(try Self.source("ReadingGuidePage.swift")).contains("ReadingGuide.sample(now: now)"))
     }

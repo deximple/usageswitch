@@ -512,7 +512,7 @@ extension Strings {
         .guidePageDot: "파란 점은 지금 사용 중",
         .guidePageVerdict: "이 속도면 리셋 전에 다 씁니다",
         .guidePageNotCurrent: "지금 값을 읽지 못함. 숫자를 지어내지 않습니다",
-        .guidePagePin: "메뉴 막대에 보이는 한도",
+        .guidePagePin: "메뉴바용으로 고정한 한도",
         .guidePageTabs: "탭",
         .guidePageTabUsage: "모든 도구",
         .guidePageTabAPI: "남은 예산",

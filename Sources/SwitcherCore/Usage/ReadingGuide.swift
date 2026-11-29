@@ -91,13 +91,12 @@ public enum ReadingGuide {
         }
     }
 
-    /// Where the sample list should stand for `step` on a screen too short to show it whole: at
-    /// the middle one of the spots the step lights, so the lit group stands in the middle. The
-    /// list cannot be scrolled by hand while the guide is open. Nil for the tabs, which are not
-    /// in the list.
+    /// Where the sample list should stand for `step` on a screen too short to show it whole: with
+    /// the first of the spots the step lights at the top of what can be seen, so the whole lit
+    /// group shows whenever there is room for it. The list cannot be scrolled by hand while the
+    /// guide is open. Nil for the tabs, which are not in the list.
     public static func scrollTarget(for step: Step, in sample: Sample) -> Spot? {
-        let spots = spots(for: step, in: sample).filter { $0 != .tabs }
-        return spots.isEmpty ? nil : spots[spots.count / 2]
+        spots(for: step, in: sample).first { $0 != .tabs }
     }
 
     /// The sample list: two tools, each with several accounts, holding every state the steps
