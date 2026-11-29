@@ -57,6 +57,10 @@ final class SwitcherModel: ObservableObject {
     @Published private(set) var suggestionMode: SuggestionMode = .balanced
     @Published private(set) var suggestionTask = 0.5
     @Published private(set) var suggestionQuietSignal = true
+    /// The step of the "how to read the list" guide that is on screen; nil while it is not running.
+    @Published private(set) var readingGuideStep: ReadingGuide.Step?
+    /// The guide has been shown and ended: it starts by itself only until then.
+    private var readingGuideSeen = true
     @Published private(set) var suggestionUrgentUntil: Date?
     @Published private(set) var apiBudgetAnthropic: APIBudget?
     @Published private(set) var apiBudgetOpenAI: APIBudget?
@@ -118,6 +122,9 @@ final class SwitcherModel: ObservableObject {
         suggestionMode = demo == nil ? settings.effectiveSuggestionMode : .balanced
         suggestionTask = demo == nil ? settings.effectiveSuggestionTask : 0.5
         suggestionQuietSignal = demo == nil ? settings.effectiveSuggestionQuietSignal : true
+        // Demo screens show the guide only when a screenshot asks for one of its steps.
+        readingGuideSeen = demo == nil ? settings.effectiveReadingGuideSeen : true
+        readingGuideStep = demo == nil ? nil : LaunchOptions.guideStep
         suggestionUrgentUntil = demo == nil ? settings.suggestionUrgentUntil : nil
         apiBudgetAnthropic = demo == nil ? settings.apiBudgetAnthropic : nil
         apiBudgetOpenAI = demo == nil ? settings.apiBudgetOpenAI : nil
@@ -712,6 +719,40 @@ final class SwitcherModel: ObservableObject {
 
     private func suggestionStore() -> SuggestionStateStore {
         SuggestionStateStore(env: switcher.env, fs: switcher.fs)
+    }
+
+    // MARK: - How to read the list
+
+    /// Starts the guide the first time the menu is opened. Once it has been ended it never starts
+    /// by itself again.
+    func startReadingGuideIfUnseen() {
+        guard !readingGuideSeen, readingGuideStep == nil else { return }
+        readingGuideStep = .row
+    }
+
+    /// Starts the guide again, from the page that explains the same things at once.
+    func restartReadingGuide() {
+        readingGuideStep = .row
+    }
+
+    /// The next step; after the last one the guide ends.
+    func advanceReadingGuide() {
+        guard let step = readingGuideStep else { return }
+        if let next = step.next { readingGuideStep = next } else { endReadingGuide() }
+    }
+
+    func stepBackInReadingGuide() {
+        guard let previous = readingGuideStep?.previous else { return }
+        readingGuideStep = previous
+    }
+
+    /// Ends the guide — skipped or finished, it has been shown — and remembers that.
+    func endReadingGuide() {
+        readingGuideStep = nil
+        guard !readingGuideSeen else { return }
+        readingGuideSeen = true
+        // If saving fails the guide shows once more on the next launch: no harm, and the alert has said why.
+        _ = saveSettings { $0.readingGuideSeen = true }
     }
 
     func setSuggestionQuietSignal(_ enabled: Bool) {

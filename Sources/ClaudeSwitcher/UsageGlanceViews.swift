@@ -45,13 +45,14 @@ struct UsageGlanceList: View {
                 .font(Theme.title).foregroundStyle(Theme.ink)
                 .lineLimit(1)
             Spacer(minLength: Look.gap)
-            if let word = only?.word { wordLabel(word, help: only?.wordHelp) }
+            if let word = only?.word { UsageGlanceWordLabel(word: word, help: only?.wordHelp) }
         }
         if let only {
             Button { AppDelegate.shared?.showUsageDetail(id: only.id) } label: { line.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .help(L10n.t(.uiDetails))
-                .accessibilityElement(children: .ignore)
+                // The label only: replacing the element would take the button out of it, and
+                // VoiceOver could then read the line but not open it.
                 .accessibilityLabel(Text(only.word.map { "\(UsageText.providerName(tool.provider)), \($0.text)" }
                                          ?? UsageText.providerName(tool.provider)))
                 // What to do about the word where there is one to act on; else where the line goes.
@@ -63,64 +64,17 @@ struct UsageGlanceList: View {
         }
     }
 
-    /// One account: the mark's place, the name, and at the end the one word there is to act on.
-    /// The whole line opens the account's Details.
+    /// One account's line. The whole line opens the account's Details.
     private func accountLine(_ account: UsageGlance.Account) -> some View {
         Button { AppDelegate.shared?.showUsageDetail(id: account.id) } label: {
-            HStack(spacing: 0) {
-                // The slot keeps its width with nothing in it, so every account's name starts on one line.
-                Color.clear.frame(width: Look.markSlot, height: 1)
-                    .overlay(alignment: .leading) { mark(account.mark) }
-                // The name gives way before the word does: the word is what there is to do.
-                Text(account.name)
-                    .font(.system(size: Look.accountNameSize, weight: account.mark == .inUse ? .semibold : .regular))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: Look.gap)
-                if let word = account.word { wordLabel(word, help: account.wordHelp) }
-            }
-            .frame(height: Look.accountLineHeight)
-            .contentShape(Rectangle())
+            UsageGlanceAccountLabel(account: account).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(L10n.t(.uiDetails))
-        .accessibilityElement(children: .ignore)
+        // The label only: the line stays a button VoiceOver can press.
         .accessibilityLabel(Text(account.spokenLine))
         .accessibilityHint(Text(account.wordHelp ?? L10n.t(.uiDetails)))
-    }
-
-    @ViewBuilder
-    private func mark(_ mark: UsageGlance.Mark?) -> some View {
-        switch mark {
-        case .inUse:
-            Circle().fill(Theme.environmentActive).frame(width: Look.dot, height: Look.dot)
-        case .attention:
-            // Wider than the dot: it hangs a little into the margin so it does not touch the name.
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: Look.markerSize)).foregroundStyle(Theme.usageWarn)
-                .fixedSize()
-                .offset(x: -Look.attentionOverhang)
-        case nil:
-            EmptyView()
-        }
-    }
-
-    /// The word at a heading's end. A verdict is body ink with its arrow — the warning colours say
-    /// only how much is left — and bold when it is as near as a bold reset; something to do is
-    /// bold; what there is only to know is quiet.
-    private func wordLabel(_ word: UsageGlance.Word, help: String?) -> some View {
-        let quiet = word.kind == .notLinked || word.kind == .apiBilling
-        return HStack(spacing: 3) {
-            if case .verdict = word.kind {
-                Image(systemName: "arrow.down.right")
-                    .font(.system(size: Look.pinSize, weight: .semibold))
-            }
-            Text(word.text)
-        }
-        .font(.system(size: Look.wordSize, weight: word.stressed ? .bold : .regular))
-        .foregroundStyle(quiet ? Theme.inkMuted : Theme.ink)
-        .lineLimit(1).fixedSize()
-        .help(help ?? "")
+        .guideSpot(.accountLine(account.id))
     }
 
     // MARK: - Under an account
@@ -134,13 +88,14 @@ struct UsageGlanceList: View {
                         .lineLimit(1).truncationMode(.tail)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
-                    if let word = group.word { wordLabel(word, help: nil) }
+                    if let word = group.word { UsageGlanceWordLabel(word: word) }
                 }
                 .frame(height: Look.accountLineHeight)
                 .padding(.leading, indent)
             }
             ForEach(group.limits) { limit in
                 UsageGlanceRow(row: limit.row, provider: account.usage.provider, indent: indent)
+                    .guideSpot(.limit(account: account.id, key: limit.row.key))
             }
         }
         if account.moreLimits > 0 {
@@ -204,15 +159,75 @@ struct UsageGlanceList: View {
     }
 }
 
+/// An account's line as the menu draws it: the mark's place, the name, and at the end the one word
+/// there is to act on.
+struct UsageGlanceAccountLabel: View {
+    let account: UsageGlance.Account
+
+    private typealias Look = UsageGlanceLook
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // The slot keeps its width with nothing in it, so every account's name starts on one line.
+            Color.clear.frame(width: Look.markSlot, height: 1)
+                .overlay(alignment: .leading) { mark }
+            // The name gives way before the word does: the word is what there is to do.
+            Text(account.name)
+                .font(.system(size: Look.accountNameSize, weight: account.mark == .inUse ? .semibold : .regular))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: Look.gap)
+            if let word = account.word { UsageGlanceWordLabel(word: word, help: account.wordHelp) }
+        }
+        .frame(height: Look.accountLineHeight)
+    }
+
+    @ViewBuilder
+    private var mark: some View {
+        switch account.mark {
+        case .inUse:
+            Circle().fill(Theme.environmentActive).frame(width: Look.dot, height: Look.dot)
+        case .attention:
+            // Wider than the dot: it hangs a little into the margin so it does not touch the name.
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: Look.markerSize)).foregroundStyle(Theme.usageWarn)
+                .fixedSize()
+                .offset(x: -Look.attentionOverhang)
+        case nil:
+            EmptyView()
+        }
+    }
+}
+
+/// The word at a heading's end. A verdict is body ink with its arrow — the warning colours say
+/// only how much is left — and bold when it is as near as a bold reset; something to do is bold;
+/// what there is only to know is quiet.
+struct UsageGlanceWordLabel: View {
+    let word: UsageGlance.Word
+    var help: String?
+
+    var body: some View {
+        let quiet = word.kind == .notLinked || word.kind == .apiBilling
+        HStack(spacing: 3) {
+            if case .verdict = word.kind {
+                Image(systemName: "arrow.down.right")
+                    .font(.system(size: UsageGlanceLook.pinSize, weight: .semibold))
+            }
+            Text(word.text)
+        }
+        .font(.system(size: UsageGlanceLook.wordSize, weight: word.stressed ? .bold : .regular))
+        .foregroundStyle(quiet ? Theme.inkMuted : Theme.ink)
+        .lineLimit(1).fixedSize()
+        .help(help ?? "")
+    }
+}
+
 /// One limit in the menu: name · bar · what is left · time to the reset. What each cell says is
 /// the row's value (`UsageBoardRow`); this view places it on the grid.
 struct UsageGlanceRow: View {
     let row: UsageBoardRow
     let provider: UsageProvider
     var indent: Double = 0
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private typealias Look = UsageGlanceLook
 
@@ -225,8 +240,10 @@ struct UsageGlanceRow: View {
                 .frame(width: Look.barWidth)
                 .motion(.value, value: row.left)
                 .motion(.value, value: row.role)
-            number.frame(width: Look.numberWidth)
-            reset.frame(width: Look.resetWidth, alignment: .trailing)
+            UsageGlanceNumber(left: row.left, role: row.role, marker: row.marker, isCurrent: row.isCurrent)
+                .frame(width: Look.numberWidth)
+            UsageGlanceResetTime(text: row.resetText, step: row.resetEmphasis)
+                .frame(width: Look.resetWidth, alignment: .trailing)
         }
         .padding(.leading, indent)
         .frame(height: Look.rowHeight)
@@ -250,37 +267,37 @@ struct UsageGlanceRow: View {
             }
         }
     }
+}
 
-    /// The level's mark stands at the column's leading edge whatever the number's width, so the
-    /// marks line up down the list; the number is against the trailing edge.
-    private var number: some View {
+/// What is left, as a cell of the menu's grid. The level's mark stands at the cell's leading edge
+/// whatever the number's width, so the marks line up down the list; the number is against the
+/// trailing edge.
+struct UsageGlanceNumber: View {
+    let left: Int?
+    let role: UsageBarPalette.Role
+    let marker: UsageBoardRow.Marker?
+    var isCurrent = true
+
+    private typealias Look = UsageGlanceLook
+
+    var body: some View {
         HStack(spacing: Look.markerGap) {
-            if let marker = row.marker {
+            if let marker {
                 // The used-up ring is drawn in outline, so it gets the weight the filled glyphs have.
                 Image(systemName: marker.symbol)
-                    .font(.system(size: Look.markerSize, weight: row.role == .exhausted ? .bold : .regular))
+                    .font(.system(size: Look.markerSize, weight: role == .exhausted ? .bold : .regular))
                     .foregroundStyle(tint(of: marker))
                     .transition(.opacity)
             }
             Spacer(minLength: 0)
             // A new number is there at once — never rolled or faded through values that were not read.
-            Text(row.left.map { "\($0)%" } ?? "—")
+            Text(left.map { "\($0)%" } ?? "—")
                 .font(.system(size: Look.numberSize, weight: .bold).monospacedDigit())
-                .foregroundStyle(row.isCurrent ? Theme.ink : Theme.inkMuted)
+                .foregroundStyle(isCurrent ? Theme.ink : Theme.inkMuted)
                 .lineLimit(1).fixedSize()
-                .animation(nil, value: row.left)
+                .animation(nil, value: left)
         }
-        .motion(.swap, value: row.marker?.symbol)
-    }
-
-    /// The nearer the reset, the stronger its time is written: brightness and weight, never a colour.
-    private var reset: some View {
-        let step = row.resetEmphasis
-        let opacity = step.inkOpacity(dark: scheme == .dark, increasedContrast: contrast == .increased)
-        return Text(row.resetText)
-            .font(.system(size: Look.resetSize, weight: step.isBold ? .bold : .regular).monospacedDigit())
-            .foregroundStyle(opacity.map { Theme.ink.opacity($0) } ?? Theme.inkMuted)
-            .lineLimit(1).fixedSize()
+        .motion(.swap, value: marker?.symbol)
     }
 
     private func tint(of marker: UsageBoardRow.Marker) -> Color {
@@ -289,5 +306,23 @@ struct UsageGlanceRow: View {
         case .level(let role): Theme.usageMarker(role)
         case .runsOutEarly: Theme.usageWarn
         }
+    }
+}
+
+/// The time to a reset. The nearer the reset, the stronger it is written: brightness and weight,
+/// never a colour.
+struct UsageGlanceResetTime: View {
+    let text: String
+    let step: ResetEmphasis.Step
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let opacity = step.inkOpacity(dark: scheme == .dark, increasedContrast: contrast == .increased)
+        Text(text)
+            .font(.system(size: UsageGlanceLook.resetSize, weight: step.isBold ? .bold : .regular).monospacedDigit())
+            .foregroundStyle(opacity.map { Theme.ink.opacity($0) } ?? Theme.inkMuted)
+            .lineLimit(1).fixedSize()
     }
 }

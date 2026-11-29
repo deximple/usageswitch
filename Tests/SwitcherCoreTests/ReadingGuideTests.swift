@@ -21,6 +21,17 @@ struct ReadingGuideTests {
         #expect(ReadingGuide.Step.allCases.filter(\.isLast) == [.tabs])
     }
 
+    /// Return, Enter and → go on; ← goes back; Esc skips. No other key belongs to the guide, so
+    /// the menu's own shortcuts keep working.
+    @Test func theKeysThatMoveThroughTheGuide() {
+        #expect([36, 76, 124].map { ReadingGuide.move(forKeyCode: $0) } == [.next, .next, .next])
+        #expect(ReadingGuide.move(forKeyCode: 123) == .back)
+        #expect(ReadingGuide.move(forKeyCode: 53) == .skip)
+        for other: UInt16 in [0, 12, 15, 49, 125, 126] {
+            #expect(ReadingGuide.move(forKeyCode: other) == nil)
+        }
+    }
+
     // MARK: - Shown once
 
     /// It starts on the first open and never again once it has been ended — also for someone who
@@ -86,6 +97,80 @@ struct ReadingGuideTests {
         #expect(Set(levels.map(\.role)).count == levels.count)
         #expect(!levels.map(\.role).contains(.critical))
         #expect(levels.first?.role == .ample && levels.last?.role == .exhausted)
+    }
+
+    /// The reset step shows one time at each strength, far to near, as the list's own rule reads them.
+    @Test func theResetScaleHasOneTimeAtEachStrength() {
+        let scale = ReadingGuide.resetScale()
+        #expect(scale.map(\.step) == [.far, .near, .nearer, .nearest])
+        #expect(scale.map(\.text) == ["4d 8h", "2d 3h", "1h 12m", "59m"])
+    }
+
+    /// The page's example row is an ordinary one: plenty left, nothing marked, a reset worth reading.
+    @Test func thePagesExampleRowIsAnOrdinaryRow() {
+        let row = ReadingGuide.exampleRow(now: now)
+        #expect(row.left == 62)
+        #expect(row.role == .ample)
+        #expect(row.marker == nil)
+        #expect(row.verdict == nil)
+        #expect(row.resetText == "1h 12m")
+        #expect(row.resetEmphasis == .nearer)
+    }
+
+    // MARK: - Where the bubble stands
+
+    private let menu = CGSize(width: 360, height: 600)
+
+    /// The bubble stands right under what it points at, its notch touching the lit frame.
+    @Test func theBubbleStandsUnderTheSpotWhenThereIsRoom() {
+        let spot = CGRect(x: 14, y: 200, width: 332, height: 22)
+        let placed = ReadingGuideLook.place(spot: spot, bubbleHeight: 120, in: menu)
+        #expect(placed.below)
+        // 4pt of lit frame and the 6pt notch under the spot; 320 wide, centred in the menu.
+        #expect(placed.bubble == CGRect(x: 20, y: 232, width: 320, height: 120))
+    }
+
+    /// With no room under it the bubble goes above — it never covers what it points at.
+    @Test func theBubbleGoesAboveWhenThereIsNoRoomBelow() {
+        let spot = CGRect(x: 14, y: 400, width: 332, height: 150)
+        let placed = ReadingGuideLook.place(spot: spot, bubbleHeight: 160, in: menu)
+        #expect(!placed.below)
+        #expect(placed.bubble == CGRect(x: 20, y: 230, width: 320, height: 160))
+        #expect(!placed.bubble.intersects(spot))
+    }
+
+    /// The notch points at the spot and stays on the bubble's edge, clear of its corners.
+    @Test func theNotchPointsAtTheSpotFromInsideTheBubblesEdge() {
+        for spot in [CGRect(x: 14, y: 100, width: 60, height: 20), CGRect(x: 300, y: 100, width: 46, height: 20),
+                     CGRect(x: 14, y: 100, width: 332, height: 20)] {
+            let placed = ReadingGuideLook.place(spot: spot, bubbleHeight: 100, in: menu)
+            let edge = (Double(placed.bubble.minX) + ReadingGuideLook.notchInset)
+                ... (Double(placed.bubble.maxX) - ReadingGuideLook.notchInset)
+            let middle = Double(spot.midX)
+            #expect(edge.contains(placed.notchX))
+            #expect(placed.notchX == min(max(middle, edge.lowerBound), edge.upperBound))
+        }
+    }
+
+    /// A spot too tall to leave room on either side keeps the bubble inside the menu, on the side
+    /// with more room.
+    @Test func theBubbleStaysInsideTheMenu() {
+        let spot = CGRect(x: 14, y: 150, width: 332, height: 380)
+        let placed = ReadingGuideLook.place(spot: spot, bubbleHeight: 200, in: menu)
+        #expect(placed.bubble.minY >= 0)
+        #expect(placed.bubble.maxY <= menu.height)
+        #expect(!placed.below)
+    }
+
+    /// The lit frame reaches a little past what it lights; the rest is dimmed more on dark than on
+    /// light, where the same black would bury the list.
+    @Test func theDimAndTheLitFrame() {
+        #expect(ReadingGuideLook.dim(dark: true) == 0.58)
+        #expect(ReadingGuideLook.dim(dark: false) == 0.34)
+        let lit = ReadingGuideLook.litFrame(around: [CGRect(x: 14, y: 100, width: 332, height: 22),
+                                                     CGRect(x: 14, y: 122, width: 332, height: 22)])
+        #expect(lit == CGRect(x: 10, y: 96, width: 340, height: 52))
+        #expect(ReadingGuideLook.litFrame(around: []) == nil)
     }
 
     // MARK: - The sample list

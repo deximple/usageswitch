@@ -591,6 +591,10 @@ struct MenuView: View {
     @State private var bodyHeight: CGFloat = 120
     @State private var chromeTop: CGFloat = 60
     @State private var chromeHeight: CGFloat = 140
+    /// The tabs as the reading guide shows them: all four, Usage chosen, whatever the user has.
+    @StateObject private var guideTabs = TabSelection(forced: .usage)
+    /// The reading guide's one page stands in place of the menu's content while it is open.
+    @State private var showsGuidePage = LaunchOptions.guidePage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The menu panel counts as a visible surface for the status-poll cadence (audit P3).
@@ -602,7 +606,9 @@ struct MenuView: View {
         // the full list; the menu keeps its own chrome-aware fitting.
         if let height = LaunchOptions.snapshotHeight { return height }
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        return min(600, (screen?.visibleFrame.height ?? 600) - 80)
+        let room = (screen?.visibleFrame.height ?? 600) - 80
+        // The guide's sample list is shown whole, so a step never points at a row scrolled away.
+        return model.readingGuideStep == nil ? min(600, room) : room
     }
 
     private var providers: Set<UsageProvider> {
@@ -631,11 +637,47 @@ struct MenuView: View {
     private static let inset: CGFloat = UsageGlanceLook.inset
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.gapRow) {
+        // One container for the panel's two faces: opening or closing the page is not the panel
+        // appearing or disappearing.
+        ZStack {
+            if showsGuidePage {
+                ReadingGuidePage(warnAt: Double(model.usageWarnPercent),
+                                 onReplay: {
+                                     showsGuidePage = false
+                                     model.restartReadingGuide()
+                                 },
+                                 onClose: { showsGuidePage = false })
+                    .padding(Self.inset)
+                    .frame(width: UsageGlanceLook.menuWidth)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(Theme.canvas)
+            } else {
+                menu
+            }
+        }
+        .onAppear {
+            notePanelVisible(true)
+            model.startReadingGuideIfUnseen()
+        }
+        .onDisappear {
+            notePanelVisible(false)
+            // The menu opens on its list the next time, not on a page that was left open.
+            showsGuidePage = false
+        }
+    }
+
+    private var menu: some View {
+        // The reading guide runs over a sample list, on the Usage tab, whatever is in the user's own.
+        let guide = model.readingGuideStep.map { (step: $0, sample: ReadingGuide.sample(now: Date())) }
+        let tab = guide == nil ? tabs.effectiveTab(providers) : .usage
+        return VStack(alignment: .leading, spacing: Theme.gapRow) {
             VStack(alignment: .leading, spacing: Theme.gapRow) {
-                TabSwitcher(selection: tabs, visibleProviders: providers).frame(maxWidth: .infinity)
-                if tabs.effectiveTab(providers) == .usage {
-                    UsageListHeader(model: usage, settings: model, compact: true)
+                TabSwitcher(selection: guide == nil ? tabs : guideTabs,
+                            visibleProviders: guide == nil ? providers : [.claude, .codex])
+                    .guideSpot(.tabs)
+                    .frame(maxWidth: .infinity)
+                if tab == .usage {
+                    UsageListHeader(model: usage, settings: model, compact: true, sample: guide != nil)
                 }
             }
             .padding(.horizontal, Self.inset)
@@ -643,11 +685,18 @@ struct MenuView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.gapRow) {
-                        switch tabs.effectiveTab(providers) {
-                        case .usage: UsageContent(model: usage, settings: model, codex: codex, tabs: tabs, compact: true)
-                        case .api: APIContent(usage: usage, settings: model, compact: true)
-                        case .claude: claudeContent
-                        case .codex: CodexMenuContent(model: codex, settings: model)
+                        if let guide {
+                            // A picture to point at, not a list to use: the guide's bubble speaks for it.
+                            UsageGlanceList(glance: guide.sample.glance, model: usage, settings: model, tabs: tabs)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        } else {
+                            switch tab {
+                            case .usage: UsageContent(model: usage, settings: model, codex: codex, tabs: tabs, compact: true)
+                            case .api: APIContent(usage: usage, settings: model, compact: true)
+                            case .claude: claudeContent
+                            case .codex: CodexMenuContent(model: codex, settings: model)
+                            }
                         }
                     }
                     .padding(.horizontal, Self.inset)
@@ -661,10 +710,11 @@ struct MenuView: View {
                 .onChange(of: tabs.tab) { _, _ in scrollToFocus(proxy) }
             }
             VStack(alignment: .leading, spacing: Theme.gapRow) {
-                if tabs.effectiveTab(providers) == .usage {
+                if tab == .usage {
                     UsageFooter(model: usage, compact: true,
-                                showsInUseLegend: UsageGlance.showsInUseLegend(
-                                    for: usage.board(claude: model.status, codex: codex.status, now: Date())))
+                                showsInUseLegend: guide?.sample.glance.showsInUseLegend
+                                    ?? UsageGlance.showsInUseLegend(
+                                        for: usage.board(claude: model.status, codex: codex.status, now: Date())))
                 }
                 Divider()
                 HStack {
@@ -672,10 +722,11 @@ struct MenuView: View {
                         .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false))
                     Spacer()
                     // The Guide belongs to the usage list; its control stands with the menu's others.
-                    if tabs.effectiveTab(providers) == .usage {
+                    if tab == .usage {
                         UsageGuideButton(model: usage, settings: model)
                     }
-                    SettingsMenu(model: model, codex: codex, usage: usage)
+                    SettingsMenu(model: model, codex: codex, usage: usage,
+                                 onReadingGuide: { showsGuidePage = true })
                     Button(L10n.t(.uiQuit)) { NSApp.terminate(nil) }
                         .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false))
                         .keyboardShortcut("q")
@@ -689,11 +740,27 @@ struct MenuView: View {
         .padding(.vertical, Self.inset)
         .frame(width: UsageGlanceLook.menuWidth)
         .background(Theme.canvas)
+        // Over everything, the menu's own controls included: while the guide is open it is the
+        // only thing to act on — for VoiceOver too, which would otherwise still reach the
+        // buttons under the cover.
+        .accessibilityHidden(guide != nil)
+        .overlayPreferenceValue(GuideSpotKey.self) { anchors in
+            if let guide {
+                GeometryReader { proxy in
+                    ReadingGuideOverlay(
+                        step: guide.step,
+                        spots: ReadingGuide.spots(for: guide.step, in: guide.sample)
+                            .compactMap { anchors[$0].map { proxy[$0] } },
+                        warnAt: Double(model.usageWarnPercent),
+                        onNext: { model.advanceReadingGuide() },
+                        onBack: { model.stepBackInReadingGuide() },
+                        onSkip: { model.endReadingGuide() })
+                }
+            }
+        }
         .modifier(ConfirmationModifier(model: model))
         .modifier(RenameModifier(model: model))
         .modifier(CodexAlertsModifier(model: codex))
-        .onAppear { notePanelVisible(true) }
-        .onDisappear { notePanelVisible(false) }
     }
 
     @ViewBuilder

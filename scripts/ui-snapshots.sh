@@ -69,6 +69,12 @@ menu-usage-gemini 1600 --menu-preview --ui-fixture usage-gemini --tab usage
 menu-usage-empty 1600 --menu-preview --ui-fixture usage-empty --tab usage
 menu-usage-none 1600 --menu-preview --ui-fixture usage-none --tab usage
 menu-usage-long 4200 --menu-preview --ui-fixture usage-long --tab usage
+menu-guide-1 1600 --menu-preview --ui-fixture usage --tab usage --guide-step 1
+menu-guide-2 1600 --menu-preview --ui-fixture usage --tab usage --guide-step 2
+menu-guide-3 1600 --menu-preview --ui-fixture usage --tab usage --guide-step 3
+menu-guide-4 1600 --menu-preview --ui-fixture usage --tab usage --guide-step 4
+menu-guide-5 1600 --menu-preview --ui-fixture usage --tab usage --guide-step 5
+menu-guide-page 1600 --menu-preview --ui-fixture usage --tab usage --guide-page
 menu-claude 1200 --menu-preview --ui-fixture list --tab claude
 menu-codex 1200 --menu-preview --ui-fixture list --tab codex
 menu-api 1200 --menu-preview --ui-fixture usage --tab api

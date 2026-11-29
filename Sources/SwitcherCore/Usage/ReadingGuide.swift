@@ -25,6 +25,19 @@ public enum ReadingGuide {
         public var isLast: Bool { next == nil }
     }
 
+    /// What a key does while the guide is open.
+    public enum Move: Equatable, Sendable { case next, back, skip }
+
+    /// Return, Enter and → go on, ← goes back, Esc skips; any other key is not the guide's.
+    public static func move(forKeyCode keyCode: UInt16) -> Move? {
+        switch keyCode {
+        case 36, 76, 124: .next
+        case 123: .back
+        case 53: .skip
+        default: nil
+        }
+    }
+
     /// Something a step lights. Always a whole row or line — never a column, which would cut the
     /// word at a line's end.
     public enum Spot: Hashable, Sendable {
@@ -126,6 +139,56 @@ public enum ReadingGuide {
     }
 }
 
+// MARK: - How it is drawn
+
+/// The guide's measures and where its bubble stands, as plain data the view takes and the tests hold.
+public enum ReadingGuideLook {
+    public static let bubbleWidth: Double = 320
+    /// The little point on the bubble's edge that touches what it explains.
+    public static let notch: Double = 6
+    /// How far the notch keeps from the bubble's corners.
+    public static let notchInset: Double = 18
+    /// The lit frame is this much larger than what it lights, on every side.
+    public static let spotReach: Double = 4
+    public static let spotRadius: Double = 7
+    public static let bubbleRadius: Double = 10
+    public static let bubblePadding: Double = 12
+    public static let textSize: Double = 12
+
+    /// How strongly everything but the lit frame is covered with black.
+    public static func dim(dark: Bool) -> Double { dark ? 0.58 : 0.34 }
+
+    /// The frame to light: the union of the spots' frames, a little larger; nil with nothing to light.
+    public static func litFrame(around spots: [CGRect]) -> CGRect? {
+        guard let first = spots.first else { return nil }
+        return spots.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -spotReach, dy: -spotReach)
+    }
+
+    public struct Placement: Equatable, Sendable {
+        public let bubble: CGRect
+        /// Where along the bubble's edge the notch points, in the container's coordinates.
+        public let notchX: Double
+        /// Under what it explains; otherwise over it.
+        public let below: Bool
+    }
+
+    /// Where the bubble stands for a `spot` (the frame of what is lit, before its reach): right
+    /// under it, the notch touching the lit frame, or over it when there is no room below. It
+    /// never covers the spot unless the spot leaves room on neither side, and then it keeps
+    /// inside the container on the side with more room.
+    public static func place(spot: CGRect, bubbleHeight: Double, in container: CGSize) -> Placement {
+        let gap = spotReach + notch
+        let roomBelow = container.height - spot.maxY - gap
+        let roomAbove = spot.minY - gap
+        let below = bubbleHeight <= roomBelow || roomBelow >= roomAbove
+        let top = below ? min(spot.maxY + gap, container.height - bubbleHeight)
+                        : max(0, spot.minY - gap - bubbleHeight)
+        let bubble = CGRect(x: (container.width - bubbleWidth) / 2, y: top, width: bubbleWidth, height: bubbleHeight)
+        let notchX = min(max(spot.midX, bubble.minX + notchInset), bubble.maxX - notchInset)
+        return Placement(bubble: bubble, notchX: notchX, below: below)
+    }
+}
+
 // MARK: - What the steps say
 
 extension ReadingGuide {
@@ -152,7 +215,46 @@ extension ReadingGuide {
     public struct Level: Equatable, Sendable {
         public let left: Int
         public let role: UsageBarPalette.Role
-        public let caption: String
+        /// Where the level starts ("20% or less"); nil for plenty and for used up.
+        public let threshold: String?
+        /// What the level is called.
+        public let word: String
+
+        /// Both on one line: "20% or less · low".
+        public var caption: String { [threshold, word].compactMap { $0 }.joined(separator: " · ") }
+    }
+
+    /// One ordinary row for the page that explains everything at once: a session with plenty left,
+    /// made by the list's own rule.
+    public static func exampleRow(now: Date) -> UsageBoardRow {
+        let window = UsageWindow(durationMinutes: 300, usedPercent: 38, resetsAt: now.addingTimeInterval(72 * 60))
+        let usage = AccountUsage(id: "codex:sample-row", provider: .codex, accountRef: "sample-row", label: "",
+                                 plan: nil, windows: [window], state: .ok, readAt: now, toolVersion: nil)
+        return UsageBoardRow(usage: usage, window: window, now: now, compact: true, pace: nil, held: nil,
+                             pinned: false, warnAt: 80)
+    }
+
+    /// A reset time as the reset step draws it, with the strength the list would give it.
+    public struct ResetExample: Equatable, Sendable {
+        public let text: String
+        public let step: ResetEmphasis.Step
+    }
+
+    /// Four reset times from far to near: the scale the reset step shows. They are limits read by
+    /// the list's own rule, so the scale cannot show a strength the list does not use.
+    public static func resetScale(settings: ResetEmphasisSettings = .standard) -> [ResetExample] {
+        let now = Date(timeIntervalSinceReferenceDate: 0)
+        let hour: TimeInterval = 3600, day: TimeInterval = 86_400
+        let examples: [(minutes: Int, resetsIn: TimeInterval)] = [
+            (10_080, 4 * day + 8 * hour), (10_080, 2 * day + 3 * hour), (300, hour + 12 * 60), (300, 59 * 60),
+        ]
+        return examples.map { example in
+            let resetsAt = now.addingTimeInterval(example.resetsIn)
+            let window = UsageWindow(durationMinutes: example.minutes, usedPercent: 30, resetsAt: resetsAt)
+            return ResetExample(
+                text: UsageText.compactCountdown(to: resetsAt, from: now),
+                step: ResetEmphasis.step(window, among: [window], atWarning: false, now: now, settings: settings))
+        }
     }
 
     /// The levels a bar goes through as it empties, by the user's own warning line: plenty, at the
@@ -162,15 +264,16 @@ extension ReadingGuide {
         func t(_ key: L10nKey, _ args: CVarArg...) -> String { L10n.string(key, language: language, args) }
         let warning = Int(UsageBarPalette.warningLine(warnAt: warnAt).rounded(.down))
         let critical = Int(UsageBarPalette.criticalLine(warnAt: warnAt).rounded(.down))
-        let examples: [(left: Int, role: UsageBarPalette.Role, caption: String)] = [
-            (62, .ample, t(.guideLevelAmple)),
-            ((critical + warning + 2) / 2, .warning, t(.guideLevelBelow, warning, t(.guideLevelWarning))),
-            (max(1, critical - 2), .critical, t(.guideLevelBelow, critical, t(.guideLevelCritical))),
-            (0, .exhausted, t(.guideLevelSpent)),
+        let examples: [(left: Int, role: UsageBarPalette.Role, threshold: String?, word: String)] = [
+            (62, .ample, nil, t(.guideLevelAmple)),
+            ((critical + warning + 2) / 2, .warning, t(.guideLevelAtMost, warning), t(.guideLevelWarning)),
+            (max(1, critical - 2), .critical, t(.guideLevelAtMost, critical), t(.guideLevelCritical)),
+            (0, .exhausted, nil, t(.guideLevelSpent)),
         ]
         return examples.compactMap { example in
             let role = UsageBarPalette.role(usedPercent: Double(100 - example.left), warnAt: warnAt, stale: false)
-            return role == example.role ? Level(left: example.left, role: role, caption: example.caption) : nil
+            guard role == example.role else { return nil }
+            return Level(left: example.left, role: role, threshold: example.threshold, word: example.word)
         }
     }
 }
