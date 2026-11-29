@@ -123,25 +123,25 @@ UsageSwitch shows the numbers only when the profile's account/org IDs and the CL
 
 The first time you open the menu, a short guide points at an example list and says what each part means. You can skip it. **⚙︎ › How to read the list** in the menu shows the same on one page whenever you want it.
 
-Each limit is one row, and each account is one line above its rows.
+Each limit is one row. Where a tool has more than one account, each account is one line above its rows.
 
 | What you see | What it means |
 |---|---|
 | `Weekly ▬▬▬▭▭ 45%  3d 23h` | A limit: its name, a bar, the share **left**, and the time until it resets. In the menu the two numbers stand under **Left** and **Resets**, named once at the top. |
-| A reset time that is faint, plain or bold | The nearer the reset, the clearer its time. A used-up limit's reset time is never faint. |
+| A reset time that is faint, plain or bold | In the menu, the nearer the reset, the clearer its time. A used-up limit's reset time stays clear however far off, unless a longer limit over it is used up too. |
 | **Personal** | The account's display name. Change it in **Details** → **Edit name**. |
-| A blue dot before the name | The sign-in in use right now: the current CLI sign-in, or the app that is open. The main window says it in words: **In use**, **In use · CLI**, **In use · App**. |
+| A blue dot before the name | The sign-in in use right now: the current CLI sign-in, or the app that is open. The main window says it in words, such as **In use**, **In use · CLI**, **In use · App**, or **Open** for Codex. |
 | A word at the end of an account's line | It is there only when there is something to do or to know. **Sign-in required**. **Not connected**: a saved Claude account with no linked CLI profile. **API billing**: an API-key profile, billed per use with no subscription limit, so it never counts as remaining quota. |
-| `↘ Weekly out in ~2d 4h` | At the current pace, this limit empties before it resets. The main window and **Details** say it as a sentence: *may run out in 5h*. |
+| `↘ Weekly out in ~2d 4h` | This limit is on course to empty before it resets — at the pace of the last readings, or at its average pace so far. For a pace measured from recent readings, the main window and **Details** also say it as a sentence: *may run out in 5h*. |
 | `Cursor Models`, `Gemini Models`… | A limit that applies only to some models, named as the provider names it. In the menu, a model group with more than one limit (Antigravity) gets a heading line, and the rows under it show only *Weekly*, *Session*… |
-| **2 accounts not connected ›** | Saved Claude accounts with nothing to show — no linked CLI profile, and not in use — on one line. It opens the Claude tab. |
-| **More limits (2) ›** | The menu shows up to three limits per account. The rest are in **Details**. |
-| A pin after a limit's name | A limit you pinned for the menu bar (see *Choose the menu bar limit* below). |
-| A clock and `—` | No current value could be read. No number is made up, and a line under the account says why. |
+| **2 accounts not connected ›** | Saved Claude accounts with nothing to show and nothing to do — no linked CLI profile, not in use, signed in — on one line. It opens the Claude tab. |
+| **More limits (2) ›** | The menu shows three limits per account, plus any that are pinned or on course to run out. The rest are in **Details**. |
+| A pin beside a limit's name | A limit you pinned for the menu bar (see *Choose the menu bar limit* below). |
+| A clock and `—` | There is no current value: the read failed, or the reading is old. No number is made up, and when the read failed a line under the account says why. |
 
-Clicking an account's line in the menu opens **Details**: a window with every limit, reset times, where the reading came from and the tool version. The main window and the Claude and Codex tabs also show what the menu leaves out: the masked email (`al•••kim@example.com`; turn on **⚙︎ › Always Show Emails** to show it in full), the plan the provider reports (`Pro Lite`, `Plus`, `Team`…), and the free limit resets OpenAI granted a Codex account (*Limit resets: 2 · first expires in 18d 5h* — UsageSwitch only reads them; use a reset in Codex itself).
+Clicking an account's line in the menu opens **Details**: a window with every limit, reset times, where the reading came from and the tool version. The main window also shows what the menu's list leaves out: the masked email (`al•••kim@example.com`; turn on **⚙︎ › Always Show Emails** to show it in full) and the plan the provider reports (`Pro Lite`, `Plus`, `Team`…) — both are in the Claude and Codex tabs too — and the free limit resets OpenAI granted a Codex account (*Limit resets: 2 · first expires in 18d 5h* — UsageSwitch only reads them; use a reset in Codex itself).
 
-**Bar colors:** the color is how much is left. Green has room. Amber with a warning triangle has reached your warning level (80 % used by default). Red with an exclamation mark is nearly used up: 10 % or less left (5 % at the 90 % warning level). An empty bar with a "no" ring is used up. When a reading isn't current, the menu shows an empty bar with a clock, and the main window shows the old value as a faded grey bar with the time it was read — for a saved Claude account or Codex sign-in that can't be read right now, that is its last successful reading. A window whose reset already passed shows no number.
+**Bar colors:** the color is how much is left. Green has room. Amber with a warning triangle has reached your warning level (80 % used by default). Red with an exclamation mark is nearly used up: 10 % or less left (5 % at the 90 % warning level). An empty bar with a "no" ring is used up. When a reading isn't current, the menu shows an empty bar with a clock, and the main window shows the old value as a faded grey bar with how long ago it was read (*updated 12m ago*) — for a saved Claude account or Codex sign-in that can't be read right now, that is its last successful reading. A window whose reset already passed shows no number.
 
 **Footer:** *updated 1m ago*, and in the main window also *Next update in 4m*. UsageSwitch refreshes every 5 minutes, right after a limit resets, and when you click ↻. After the Mac wakes from sleep, a read that failed is tried again 30 seconds, 1 minute and 2 minutes later — at most three times per wake.
 

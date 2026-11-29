@@ -122,25 +122,25 @@ UsageSwitch solo muestra los números cuando antes y después de cada lectura el
 
 La primera vez que abre el menú, una guía breve señala una lista de ejemplo y dice qué significa cada parte. Puede omitirla. **⚙︎ › Cómo leer la lista**, en el menú, muestra lo mismo en una sola página cuando quiera.
 
-Cada límite es una fila, y cada cuenta es una línea encima de sus filas.
+Cada límite es una fila. Cuando una herramienta tiene más de una cuenta, cada cuenta es una línea encima de sus filas.
 
 | Lo que ve | Qué significa |
 |---|---|
 | `Semanal ▬▬▬▭▭ 45%  3d 23h` | Un límite: su nombre, una barra, la parte que **queda** y el tiempo hasta el reinicio. En el menú, los dos números van bajo **Restante** y **Reinicio**, escritos una vez arriba. |
-| Una hora de reinicio tenue, normal o en negrita | Cuanto más cerca está el reinicio, más clara se ve su hora. La de un límite agotado nunca se atenúa. |
+| Una hora de reinicio tenue, normal o en negrita | En el menú, cuanto más cerca está el reinicio, más clara se ve su hora. La de un límite agotado no se atenúa por lejos que esté, salvo que un límite más largo también esté agotado. |
 | **Personal** | El nombre visible de la cuenta. Cámbielo en **Detalles** → **Editar nombre**. |
-| Un punto azul antes del nombre | La sesión en uso ahora mismo: la sesión CLI actual o la app que está abierta. La ventana principal lo dice con palabras: **En uso**, **En uso · CLI**, **En uso · App**. |
+| Un punto azul antes del nombre | La sesión en uso ahora mismo: la sesión CLI actual o la app que está abierta. La ventana principal lo dice con palabras, como **En uso**, **En uso · CLI**, **En uso · App** o, en Codex, **Abierta**. |
 | Una palabra al final de la línea de una cuenta | Solo aparece cuando hay algo que hacer o que saber. **Sesión requerida**. **Sin conectar**: una cuenta de Claude guardada sin perfil CLI vinculado. **Pago por API**: un perfil de clave de API; se factura por uso y no tiene límite de suscripción, así que nunca cuenta como cuota restante. |
-| `↘ Semanal se agota en ~2d 4h` | Al ritmo actual, este límite se vacía antes de reiniciarse. La ventana principal y **Detalles** lo dicen con una frase: *podría agotarse en 5h*. |
+| `↘ Semanal se agota en ~2d 4h` | Este límite va camino de vaciarse antes de reiniciarse: al ritmo de las últimas lecturas, o a su ritmo medio hasta ahora. Cuando el ritmo se midió con lecturas recientes, la ventana principal y **Detalles** lo dicen además con una frase: *podría agotarse en 5h*. |
 | `Cursor Models`, `Gemini Models`… | Un límite que aplica solo a algunos modelos, con el nombre que le da el proveedor. En el menú, un grupo de modelos con más de un límite (Antigravity) lleva una línea de título, y las filas debajo solo muestran *Semanal*, *Sesión*… |
-| **2 cuentas sin conectar ›** | Cuentas de Claude guardadas sin nada que mostrar — sin perfil CLI vinculado y sin estar en uso — en una sola línea. Abre la pestaña Claude. |
-| **Más límites (2) ›** | El menú muestra hasta tres límites por cuenta. El resto está en **Detalles**. |
-| Una chincheta tras el nombre de un límite | Un límite que fijó para la barra de menús (vea *Elegir el límite de la barra de menús* más abajo). |
-| Un reloj y `—` | No se pudo leer un valor actual. No se inventa ningún número, y una línea bajo la cuenta dice por qué. |
+| **2 cuentas sin conectar ›** | Cuentas de Claude guardadas sin nada que mostrar ni que hacer — sin perfil CLI vinculado, sin estar en uso y con la sesión en orden — en una sola línea. Abre la pestaña Claude. |
+| **Más límites (2) ›** | El menú muestra tres límites por cuenta, más los que estén fijados o vayan camino de agotarse. El resto está en **Detalles**. |
+| Una chincheta junto al nombre de un límite | Un límite que fijó para la barra de menús (vea *Elegir el límite de la barra de menús* más abajo). |
+| Un reloj y `—` | No hay un valor actual: la lectura falló o es antigua. No se inventa ningún número y, cuando la lectura falló, una línea bajo la cuenta dice por qué. |
 
-Al hacer clic en la línea de una cuenta en el menú se abre **Detalles**: una ventana con todos los límites, horas de reinicio, el origen de la lectura y la versión de la herramienta. La ventana principal y las pestañas Claude y Codex muestran además lo que el menú omite: el correo oculto (`al•••kim@example.com`; active **⚙︎ › Mostrar siempre los correos** para verlo completo), el plan que informa el proveedor (`Pro Lite`, `Plus`, `Team`…) y los reinicios de límite gratuitos que OpenAI dio a una cuenta de Codex (*Reinicios de límite: 2 · el primero vence en 18d 5h*; UsageSwitch solo los lee, use un reinicio en el propio Codex).
+Al hacer clic en la línea de una cuenta en el menú se abre **Detalles**: una ventana con todos los límites, horas de reinicio, el origen de la lectura y la versión de la herramienta. La ventana principal muestra además lo que la lista del menú omite: el correo oculto (`al•••kim@example.com`; active **⚙︎ › Mostrar siempre los correos** para verlo completo) y el plan que informa el proveedor (`Pro Lite`, `Plus`, `Team`…), que también están en las pestañas Claude y Codex, y los reinicios de límite gratuitos que OpenAI dio a una cuenta de Codex (*Reinicios de límite: 2 · el primero vence en 18d 5h*; UsageSwitch solo los lee, use un reinicio en el propio Codex).
 
-**Colores de la barra:** el color es cuánto queda. Verde: hay margen. Ámbar con un triángulo de aviso: ha llegado a su nivel de aviso (80 % usado por defecto). Rojo con un signo de exclamación: casi agotado, queda un 10 % o menos (un 5 % con el nivel de aviso del 90 %). Una barra vacía con una señal de prohibido: agotado. Cuando una lectura no es actual, el menú muestra una barra vacía con un reloj, y la ventana principal muestra el valor antiguo como una barra gris atenuada con la hora en que se leyó; para una cuenta de Claude guardada o una sesión de Codex que no se puede leer ahora, es su última lectura correcta. Una ventana cuyo reinicio ya pasó no muestra número.
+**Colores de la barra:** el color es cuánto queda. Verde: hay margen. Ámbar con un triángulo de aviso: ha llegado a su nivel de aviso (80 % usado por defecto). Rojo con un signo de exclamación: casi agotado, queda un 10 % o menos (un 5 % con el nivel de aviso del 90 %). Una barra vacía con una señal de prohibido: agotado. Cuando una lectura no es actual, el menú muestra una barra vacía con un reloj, y la ventana principal muestra el valor antiguo como una barra gris atenuada con cuánto hace que se leyó (*actualizado hace 12m*); para una cuenta de Claude guardada o una sesión de Codex que no se puede leer ahora, es su última lectura correcta. Una ventana cuyo reinicio ya pasó no muestra número.
 
 **Pie:** *actualizado hace 1m*, y en la ventana principal también *Próxima actualización en 4m*. UsageSwitch se actualiza cada 5 minutos, justo después de que un límite se reinicie y al pulsar ↻. Cuando el Mac sale del reposo, una lectura que falló se vuelve a intentar 30 segundos, 1 minuto y 2 minutos después — como máximo tres veces por cada reactivación.
 

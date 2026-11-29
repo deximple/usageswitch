@@ -487,7 +487,7 @@ extension Strings {
         .guideTitle: "How to read the list",
         .guideStepRow: "One row is one limit. The bar and the number show what is left; the time at the right is how long until it resets.",
         .guideStepColor: "Color shows how much is left. As it shrinks, the color and the mark change together.",
-        .guideStepReset: "The nearer a reset, the clearer and bolder its time. A used-up limit's reset is never dimmed, however far off.",
+        .guideStepReset: "The nearer a reset, the clearer and bolder its time. A used-up limit's reset is not dimmed, however far off.",
         .guideStepAccount: "The blue dot is the account in use now. When there is something to do, a word stands at the end of the line. Here it says that, at this pace, the limit runs out before it resets.",
         .guideStepTabs: "Each tab does a different job. %@ shows every tool's remaining limits, API your remaining budget, and Claude and Codex your accounts.",
         .guideStepTabsAgain: "You can see all of this on one page under “%@” in Settings.",

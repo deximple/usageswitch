@@ -13,22 +13,25 @@ connected**, **API billing**, or a short run-out outlook such as
 with a single account has no account line; the tool's own line does that job.
 
 - A reset time is drawn clearer and bolder the nearer the reset is — by
-  brightness and weight, not by color. A used-up limit's reset time is never
-  dimmed.
-- Saved accounts that have no linked CLI profile and aren't in use fold into one
-  line, such as **2 accounts not connected ›**, which opens that tool's tab. A
-  single such account stays on the list as **Not connected**.
-- An account shows up to three limits. A pinned limit and a limit with a run-out
-  outlook are always among those shown, and **More limits (2) ›** opens
-  the account's details.
+  brightness and weight, not by color. A used-up limit's reset time stays clear
+  however far off, unless a longer limit over it is used up too.
+- Saved Claude accounts that have no linked CLI profile, aren't in use and need
+  nothing done fold into one line, such as **2 accounts not connected ›**, which
+  opens the Claude tab. A single such account stays on the list as **Not
+  connected**.
+- An account shows three limits, plus any pinned limit and any limit with a
+  run-out outlook; when only one would be left out, all are shown. **More limits
+  (2) ›** opens the account's details.
 - Limits stand in one order, whatever order the tool reports them in: plan-wide
   limits first, then limits for particular models, the shorter one first.
 - The line under the list shows **● In use** when the list has a dot, then when
   the list was read and the refresh button. **Guide ›** moved to the menu's
   bottom row.
-- The menu no longer shows emails, plans, the **Details** button, Codex limit
-  resets, the API balance line or the time of the next update. They are still in
-  the tabs, in the details window and in the main window.
+- The menu's usage list no longer shows the email line, the plan, the
+  **Details** button, Codex limit resets, the API balance line or the time of
+  the next update. An account with no display name is still called by its masked
+  email. All of these are still in the main window; emails and plans are also in
+  the Claude and Codex tabs, and limit resets in the details window.
 
 **Bars show how much is left by their color.** A bar is green while there is
 room, amber from your warning level, red from 10 % left (5 % when your warning
@@ -36,8 +39,9 @@ level is 90 % used), and empty once the limit is used up. Each level also has
 its own mark beside the number — a warning triangle, an exclamation octagon, a
 "no" ring — and its own VoiceOver name, so the level never depends on color
 alone. Tool logo colors are no longer used for bars. Light and dark mode use the
-same fills; in light mode a darker outline keeps the bar distinct. Bars have a
-slightly raised look, drawn flat with Reduce Transparency or Increase Contrast.
+same amber and red and nearly the same green; in light mode a darker outline
+keeps the bar distinct. Bars have a slightly raised look, drawn flat with Reduce
+Transparency or Increase Contrast.
 
 - Fixed: in light mode, the amber of a warning and the red of a used-up limit
   looked alike with green-weak color vision.
@@ -56,26 +60,31 @@ limit stays in the Guide's attention line for as long as its bar stays amber.
 
 **Quieter account lines in the main window and the tabs.** The locks and the
 `CLI` and `App` badges are gone. An account's line carries a word only when
-there is something to say: **In use**, **In use · CLI**, **In use · App**,
-**Sign-in required**, **Sign in again**, and for Codex **Open**. An account that
-is simply ready has no word; its button already says so.
+there is something to say, such as **In use**, **In use · CLI**, **In use ·
+App**, **Sign-in required**, **Sign in again**, **Damaged**, or for Codex
+**Open** and **Signed out**. An account that is simply ready has no word; its
+button already says so.
 
 - **The default Claude CLI joins its account.** When you have saved Claude
   accounts, UsageSwitch asks the default `claude` CLI who it is signed in as
-  (`claude auth status --json`, before and after its limits are read). When the
-  organization ID and the email both match the same saved account both times,
-  that account's row shows the CLI's limits and says **In use · CLI**, and there
-  is no separate **CLI sign-in** row. The answer is compared in memory and never
-  stored, and with no saved account the command isn't run. `PRIVACY.md` has the
-  details.
+  (`claude auth status --json`, before its limits are read and, when the answer
+  names a saved account, again after). When the organization ID and the email
+  both match the same saved account both times, that account's row stands for
+  the default CLI too: there is no separate **CLI sign-in** row, the row carries
+  the CLI's limits where the account has no reading of its own, and with more
+  than one Claude row it says **In use · CLI**. The answer is compared in memory
+  and never stored, and with no saved account the command isn't run.
+  `PRIVACY.md` has the details.
 - Grok, Gemini, Devin, OpenCode and GitHub Copilot show their app's icon when
   the app is installed, as Claude, Codex, Cursor and Antigravity already did.
 - When a reading changes while the list is on screen, its bar moves to the new
-  value. Nothing else in the list animates, and Reduce Motion is respected.
+  value and the level mark fades with it; the number changes at once. Opening
+  the menu or changing tabs animates nothing, and Reduce Motion is respected.
 - A note that was repeated under every account without limits is shown once,
   under that tool's accounts. The empty list, when no tool is found, says why
   and what to do.
-- A line of text no longer breaks just before a middle dot or a dash.
+- Notes, banners and Guide lines no longer break just before a middle dot or a
+  dash.
 
 **How to read the list.** The first time you open the menu, five steps point at
 an example list — one row, the colors, the reset time, the account's line, the
@@ -85,8 +94,9 @@ things on one page, adds the marks for "no current value" and for the pinned
 limit, and can start the steps again. Return, → and Space go on, ← goes back and
 Esc skips. The steps use example values, marked **Example**, never your own.
 
-**Fixed.** A limit that had just reached 100 % showed "may run out within a
-minute" under a row that already read `0%`.
+**Fixed.** In the main window and the details window, a limit that had just
+reached 100 % showed "may run out within a minute" under a row that already
+read `0%`.
 
 **Behind the scenes:**
 - What the usage list shows — which accounts get a line, which word, which
