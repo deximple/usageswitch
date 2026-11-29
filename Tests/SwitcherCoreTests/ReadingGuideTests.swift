@@ -21,14 +21,40 @@ struct ReadingGuideTests {
         #expect(ReadingGuide.Step.allCases.filter(\.isLast) == [.tabs])
     }
 
-    /// Return, Enter and → go on; ← goes back; Esc skips. No other key belongs to the guide, so
-    /// the menu's own shortcuts keep working.
+    /// Return, Enter, → and Space go on; ← goes back; Esc skips.
     @Test func theKeysThatMoveThroughTheGuide() {
-        #expect([36, 76, 124].map { ReadingGuide.move(forKeyCode: $0) } == [.next, .next, .next])
-        #expect(ReadingGuide.move(forKeyCode: 123) == .back)
-        #expect(ReadingGuide.move(forKeyCode: 53) == .skip)
-        for other: UInt16 in [0, 12, 15, 49, 125, 126] {
-            #expect(ReadingGuide.move(forKeyCode: other) == nil)
+        for key: UInt16 in [36, 76, 124, 49] {
+            #expect(ReadingGuide.answer(toKeyCode: key) == .move(.next))
+        }
+        #expect(ReadingGuide.answer(toKeyCode: 123) == .move(.back))
+        #expect(ReadingGuide.answer(toKeyCode: 53) == .move(.skip))
+    }
+
+    /// A key held down counts once. Its repeats are taken and do nothing: holding Return must not
+    /// run through the steps and end the guide, which never starts by itself again.
+    @Test func aHeldKeyMovesOnce() {
+        for key: UInt16 in [36, 76, 124, 49, 123, 53] {
+            #expect(ReadingGuide.answer(toKeyCode: key, isRepeat: true) == .taken)
+        }
+    }
+
+    /// Tab is taken and does nothing. It would walk the keyboard's focus onto the controls under
+    /// the cover, and Space is the guide's for the same reason: nothing under the guide can be
+    /// acted on while it is open.
+    @Test func tabDoesNotReachUnderTheCover() {
+        #expect(ReadingGuide.answer(toKeyCode: 48) == .taken)
+        #expect(ReadingGuide.answer(toKeyCode: 48, isRepeat: true) == .taken)
+    }
+
+    /// With ⌘, ⌃ or ⌥ a key is not the guide's — ⌘Q still quits — and neither is any other key.
+    @Test func otherKeysAreNotTheGuides() {
+        for key: UInt16 in [36, 76, 124, 49, 123, 53, 48, 12] {
+            #expect(ReadingGuide.answer(toKeyCode: key, withCommandKeys: true) == .pass)
+            #expect(ReadingGuide.answer(toKeyCode: key, withCommandKeys: true, isRepeat: true) == .pass)
+        }
+        for other: UInt16 in [0, 12, 15, 125, 126] {
+            #expect(ReadingGuide.answer(toKeyCode: other) == .pass)
+            #expect(ReadingGuide.answer(toKeyCode: other, isRepeat: true) == .pass)
         }
     }
 
@@ -160,6 +186,34 @@ struct ReadingGuideTests {
         #expect(placed.bubble.minY >= 0)
         #expect(placed.bubble.maxY <= menu.height)
         #expect(!placed.below)
+    }
+
+    /// A spot at the menu's very top or bottom puts the bubble on the other side of it.
+    @Test func aSpotAtTheMenusEdgePutsTheBubbleOnTheOtherSide() {
+        let top = ReadingGuideLook.place(spot: CGRect(x: 14, y: 0, width: 332, height: 24), bubbleHeight: 120, in: menu)
+        #expect(top.below)
+        #expect(top.bubble == CGRect(x: 20, y: 34, width: 320, height: 120))
+        let bottom = ReadingGuideLook.place(spot: CGRect(x: 14, y: 576, width: 332, height: 24),
+                                            bubbleHeight: 120, in: menu)
+        #expect(!bottom.below)
+        #expect(bottom.bubble == CGRect(x: 20, y: 446, width: 320, height: 120))
+    }
+
+    /// A bubble that cannot fit — taller than the menu, or placed before the menu has a size —
+    /// starts at the top: its first line is never above the menu.
+    @Test func aBubbleThatCannotFitStartsAtTheTop() {
+        let spot = CGRect(x: 14, y: 200, width: 332, height: 22)
+        #expect(ReadingGuideLook.place(spot: spot, bubbleHeight: 700, in: menu).bubble
+            == CGRect(x: 20, y: 0, width: 320, height: 700))
+        #expect(ReadingGuideLook.place(spot: .zero, bubbleHeight: 130, in: .zero).bubble
+            == CGRect(x: -160, y: 0, width: 320, height: 130))
+    }
+
+    /// With nothing to point at, the bubble still stands — in the middle of the menu — so the
+    /// guide can always be ended with the mouse.
+    @Test func withNothingToLightTheBubbleStandsInTheMiddle() {
+        #expect(ReadingGuideLook.placeAlone(bubbleHeight: 120, in: menu) == CGRect(x: 20, y: 240, width: 320, height: 120))
+        #expect(ReadingGuideLook.placeAlone(bubbleHeight: 700, in: menu) == CGRect(x: 20, y: 0, width: 320, height: 700))
     }
 
     /// The lit frame reaches a little past what it lights; the rest is dimmed more on dark than on

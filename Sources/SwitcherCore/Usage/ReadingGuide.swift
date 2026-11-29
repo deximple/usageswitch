@@ -25,17 +25,36 @@ public enum ReadingGuide {
         public var isLast: Bool { next == nil }
     }
 
-    /// What a key does while the guide is open.
+    /// A way through the guide.
     public enum Move: Equatable, Sendable { case next, back, skip }
 
-    /// Return, Enter and → go on, ← goes back, Esc skips; any other key is not the guide's.
-    public static func move(forKeyCode keyCode: UInt16) -> Move? {
+    /// What the guide does with a key pressed in its window.
+    public enum KeyAnswer: Equatable, Sendable {
+        /// Not the guide's key: the window gets it.
+        case pass
+        /// The guide's key, and nothing happens.
+        case taken
+        case move(Move)
+    }
+
+    /// Return, Enter, → and Space go on, ← goes back, Esc skips.
+    /// - A key held down counts once. Its repeats are taken and do nothing, so holding Return does
+    ///   not run through the steps and end the guide — which never starts by itself again.
+    /// - Tab is taken and does nothing, and Space is the guide's: with the keyboard's focus they
+    ///   would reach and press the controls under the cover.
+    /// - With ⌘, ⌃ or ⌥ a key is not the guide's (⌘Q still quits), and neither is any other key.
+    public static func answer(toKeyCode keyCode: UInt16, withCommandKeys: Bool = false,
+                              isRepeat: Bool = false) -> KeyAnswer {
+        guard !withCommandKeys else { return .pass }
+        let move: Move
         switch keyCode {
-        case 36, 76, 124: .next
-        case 123: .back
-        case 53: .skip
-        default: nil
+        case 36, 76, 124, 49: move = .next
+        case 123: move = .back
+        case 53: move = .skip
+        case 48: return .taken
+        default: return .pass
         }
+        return isRepeat ? .taken : .move(move)
     }
 
     /// Something a step lights. Always a whole row or line — never a column, which would cut the
@@ -181,11 +200,19 @@ public enum ReadingGuideLook {
         let roomBelow = container.height - spot.maxY - gap
         let roomAbove = spot.minY - gap
         let below = bubbleHeight <= roomBelow || roomBelow >= roomAbove
-        let top = below ? min(spot.maxY + gap, container.height - bubbleHeight)
-                        : max(0, spot.minY - gap - bubbleHeight)
+        // Never above the container's top, whatever does not fit: the bubble reads from its first line.
+        let top = max(0, below ? min(spot.maxY + gap, container.height - bubbleHeight)
+                               : spot.minY - gap - bubbleHeight)
         let bubble = CGRect(x: (container.width - bubbleWidth) / 2, y: top, width: bubbleWidth, height: bubbleHeight)
         let notchX = min(max(spot.midX, bubble.minX + notchInset), bubble.maxX - notchInset)
         return Placement(bubble: bubble, notchX: notchX, below: below)
+    }
+
+    /// Where the bubble stands with nothing to point at: in the middle of the container. The
+    /// guide's way on and way out are in the bubble, so there is always one.
+    public static func placeAlone(bubbleHeight: Double, in container: CGSize) -> CGRect {
+        CGRect(x: (container.width - bubbleWidth) / 2, y: max(0, (container.height - bubbleHeight) / 2),
+               width: bubbleWidth, height: bubbleHeight)
     }
 }
 

@@ -50,27 +50,32 @@ struct ReadingGuideOverlay: View {
                     // Nothing under the guide is clickable while it is open, the lit part included.
                     .contentShape(Rectangle())
                     .accessibilityHidden(true)
-                if let lit {
-                    let step = step
-                    let placed = Look.place(spot: lit.insetBy(dx: Look.spotReach, dy: Look.spotReach),
-                                            bubbleHeight: bubbleHeights[step] ?? 130, in: proxy.size)
-                    // One bubble a step: the last one fades where it stood, this one appears where
-                    // it belongs. They never share a layout, so nothing jumps while they swap.
-                    ZStack(alignment: .topLeading) {
+                let step = step
+                let height = bubbleHeights[step] ?? 130
+                let placed = lit.map {
+                    Look.place(spot: $0.insetBy(dx: Look.spotReach, dy: Look.spotReach),
+                               bubbleHeight: height, in: proxy.size)
+                }
+                // With nothing to light the bubble still stands: the way on and the way out are in it.
+                let frame = placed?.bubble ?? Look.placeAlone(bubbleHeight: height, in: proxy.size)
+                // One bubble a step: the last one fades where it stood, this one appears where
+                // it belongs. They never share a layout, so nothing jumps while they swap.
+                ZStack(alignment: .topLeading) {
+                    if let placed {
                         Notch(pointsUp: placed.below)
                             .fill(Theme.canvas)
                             .frame(width: 2 * Look.notch, height: Look.notch)
                             .offset(x: placed.notchX - Look.notch,
-                                    y: placed.below ? placed.bubble.minY - Look.notch : placed.bubble.maxY)
+                                    y: placed.below ? frame.minY - Look.notch : frame.maxY)
                             .accessibilityHidden(true)
-                        bubble
-                            .frame(width: Look.bubbleWidth)
-                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { bubbleHeights[step] = $0 }
-                            .offset(x: placed.bubble.minX, y: placed.bubble.minY)
                     }
-                    .id(step)
-                    .transition(.opacity)
+                    bubble
+                        .frame(width: Look.bubbleWidth)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { bubbleHeights[step] = $0 }
+                        .offset(x: frame.minX, y: frame.minY)
                 }
+                .id(step)
+                .transition(.opacity)
             }
             .motion(.swap, value: step)
         }
@@ -178,9 +183,9 @@ struct ReadingGuideOverlay: View {
     }
 }
 
-/// The guide's keys: Return and → go on, ← goes back, Esc skips (`ReadingGuide.move`). They are
-/// taken from the window the guide is in and from no other — the guide can be left open in the
-/// menu while the main window is typed in. A key monitor rather than invisible buttons with
+/// The guide's keys: which key does what is Core's rule (`ReadingGuide.answer`). They are taken
+/// from the window the guide is in and from no other — the guide can be left open in the menu
+/// while the main window is typed in. A key monitor rather than invisible buttons with
 /// shortcuts, which would stand in the accessibility tree as buttons with no name.
 private struct GuideKeys: NSViewRepresentable {
     let onMove: (ReadingGuide.Move) -> Void
@@ -200,11 +205,16 @@ private struct GuideKeys: NSViewRepresentable {
             stop()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.window === self.window,
-                      event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-                      let move = ReadingGuide.move(forKeyCode: event.keyCode) else { return event }
-                self.onMove?(move)
-                return nil
+                guard let self, event.window === self.window else { return event }
+                let commandKeys = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+                switch ReadingGuide.answer(toKeyCode: event.keyCode, withCommandKeys: commandKeys,
+                                           isRepeat: event.isARepeat) {
+                case .pass: return event
+                case .taken: return nil
+                case .move(let move):
+                    self.onMove?(move)
+                    return nil
+                }
             }
         }
 
