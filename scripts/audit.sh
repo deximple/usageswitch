@@ -79,16 +79,19 @@ AUDIT_FAIL=0
   grep -nB2 'mode: .readWrite' Sources/SwitcherCore/*.swift | grep -E 'fs.check|readWrite' | sed 's/^/  /'
   echo
   echo "## 3b. Claude launch/URL paths outside SystemClaudeAppControl (all of Sources/, expect 0)"
-  # Allowed: the Codex tab opening its sign-in page and "Check for Updates…" opening the releases page (https) in the browser.
+  # Allowed: the Codex tab opening its sign-in page and "Check for Updates…" opening the releases page (https) in the browser,
+  # and the usage details' "Sign In in Terminal" handing Terminal the script SignInScript wrote (the tool's own sign-in command).
   LAUNCHES=$(grep -rnE --include='*.swift' 'NSWorkspace\.shared\.(open|openApplication)|openApplication\(' Sources/ \
              | grep -v 'ClaudeAppControl.swift' | grep -v 'NSWorkspace.shared.open(signInLink)' \
-             | grep -v 'NSWorkspace.shared.open(ProductInfo.releasesURL)' | grep -vE '^[^:]+:[0-9]+:\s*//')
+             | grep -v 'NSWorkspace.shared.open(ProductInfo.releasesURL)' \
+             | grep -vF 'NSWorkspace.shared.open([script], withApplicationAt: terminal' | grep -vE '^[^:]+:[0-9]+:\s*//')
   LAUNCHCOUNT=$(printf '%s' "$LAUNCHES" | grep -c . || true)
   echo "matches: $LAUNCHCOUNT"
   printf '%s\n' "$LAUNCHES" | grep . | sed 's/^/  /'
   AUDIT_FAIL=$((AUDIT_FAIL + LAUNCHCOUNT))
   echo "allowed (browser sign-in page): $(grep -nc 'NSWorkspace.shared.open(signInLink)' Sources/ClaudeSwitcher/CodexModel.swift)"
   echo "allowed (releases page, Check for Updates…): $(grep -nc 'NSWorkspace.shared.open(ProductInfo.releasesURL)' Sources/ClaudeSwitcher/SettingsMenu.swift)"
+  echo "allowed (a tool's sign-in command in Terminal, from its button): $(grep -cF 'NSWorkspace.shared.open([script], withApplicationAt: terminal' Sources/ClaudeSwitcher/UsageSignInRemedyView.swift)"
   echo
   echo "## 3c. Preference and Keychain writes (all of Sources/, only those PRIVACY.md lists)"
   allow_saved() {

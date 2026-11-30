@@ -1,0 +1,144 @@
+import Foundation
+import Testing
+@testable import SwitcherCore
+
+/// A reading that needs the user to sign in again in Terminal: the details show a step to take —
+/// the fact, what to do, the command to copy — not a sentence to read and retype.
+@Suite("What to do when a tool's sign-in must be renewed")
+struct UsageSignInRemedyTests {
+    private func usage(_ provider: UsageProvider, _ state: UsageState, ref: String = "current") -> AccountUsage {
+        AccountUsage(id: "\(provider.rawValue):\(ref)", provider: provider, accountRef: ref, label: "x",
+                     plan: nil, windows: [], state: state, readAt: Date(timeIntervalSince1970: 0), toolVersion: nil)
+    }
+
+    /// The tools read through their own command-line sign-in, one sign-in each.
+    private static let tools: [UsageProvider] = [.cursor, .grok, .gemini, .antigravity, .devin, .opencode, .copilot]
+
+    /// A sign-in that ran out, or that the service refused, is fixed by one command: the remedy
+    /// names it as it is typed, under the fact as its title.
+    @Test(arguments: tools)
+    func aSignInThatRanOutOrWasRefusedHasARemedy(provider: UsageProvider) throws {
+        let expired = try #require(UsageSignInRemedy.of(usage(provider, .unavailable(.signInExpired))))
+        #expect(expired.title == L10n.t(.usageRemedySignInExpired))
+        #expect(expired.instruction == L10n.t(.usageRemedySignInBody))
+        #expect(expired.command == UsageText.cliCommand(provider))
+
+        let refused = try #require(UsageSignInRemedy.of(usage(provider, .failed(.signInRejected))))
+        #expect(refused.title == L10n.t(.usageRemedySignInRejected))
+        #expect(refused.command == UsageText.cliCommand(provider))
+    }
+
+    /// Cursor has two sign-ins, and the one made with an API key runs out in about an hour: its
+    /// step says which one lasts, where the choice is made. No other tool has such a note.
+    @Test func cursorsStepSaysWhichSignInLasts() throws {
+        let cursor = try #require(UsageSignInRemedy.of(usage(.cursor, .unavailable(.signInExpired))))
+        #expect(cursor.note == L10n.t(.usageRemedyCursorBrowser))
+        #expect(try #require(UsageSignInRemedy.of(usage(.cursor, .failed(.signInRejected)))).note == cursor.note)
+        for provider in Self.tools where provider != .cursor {
+            #expect(try #require(UsageSignInRemedy.of(usage(provider, .unavailable(.signInExpired)))).note == nil)
+        }
+        #expect(UsageSignInRemedy.claudeProfile(path: "/tmp/p").note == nil)
+        for language in AppLanguage.allCases {
+            let note = L10n.string(.usageRemedyCursorBrowser, language: language)
+            #expect(note.contains("60") && note.contains("API"), "\(language.rawValue)")
+        }
+    }
+
+    /// Nothing else is fixed by signing in again, so nothing else gets the step: a reading that
+    /// is fine, a tool that says nothing, a network failure, a tool never signed in.
+    @Test func otherStatesHaveNoRemedy() {
+        let states: [UsageState] = [
+            .ok, .notReporting, .unavailable(.noSignIn), .unavailable(.cliMissing), .unavailable(.managed),
+            .unavailable(.connectionRequired), .unavailable(.schemaChanged), .failed(.network), .failed(.timeout),
+            .failed(.rateLimited), .failed(.refused),
+        ]
+        for state in states {
+            #expect(UsageSignInRemedy.of(usage(.cursor, state)) == nil, "\(state)")
+        }
+    }
+
+    /// The bare command signs the default sign-in in. An account that lives in a home or a
+    /// profile of its own would be sent to the wrong place by it, so it gets no such step: a
+    /// Codex account is signed in from the Codex tab, a Claude profile with its own command.
+    @Test func anAccountWithAHomeOfItsOwnHasNoBareCommand() {
+        #expect(UsageSignInRemedy.of(usage(.codex, .failed(.signInRejected), ref: "standard")) == nil)
+        #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.signInExpired), ref: "app:a__b")) == nil)
+        // The default Claude CLI is one sign-in, like the other tools'.
+        #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.signInExpired), ref: "cli"))?.command
+            == "claude auth login")
+    }
+
+    /// A saved Claude account whose linked profile is signed out: the same step, with the
+    /// profile in the command.
+    @Test func aClaudeProfilesRemedyCarriesTheProfile() {
+        let remedy = UsageSignInRemedy.claudeProfile(path: "/Users/someone/.claude work")
+        #expect(remedy.title == L10n.t(.usageProfileSignInTitle))
+        #expect(remedy.instruction == L10n.t(.usageProfileSignInBody))
+        #expect(remedy.command == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' claude auth login")
+    }
+
+    /// The step's title is the fact the list already states for that reading — the same words,
+    /// in every language — so the list and the details never name one state two ways.
+    @Test(arguments: AppLanguage.allCases)
+    func theTitleIsTheListsOwnWords(language: AppLanguage) {
+        let command = "cursor-agent login"
+        let pairs: [(L10nKey, L10nKey)] = [(.usageRemedySignInExpired, .usageReasonSignInExpired),
+                                           (.usageRemedySignInRejected, .usageReasonSignInRejected)]
+        for (title, reason) in pairs {
+            let words = L10n.string(title, language: language)
+            #expect(!words.isEmpty)
+            #expect(L10n.string(reason, language: language, [command]).hasPrefix(words), "\(language.rawValue)")
+        }
+    }
+
+    /// The step's three buttons stand on one line of the details (460 wide, 16 either side) in
+    /// every language, with the longer of the refresh button's two labels: the filled one that
+    /// signs in, then copy, then refresh. The app's small buttons are 11pt with 10pt either side.
+    @Test(arguments: AppLanguage.allCases)
+    func theThreeButtonsFitOneLine(language: AppLanguage) {
+        func button(_ key: L10nKey, _ weight: TextStyle.Weight = .medium) -> Double {
+            TextStyle(size: 11, weight: weight).width(of: L10n.string(key, language: language)) + 20
+        }
+        let copy = max(button(.usageProfileSignInCopy), button(.usageProfileSignInCopied))
+        let refresh = max(button(.uiRefresh), button(.usageRefreshing))
+        #expect(button(.usageRemedySignInRun, .semibold) + 8 + copy + 8 + refresh <= 460 - 32, "\(language.rawValue)")
+    }
+
+    // MARK: - In the details
+
+    private func source(_ name: String) throws -> String {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/ClaudeSwitcher")
+        return try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    /// The details draw the step from Core's rule, for a tool's sign-in and for a Claude profile
+    /// alike, and say nothing twice around it: "No quota data" stands only where nothing above
+    /// has said why, and the note that explains Cursor's rows needs rows to explain.
+    @Test func theDetailsDrawTheStepAndSayNothingTwice() throws {
+        let detail = try source("UsageDetailView.swift")
+        #expect(detail.contains("UsageSignInRemedy.of(p.usage)"))
+        #expect(detail.contains(".claudeProfile(path: binding.profilePath)"))
+        #expect(detail.contains("UsageText.reason(for: p.usage) == nil"))
+        #expect(detail.contains("if !p.usage.windows.isEmpty {"))
+        #expect(detail.contains("!showsProfileRemedy(p), let reason"))
+    }
+
+    /// The button starts the sign-in one way only: Core's script, opened in Terminal. The app
+    /// starts no process of its own for it, sends no Apple events, and reads nothing back; demo
+    /// screens start nothing; and the reading is asked for again when the user comes back.
+    @Test func theButtonRunsTheToolsCommandInTerminalAndNothingElse() throws {
+        let step = try source("UsageSignInRemedyView.swift")
+        #expect(step.contains("SignInScript.write(command: command, provider: provider, env: env, fs: SafeFS(env: env))"))
+        #expect(step.contains("NSWorkspace.shared.open([script], withApplicationAt: terminal"))
+        #expect(step.contains("\"com.apple.Terminal\""))
+        #expect(step.components(separatedBy: "NSWorkspace.shared.open(").count == 2)
+        for forbidden in ["Process(", "NSAppleScript", "NSAppleEventDescriptor", "posix_spawn", "Pipe()", "osascript"] {
+            #expect(!step.contains(forbidden), "\(forbidden)")
+        }
+        #expect(step.contains("guard !usage.isDemo else { return }"))
+        #expect(step.contains("if started { usage.requestRefresh() }"))
+        #expect(step.contains("NSPasteboard.general.setString(remedy.command, forType: .string)"))
+    }
+}
