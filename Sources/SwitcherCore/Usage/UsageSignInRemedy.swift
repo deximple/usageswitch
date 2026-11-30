@@ -12,6 +12,9 @@ public struct UsageSignInRemedy: Equatable, Sendable {
     public let command: String
     /// Something to know while signing in, where the tool has it; nil for most.
     public let note: String?
+    /// The tool the command belongs to, and the profile it signs in when it is a Claude profile's.
+    let provider: UsageProvider
+    let profilePath: String?
 
     /// The step for a reading whose sign-in ran out or was refused by the service. Nil for every
     /// other state — nothing else is fixed by signing in again — and nil for an account that
@@ -29,14 +32,48 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
         return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(.usageRemedySignInBody),
-                                 command: UsageText.cliCommand(usage.provider), note: note)
+                                 command: UsageText.cliCommand(usage.provider), note: note,
+                                 provider: usage.provider, profilePath: nil)
     }
 
     /// A saved Claude account whose linked CLI profile is signed out: the same step, with the
     /// profile in the command.
     public static func claudeProfile(path: String) -> UsageSignInRemedy {
         UsageSignInRemedy(title: L10n.t(.usageProfileSignInTitle), instruction: L10n.t(.usageProfileSignInBody),
-                          command: ClaudeProfileSignInHint.command(profilePath: path), note: nil)
+                          command: ClaudeProfileSignInHint.command(profilePath: path), note: nil,
+                          provider: .claude, profilePath: path)
+    }
+
+    /// The variables that say where a tool keeps its sign-in — the ones its reading honours
+    /// (`GrokUsage`, `OpenCodeUsage`, `DevinUsage`), and no others.
+    static let homeVariables: [UsageProvider: [String]] = [
+        .grok: ["GROK_HOME"],
+        .opencode: ["OPENCODE_DATA_DIR", "XDG_DATA_HOME"],
+        .devin: ["XDG_DATA_HOME", "XDG_CONFIG_HOME"],
+    ]
+
+    /// The line the button runs in Terminal: the command as it is shown, made to mean what the
+    /// app's reading means. The CLI is run by the path the app found it at — the app looks in
+    /// places Terminal's PATH may not have — and a tool whose reading follows a home variable of
+    /// the app's environment is given that variable, so the sign-in lands where the reading
+    /// looks. Nothing else of the environment is handed on. With no CLI found and no such
+    /// variable, the line is the command as shown.
+    public func runLine(cli: URL?, environment: [String: String]) -> String {
+        var words: [String] = []
+        if let profilePath {
+            words.append("CLAUDE_CONFIG_DIR=" + ClaudeProfileSignInHint.shellQuoted(profilePath))
+        } else {
+            for name in Self.homeVariables[provider] ?? [] {
+                // Absolute paths only, as the readings take them.
+                if let value = environment[name], value.hasPrefix("/") {
+                    words.append(name + "=" + ClaudeProfileSignInHint.shellQuoted(value))
+                }
+            }
+        }
+        let typed = UsageText.cliCommand(provider).split(separator: " ").map(String.init)
+        words.append(cli.map { ClaudeProfileSignInHint.shellQuoted($0.path) } ?? typed.first ?? "")
+        words += typed.dropFirst()
+        return words.joined(separator: " ")
     }
 
     /// How long after the button a return to the app still asks for the reading again. A sign-in

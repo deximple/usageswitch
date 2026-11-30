@@ -90,7 +90,11 @@ struct UsageSignInRemedyView: View {
         let command = remedy.command
         opening = command
         Task {
-            let opened = await SignInTerminal.run(command: command, provider: provider)
+            // What runs is the command as shown, made to mean what the app's reading means:
+            // the CLI the app found for this tool, signing in where the reading looks.
+            let line = remedy.runLine(cli: usage.installations.first { $0.provider == provider }?.cli,
+                                      environment: ProcessInfo.processInfo.environment)
+            let opened = await SignInTerminal.run(command: line, provider: provider)
             // The answer is about the sign-in that was clicked. The step may show another by now:
             // its state says so (this task's copy of the view still has the `remedy` it was made with).
             guard opening == command else { return }

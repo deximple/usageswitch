@@ -77,6 +77,71 @@ struct UsageSignInRemedyTests {
         #expect(remedy.command == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' claude auth login")
     }
 
+    // MARK: - What the button runs
+
+    private func expired(_ provider: UsageProvider) throws -> UsageSignInRemedy {
+        try #require(UsageSignInRemedy.of(usage(provider, .unavailable(.signInExpired))))
+    }
+
+    /// The app finds a tool's CLI in places Terminal's PATH may not have. The button runs the CLI
+    /// by the path it was found at — one word, however the path is spelt — with the command's
+    /// own arguments. Where the app found none, Terminal is left to find the name.
+    @Test func theButtonRunsTheCLITheAppFound() throws {
+        let cursor = try expired(.cursor)
+        let found = URL(fileURLWithPath: "/Users/someone/.local/share/cursor-agent/versions/2026.11/cursor-agent")
+        #expect(cursor.runLine(cli: found, environment: [:])
+            == "'/Users/someone/.local/share/cursor-agent/versions/2026.11/cursor-agent' login")
+        #expect(cursor.runLine(cli: nil, environment: [:]) == "cursor-agent login")
+        let odd = URL(fileURLWithPath: "/Applications/Dev Tools/it's/devin")
+        #expect(try expired(.devin).runLine(cli: odd, environment: [:])
+            == "'/Applications/Dev Tools/it'\\''s/devin' auth login")
+        // What is shown and copied stays the command as it is typed.
+        #expect(cursor.command == "cursor-agent login")
+    }
+
+    /// With nothing found and nothing set, what runs is what is shown — for every tool.
+    @Test(arguments: tools)
+    func withNothingFoundTheButtonRunsWhatIsShown(provider: UsageProvider) throws {
+        let remedy = try expired(provider)
+        #expect(remedy.runLine(cli: nil, environment: [:]) == remedy.command)
+        #expect(remedy.runLine(cli: nil, environment: ["PATH": "/usr/bin", "HOME": "/Users/someone"]) == remedy.command)
+    }
+
+    /// A tool whose sign-in lives where a variable says — the variable its reading honours — is
+    /// signed in there: the app's reading and Terminal's sign-in mean the same home. Only that
+    /// tool's own variables, only absolute paths, and nothing else of the app's environment.
+    @Test func theSignInLandsWhereTheReadingLooks() throws {
+        let environment = [
+            "GROK_HOME": "/Users/someone/.grok work", "OPENCODE_DATA_DIR": "/data/opencode", "XDG_DATA_HOME": "/xdg/data",
+            "XDG_CONFIG_HOME": "/xdg/config", "PATH": "/usr/bin", "ANTHROPIC_API_KEY": "not-for-terminal",
+            "CLAUDE_CONFIG_DIR": "/elsewhere",
+        ]
+        #expect(try expired(.grok).runLine(cli: nil, environment: environment)
+            == "GROK_HOME='/Users/someone/.grok work' grok login")
+        #expect(try expired(.opencode).runLine(cli: nil, environment: environment)
+            == "OPENCODE_DATA_DIR='/data/opencode' XDG_DATA_HOME='/xdg/data' opencode auth login")
+        #expect(try expired(.devin).runLine(cli: nil, environment: environment)
+            == "XDG_DATA_HOME='/xdg/data' XDG_CONFIG_HOME='/xdg/config' devin auth login")
+        for provider in [UsageProvider.cursor, .gemini, .antigravity, .copilot] {
+            let remedy = try expired(provider)
+            #expect(remedy.runLine(cli: nil, environment: environment) == remedy.command, "\(provider)")
+        }
+        // A relative path is not a home the reading honours, so it is not handed on.
+        #expect(try expired(.grok).runLine(cli: nil, environment: ["GROK_HOME": "relative/home"]) == "grok login")
+        for provider in Self.tools {
+            #expect(!(try expired(provider).runLine(cli: nil, environment: environment)).contains("not-for-terminal"))
+        }
+    }
+
+    /// A Claude profile's sign-in names the profile and nothing of the environment's, and runs
+    /// the CLI the app found.
+    @Test func aProfilesButtonRunsTheFoundCLIForThatProfile() {
+        let remedy = UsageSignInRemedy.claudeProfile(path: "/Users/someone/.claude work")
+        #expect(remedy.runLine(cli: nil, environment: ["CLAUDE_CONFIG_DIR": "/elsewhere"]) == remedy.command)
+        #expect(remedy.runLine(cli: URL(fileURLWithPath: "/opt/homebrew/bin/claude"), environment: [:])
+            == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' '/opt/homebrew/bin/claude' auth login")
+    }
+
     /// Coming back to the app reads again only when a sign-in was started from the step, and only
     /// while that start is recent: a sign-in left unfinished is not asked about for the rest of
     /// the day, every time the app comes to the front.
@@ -147,6 +212,9 @@ struct UsageSignInRemedyTests {
     /// a step that comes to show another sign-in forgets the one before.
     @Test func theButtonRunsTheToolsCommandInTerminalAndNothingElse() throws {
         let step = try source("UsageSignInRemedyView.swift")
+        // What runs is Core's line: the CLI the app found for that tool, where its reading looks.
+        #expect(step.contains("remedy.runLine(cli: usage.installations.first { $0.provider == provider }?.cli,"))
+        #expect(step.contains("environment: ProcessInfo.processInfo.environment)"))
         #expect(step.contains("let fs = SafeFS(env: env)"))
         #expect(step.contains("SignInScript.write(command: command, provider: provider, env: env, fs: fs)"))
         #expect(step.contains("NSWorkspace.shared.open([script], withApplicationAt: terminal"))

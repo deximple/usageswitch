@@ -85,6 +85,24 @@ struct SignInScriptTests {
         #expect(run(url) == ["UsageSwitch: \(command)", path])
     }
 
+    /// The line the button runs, end to end: a CLI found at a path with a space in it, for a tool
+    /// whose home a variable names. The script runs that file, with that home, and the command's
+    /// own argument — each one word.
+    @Test func theFoundCLIRunsWithItsHomeAndItsArguments() throws {
+        let (root, env) = try sandbox()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("found here", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let cli = folder.appendingPathComponent("grok")
+        try "#!/bin/zsh\nprint -r -- \"args=$*\"\nprint -r -- \"home=$GROK_HOME\"\n".write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        let usage = AccountUsage(id: "grok:current", provider: .grok, accountRef: "current", label: "x", plan: nil, windows: [],
+                                 state: .unavailable(.signInExpired), readAt: Date(timeIntervalSince1970: 0), toolVersion: nil)
+        let line = try #require(UsageSignInRemedy.of(usage)).runLine(cli: cli, environment: ["GROK_HOME": "/tmp/grok home"])
+        let url = try SignInScript.write(command: line, provider: .grok, env: env, fs: SafeFS(env: env))
+        #expect(run(url) == ["UsageSwitch: \(line)", "args=login", "home=/tmp/grok home"])
+    }
+
     /// Terminal could not be opened on it: the script will not run and remove itself, so it is
     /// taken away — that tool's alone — and taking away one that is not there is nothing.
     @Test func aScriptTerminalNeverTookIsRemoved() throws {
