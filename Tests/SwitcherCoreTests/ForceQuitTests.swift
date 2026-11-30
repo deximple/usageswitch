@@ -32,7 +32,7 @@ struct ForceQuitTests {
         let taken = Noted<Bool>()
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: 20)
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(5)) { _, _ in taken.value = rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(5)) { _, _ in taken.value = rig.switcher.forceQuitNow() }
         }
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
         #expect(result.outcome == "switched")
@@ -49,7 +49,7 @@ struct ForceQuitTests {
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: 20)
             // Claude is gone at 22 s; the files are not touched before 25 s (the updater's quiet window).
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(23.5)) { _, _ in taken.value = rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(23.5)) { _, _ in taken.value = rig.switcher.forceQuitNow() }
         }
         let log = StepLog()
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: log.append)
@@ -78,7 +78,7 @@ struct ForceQuitTests {
             state.quitMode = .veto(allowAfter: 20)
             state.shipItAfterNextQuit = (duration: 5, relaunchesClaude: true)
             // First Claude gone at 22 s, updater until 27 s, quiet until 30 s: the second quit starts then.
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(33)) { _, _ in taken.value = rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(33)) { _, _ in taken.value = rig.switcher.forceQuitNow() }
         }
         let log = StepLog()
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: log.append)
@@ -97,7 +97,7 @@ struct ForceQuitTests {
         let mcp = try #require(rig.world.spawnLingeringMCP())
         let taken = Noted<Bool>()
         rig.world.update { state in
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(15)) { _, _ in taken.value = rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(15)) { _, _ in taken.value = rig.switcher.forceQuitNow() }
         }
         let log = StepLog()
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: log.append)
@@ -107,6 +107,70 @@ struct ForceQuitTests {
         #expect(rig.world.read { $0.termedPIDs } == [mcp])
         #expect(rig.world.read { $0.killedPIDs }.isEmpty)
         #expect(result.recapturedOutgoing)
+    }
+
+    /// The question is left standing while Claude quits by itself, its updater starts it again,
+    /// and that Claude is waited for long enough to be offered the way out too. A yes to the
+    /// first question is an answer to the first wait: it does not end the Claude that came
+    /// after, however open the second wait's own way out is.
+    @Test func anAnswerToOneWaitsQuestionDoesNotEndTheNext() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        let asked = Noted<Int>()
+        let second = Noted<Int>()
+        let taken = Noted<Bool>()
+        rig.world.update { state in
+            state.quitMode = .veto(allowAfter: 20)
+            state.shipItAfterNextQuit = (duration: 5, relaunchesClaude: true)
+            // The first wait is offering its way out: the question is put, and left unanswered.
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(15)) { _, _ in asked.value = rig.switcher.forceQuitWait }
+            // The second quit starts at 30 s and offers its own way out from 40 s.
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(45)) { _, _ in
+                second.value = rig.switcher.forceQuitWait
+                taken.value = asked.value.map { rig.switcher.requestForceQuit(wait: $0) }
+            }
+        }
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(result.outcome == "switched")
+        #expect(asked.value != nil)
+        #expect(second.value != nil && second.value != asked.value)
+        #expect(taken.value == false)
+        #expect(rig.world.read { ($0.quitRequests, $0.forceQuits) } == (2, 0))
+    }
+
+    /// No wait is offering a way out before one has lasted, or after it has ended.
+    @Test func thereIsAWaitToAnswerOnlyWhileOneIsOffered() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        let early = Noted<Bool>()
+        let during = Noted<Bool>()
+        #expect(rig.switcher.forceQuitWait == nil)
+        rig.world.update { state in
+            state.quitMode = .veto(allowAfter: 20)
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(5)) { _, _ in early.value = rig.switcher.forceQuitWait != nil }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(15)) { _, _ in during.value = rig.switcher.forceQuitWait != nil }
+        }
+        _ = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(early.value == false)
+        #expect(during.value == true)
+        #expect(rig.switcher.forceQuitWait == nil)
+    }
+
+    // MARK: - What a forced quit is not
+
+    /// Claude ran its quit cleanup, said it was ready to quit, and did not go. Ended by force,
+    /// it did not close its files itself whatever it had said: the sign-in that was live is not
+    /// saved from them, and a copy saved earlier is not replaced.
+    @Test func aClaudeEndedByForceIsNotSavedFromEvenIfItSaidItWasReady() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        rig.world.update { state in
+            state.quitMode = .hangsAfterCleanup
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
+        }
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(result.outcome == "switched")
+        #expect(rig.world.read { $0.forceQuits } == 1)
+        #expect(!result.recapturedOutgoing)
+        #expect(result.displacedPrevious != nil)
+        #expect(rig.switcher.store.latest(for: FakeIdentity.a.identity) == nil)
     }
 
     // MARK: - Whom it reaches
@@ -121,13 +185,33 @@ struct ForceQuitTests {
             FakeWorld.schedule(&state, at: state.now.addingTimeInterval(20)) { s, _ in
                 late.value = FakeWorld.spawnLingeringMCP(&s, env: rig.env)
             }
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
         #expect(result.outcome == "switched")
         let pid = try #require(late.value)
         #expect(rig.world.read { s in !s.procs.contains { $0.pid == pid } })
         #expect(rig.world.read { $0.termedPIDs } == [pid])
+    }
+
+    /// Claude quit by itself and a Code session it left is still running — and has started a
+    /// server since. Ending what Claude left ends what that started too: the session's server
+    /// does not go on running, unseen, while the sign-in is changed.
+    @Test func whatASessionStartedWhileWaitedForIsEndedWithIt() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        let session = try #require(rig.world.spawnLingeringMCP())
+        let server = Noted<pid_t>()
+        rig.world.update { state in
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(10)) { s, _ in
+                server.value = FakeWorld.spawnChild(&s, of: session)
+            }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(15)) { _, _ in rig.switcher.forceQuitNow() }
+        }
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(result.outcome == "switched")
+        let started = try #require(server.value)
+        #expect(Set(rig.world.read { $0.termedPIDs }) == [session, started])
+        #expect(rig.world.read { s in !s.procs.contains { $0.pid == started || $0.pid == session } })
     }
 
     /// The process that was snapshotted is the one with its pid and its start time. A pid that
@@ -153,7 +237,7 @@ struct ForceQuitTests {
             state.quitMode = .veto(allowAfter: nil)
             FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { s, _ in
                 s.scratch["armed"] = 1
-                rig.switcher.requestForceQuit()
+                rig.switcher.forceQuitNow()
             }
             state.tableReadHook = { s in
                 guard s.scratch["armed"] == 1 else { return }
@@ -182,7 +266,7 @@ struct ForceQuitTests {
         let mcp = try #require(rig.world.spawnLingeringMCP())
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: nil)
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
             state.tableReadHook = { s in
                 guard s.killedPIDs.contains(main) else { return }
                 s.scratch["reads", default: 0] += 1
@@ -222,7 +306,7 @@ struct ForceQuitTests {
         let mcp = try #require(rig.world.spawnLingeringMCP())
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: nil)
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
         #expect(result.outcome == "switched")
@@ -239,7 +323,7 @@ struct ForceQuitTests {
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: nil)
             state.ignoresTerm = [mcp]
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let steps = TimedSteps(world: rig.world)
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: steps.append)
@@ -262,7 +346,7 @@ struct ForceQuitTests {
             state.quitMode = .veto(allowAfter: nil)
             state.ignoresTerm = [mcp]
             state.survivesKill = [mcp]
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let err = switcherError { _ = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false) }
         guard case .forcedQuitIncomplete(let waited) = err else {
@@ -320,7 +404,8 @@ struct ForceQuitTests {
     @Test func theChoiceBelongsToOneWait() throws {
         let model = try source("SwitcherModel.swift")
         #expect(model.contains("if !step.isWaitForClaude { self.forceQuitChosen = false }"))
-        #expect(model.contains("forceQuitChosen = switcher.requestForceQuit()"))
+        #expect(model.contains("guard let wait = switcher.forceQuitWait else { return }"))
+        #expect(model.contains("forceQuitChosen = switcher.requestForceQuit(wait: wait)"))
         #expect(!model.contains("forceQuitChosen = true"))
     }
 

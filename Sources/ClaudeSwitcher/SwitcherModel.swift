@@ -486,6 +486,9 @@ final class SwitcherModel: ObservableObject {
     /// what Claude had open is lost, and the sign-in in use is not saved again.
     func confirmForceQuit() {
         guard offersForceQuit, !isDemo else { return }
+        // The wait the question is about. The answer goes to that wait and to no other: Claude
+        // may quit while the question stands, be started again by its updater, and be waited for anew.
+        guard let wait = switcher.forceQuitWait else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L10n.t(.uiForceQuitTitle)
@@ -496,7 +499,7 @@ final class SwitcherModel: ObservableObject {
         // Claude may have quit while the question stood: then there is nothing left to force.
         guard alert.runModal() == .alertSecondButtonReturn, offersForceQuit else { return }
         // Taken only while that wait still stands: the engine says whether it was.
-        forceQuitChosen = switcher.requestForceQuit()
+        forceQuitChosen = switcher.requestForceQuit(wait: wait)
     }
 
     // MARK: - Settings

@@ -54,7 +54,7 @@ struct SwitchProgressTests {
         let rig = try Rig.make(); defer { rig.cleanup() }
         rig.world.update { state in
             state.quitMode = .veto(allowAfter: nil)
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let log = StepLog()
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: log.append)
@@ -76,7 +76,7 @@ struct SwitchProgressTests {
         rig.world.update { state in
             state.quitMode = .ignore
             state.sigtermQuits = false
-            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(40)) { _, _ in rig.switcher.requestForceQuit() }
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(40)) { _, _ in rig.switcher.forceQuitNow() }
         }
         let log = StepLog()
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false, progress: log.append)
@@ -98,7 +98,8 @@ struct SwitchProgressTests {
     /// A choice made before a quit began is not taken, and does not carry into it.
     @Test func anEarlierChoiceDoesNotEndTheNextQuit() throws {
         let rig = try Rig.make(); defer { rig.cleanup() }
-        #expect(!rig.switcher.requestForceQuit())
+        #expect(!rig.switcher.forceQuitNow())
+        #expect(!rig.switcher.requestForceQuit(wait: 0))
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
         #expect(result.outcome == "switched")
         #expect(rig.world.read { $0.forceQuits } == 0)
@@ -155,7 +156,7 @@ struct SwitchProgressTests {
         #expect(model.contains("guard offersForceQuit, !isDemo else { return }"))
         #expect(model.contains("alert.addButton(withTitle: L10n.t(.uiCancel))   // first = default (Cancel)"))
         #expect(model.contains("guard alert.runModal() == .alertSecondButtonReturn, offersForceQuit else { return }"))
-        #expect(model.components(separatedBy: "switcher.requestForceQuit()").count == 2)
+        #expect(model.components(separatedBy: "switcher.requestForceQuit(").count == 2)
         #expect(model.contains("if case .switchTo = kind { forceQuitAllowed = true } else { forceQuitAllowed = false }"))
         #expect(model.contains("isBusy && forceQuitAllowed && !forceQuitChosen && steps.last?.offersForceQuit == true"))
     }

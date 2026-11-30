@@ -166,9 +166,17 @@ public final class Switcher: @unchecked Sendable {
     private enum ForceQuitChoice { case closed, open, requested }
     private let forceQuitGuard = NSLock()
     private var forceQuitStorage = ForceQuitChoice.closed
+    /// Which wait this is, counted from the first: the screen asks about one wait and hands its
+    /// number back with the answer, so an answer cannot reach the wait after it.
+    private var forceQuitWaitNumber = 0
     private var forceQuitRequested: Bool {
         forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
         return forceQuitStorage == .requested
+    }
+    private func beginForceQuitWait() {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        forceQuitWaitNumber += 1
+        forceQuitStorage = .closed
     }
     private func openForceQuit() {
         forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
@@ -181,13 +189,21 @@ public final class Switcher: @unchecked Sendable {
     /// Ends Claude without waiting any longer for it to quit. The user's choice, made while a
     /// quit is being waited for; the app never makes it. What Claude had open is lost, and the
     /// sign-in that was live is not saved from files Claude did not close itself.
-    /// False when no wait is offering the way out: nothing is ended then.
+    /// `wait` is the wait the user was asked about (`forceQuitWait`, read before the question was
+    /// put). False when that wait is no longer the one offering the way out — it has ended, or
+    /// another has begun — and nothing is ended then.
     @discardableResult
-    public func requestForceQuit() -> Bool {
+    public func requestForceQuit(wait: Int) -> Bool {
         forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
-        guard forceQuitStorage != .closed else { return false }
+        guard forceQuitStorage != .closed, wait == forceQuitWaitNumber else { return false }
         forceQuitStorage = .requested
         return true
+    }
+
+    /// The wait that is offering the way out now, by its number; nil when none is.
+    public var forceQuitWait: Int? {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        return forceQuitStorage == .closed ? nil : forceQuitWaitNumber
     }
 
     public init(
@@ -963,13 +979,16 @@ public final class Switcher: @unchecked Sendable {
         var tree = [main] + processes.descendants(of: main.pid, in: procs)
         let cursor = ClaudeLog.Cursor(log: log, now: { [clock] in clock.now() }, uptime: { [clock] in clock.uptime() })
         let t0 = clock.uptime()
-        // The way out belongs to one wait: closed until this one has lasted, closed again when it ends.
-        closeForceQuit()
+        // The way out belongs to one wait: a new one begins here, closed until it has lasted and
+        // closed again when it ends.
+        beginForceQuitWait()
         defer { closeForceQuit() }
         _ = app.requestQuit(pid: main.pid)
         var sigtermSent = false
         var vetoed = false
         var forcedAt: TimeInterval?
+        /// Claude itself was ended by force: whatever it had logged, it did not close its files.
+        var mainForced = false
         var reportedSecond = -1
         // A wait says how long it has lasted once a second: with a dialog to answer, or, past the
         // grace an ordinary quit is given, without one. The way out opens with the saying that offers it.
@@ -995,6 +1014,7 @@ public final class Switcher: @unchecked Sendable {
                 if ClaudeProcesses.isSame(main, in: now) {
                     tree += processes.descendants(of: main.pid, in: now).filter { !ClaudeProcesses.isSame($0, in: tree) }
                     _ = app.forceQuit(pid: main.pid)
+                    mainForced = true
                 }
             }
             let handled = cursor.collected.contains { $0.text.contains(ClaudeLog.quitHandlerMarker) }
@@ -1017,7 +1037,8 @@ public final class Switcher: @unchecked Sendable {
         var treeEnded = false
         while true {
             // A table that cannot be read shows nothing gone and nobody to signal: it is read again.
-            let blocking = table.all().map { processes.blockingProcesses(snapshotTree: tree, now: $0) }
+            let now = table.all()
+            let blocking = now.map { processes.blockingProcesses(snapshotTree: tree, now: $0) }
             if let blocking, blocking.isEmpty, !processes.anyClaudeNamedProcess() { break }
             // Still the same wait: said the same way, with the same way out.
             noteWait(dialog: false)
@@ -1028,15 +1049,22 @@ public final class Switcher: @unchecked Sendable {
             // By the user's choice, what Claude left running (its helpers, its Code sessions and
             // what they started) is not waited for either. It has no parent to end it: it is
             // asked to end, and what has not gone a few seconds later is ended, once.
-            if forcedAt != nil, let blocking, !blocking.isEmpty {
+            if forcedAt != nil, let now, let still = blocking, !still.isEmpty {
                 if let asked = treeAskedAt {
                     if !treeEnded, clock.uptime() - asked >= options.forcedTreeGrace {
                         treeEnded = true
-                        for process in blocking { _ = app.forceQuit(pid: process.pid) }
+                        for process in still { _ = app.forceQuit(pid: process.pid) }
                     }
                 } else {
+                    // What those still running have started since they were listed — a server a
+                    // Code session launched meanwhile — is theirs, and is asked to end with them.
+                    for parent in still {
+                        tree += processes.descendants(of: parent.pid, in: now).filter { !ClaudeProcesses.isSame($0, in: tree) }
+                    }
                     treeAskedAt = clock.uptime()
-                    for process in blocking { _ = app.signalTerminate(pid: process.pid) }
+                    for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                        _ = app.signalTerminate(pid: process.pid)
+                    }
                 }
             }
             if clock.uptime() >= treeDeadline {
@@ -1050,7 +1078,11 @@ public final class Switcher: @unchecked Sendable {
         cursor.poll()
         // Clean = the app finished its quit cleanup. (Observed on 2.42304.0: `updaterRunningInstance` keeps the
         // old pid after a clean quit, so it is not a usable signal.)
-        let clean = cursor.collected.contains { line in ClaudeLog.cleanQuitMarkers.contains { line.text.contains($0) } }
+        // A Claude that was ended by force is not one that quit cleanly, even if it had said it was
+        // ready to: its sign-in is not saved from those files. (Claude that quit by itself and
+        // left something behind is clean; only what it left was ended.)
+        let clean = !mainForced
+            && cursor.collected.contains { line in ClaudeLog.cleanQuitMarkers.contains { line.text.contains($0) } }
         // A wait that was said out loud is said to be over: the line on screen does not go on waiting.
         if reportedSecond >= 0 { progress(.claudeQuit) }
         return QuitOutcome(clean: clean)

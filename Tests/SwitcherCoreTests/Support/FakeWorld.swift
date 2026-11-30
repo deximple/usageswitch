@@ -14,6 +14,8 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         case ignore
         /// Process tree vanishes without the clean-quit log line.
         case unclean
+        /// Claude runs its quit cleanup and says it is ready to quit — and then does not go.
+        case hangsAfterCleanup
     }
 
     struct Agent { var plistPath: String; var loaded: Bool }
@@ -126,6 +128,14 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         return Self.spawnLingeringMCP(&state, env: env)
     }
 
+    /// Something a process that is still running starts, from inside a scheduled event: a
+    /// server a Code session launches. It outlives its parent, as such things do.
+    static func spawnChild(_ s: inout State, of parent: pid_t) -> pid_t {
+        let pid = add(&s, ppid: parent, comm: "server", path: "/opt/fake/bin/server", at: s.now)
+        s.immortal.insert(pid)
+        return pid
+    }
+
     /// The same, from inside a scheduled event: Claude starts it while it is being waited for.
     static func spawnLingeringMCP(_ s: inout State, env: SwitcherEnvironment) -> pid_t? {
         guard let main = s.procs.first(where: { $0.path == env.claudeMainExecutable.path }) else { return nil }
@@ -220,6 +230,10 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
             break
         case .unclean:
             Self.killTree(&state, env: env, keepCrashpad: false)
+        case .hangsAfterCleanup:
+            Self.appendLog(&state, env: env, at: state.now, LogFixture.quitHandler)
+            Self.appendLog(&state, env: env, at: state.now, LogFixture.quitCleanupStart)
+            Self.appendLog(&state, env: env, at: state.now, state.cleanQuitText)
         }
         return true
     }
