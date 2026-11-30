@@ -5,7 +5,7 @@ import Testing
 
 /// The menu-bar panel hangs from the menu bar, as tall as its content. Measured on the real
 /// panel (owner's report, 2026-11-30): after the Usage tab the window stayed 604 points tall,
-/// and the shorter Claude tab was drawn in its middle — its tabs 197 points below the window's
+/// and the shorter Claude tab was drawn in its middle — its tabs 165 points below the window's
 /// top instead of 14. The rule gives the window the content's height and keeps its top.
 @Suite("The menu panel hangs from its top edge, as tall as its content")
 struct PanelAnchorTests {
