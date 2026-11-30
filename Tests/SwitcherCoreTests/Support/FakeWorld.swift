@@ -70,6 +70,7 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         var commands: [[String]] = []
         var quitRequests = 0
         var sigterms = 0
+        var forceQuits = 0
         var launches = 0
         var opened: [URL] = []
         var journalHadLabelAtBootout: [String: Bool] = [:]
@@ -212,6 +213,19 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         state.sigterms += 1
         if state.sigtermQuits { Self.beginQuit(&state, env: env, at: state.now) }
         return state.sigtermResult
+    }
+
+    /// SIGKILL: the main process takes its tree with it and logs nothing; any other process just goes.
+    func forceQuit(pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        state.forceQuits += 1
+        guard let target = state.procs.first(where: { $0.pid == pid }) else { return false }
+        if target.path == env.claudeMainExecutable.path {
+            Self.killTree(&state, env: env, keepCrashpad: false)
+        } else {
+            state.procs.removeAll { $0.pid == pid }
+        }
+        return true
     }
 
     func launch(appURL: URL) throws {

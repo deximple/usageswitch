@@ -15,6 +15,11 @@ enum Fixtures {
         case "switching":
             return SwitcherModel(demo: base, demoPhase: .working(action: L10n.t(.uiActionSwitchTo, "Personal")),
                                  demoSteps: switchSteps)
+        case "switching-waiting":
+            // Claude has been asked to quit and has not: the wait is one line, and the way out stands beside it.
+            return SwitcherModel(demo: base, demoPhase: .working(action: L10n.t(.uiActionSwitchTo, "Personal")),
+                                 demoSteps: [.preflight, .suspendingRelaunchers, .quittingClaude,
+                                             .waitingForClaudeDialog(seconds: 27)])
         case "success":
             return SwitcherModel(demo: status(active: "personal"), demoSteps: switchSteps + [.restoringRelaunchers, .done],
                                  demoBanner: .init(kind: .success, text: L10n.t(.uiResultSwitched, "Personal", 24)))
