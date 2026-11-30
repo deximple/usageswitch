@@ -394,7 +394,11 @@ final class SwitcherModel: ObservableObject {
         let names = Dictionary((status?.accounts ?? []).map { ($0.id, Self.displayLabel($0)) }, uniquingKeysWith: { a, _ in a })
         // Each step once: a wait that is said again every second stays one line (`SwitchProgress`).
         let report: @Sendable (SwitchStep) -> Void = { step in
-            Task { @MainActor in self.steps = SwitchProgress.noting(step, in: self.steps) }
+            Task { @MainActor in
+                // A choice belongs to the wait it was made in: the first step that is not a wait ends it.
+                if !step.isWaitForClaude { self.forceQuitChosen = false }
+                self.steps = SwitchProgress.noting(step, in: self.steps)
+            }
         }
         if case .switchTo = kind { forceQuitAllowed = true } else { forceQuitAllowed = false }
         forceQuitChosen = false
@@ -473,7 +477,7 @@ final class SwitcherModel: ObservableObject {
     // MARK: - A quit that will not finish
 
     /// A switch has been waiting for Claude to quit for a while: the user may end Claude
-    /// themselves (`SwitchStep.offersForceQuit`). Offered once per run.
+    /// themselves (`SwitchStep.offersForceQuit`). Offered once per wait.
     var offersForceQuit: Bool {
         isBusy && forceQuitAllowed && !forceQuitChosen && steps.last?.offersForceQuit == true
     }
@@ -491,8 +495,8 @@ final class SwitcherModel: ObservableObject {
         NSApp.activate()
         // Claude may have quit while the question stood: then there is nothing left to force.
         guard alert.runModal() == .alertSecondButtonReturn, offersForceQuit else { return }
-        forceQuitChosen = true
-        switcher.requestForceQuit()
+        // Taken only while that wait still stands: the engine says whether it was.
+        forceQuitChosen = switcher.requestForceQuit()
     }
 
     // MARK: - Settings

@@ -95,10 +95,10 @@ struct SwitchProgressTests {
         #expect(rig.world.read { $0.forceQuits } == 0)
     }
 
-    /// A choice made before a quit began does not carry into it: it belonged to another wait.
+    /// A choice made before a quit began is not taken, and does not carry into it.
     @Test func anEarlierChoiceDoesNotEndTheNextQuit() throws {
         let rig = try Rig.make(); defer { rig.cleanup() }
-        rig.switcher.requestForceQuit()
+        #expect(!rig.switcher.requestForceQuit())
         let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
         #expect(result.outcome == "switched")
         #expect(rig.world.read { $0.forceQuits } == 0)
@@ -148,8 +148,8 @@ struct SwitchProgressTests {
     }
 
     /// Ending Claude is the user's choice and nobody else's: it is asked about first with Cancel
-    /// as the default answer, offered for a switch only and once per run, and demo screens
-    /// start nothing.
+    /// as the default answer, offered for a switch only and once per wait (`ForceQuitTests`), and
+    /// demo screens start nothing.
     @Test func forceQuitIsAskedAboutAndNeverChosenByTheApp() throws {
         let model = try source("SwitcherModel.swift")
         #expect(model.contains("guard offersForceQuit, !isDemo else { return }"))

@@ -200,6 +200,12 @@ public struct ClaudeProcesses: Sendable {
         }
     }
 
+    /// The process that was snapshotted is still the one the table lists: same pid, started at
+    /// the same moment. A pid that has since gone to another program is not it.
+    public static func isSame(_ process: ProcInfo, in procs: [ProcInfo]) -> Bool {
+        procs.contains { $0.pid == process.pid && $0.startTime == process.startTime }
+    }
+
     public static let codeIdentityKeys: Set<String> = ["CLAUDE_CODE_ACCOUNT_UUID", "CLAUDE_CODE_USER_EMAIL", "CLAUDE_CONFIG_DIR"]
 
     /// Variables that must never reach Claude's main process: they would redirect Code-tab sessions to

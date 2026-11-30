@@ -332,8 +332,9 @@ struct SwitchProgressView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // VoiceOver hears the steps without opening the list.
-        .accessibilityLabel(L10n.t(.uiStepsAx, steps.map(\.title).joined(separator: ", ")))
+        // Named for what it opens, and said to be open or shut, as the Guide's is. The step the
+        // run is at is the line beside it; the list reads itself out where it stands.
+        .accessibilityValue(expanded ? L10n.t(.usageGuideExpandedA11y) : L10n.t(.usageGuideCollapsedA11y))
     }
 }
 

@@ -40,7 +40,11 @@ public struct SystemClaudeAppControl: ClaudeAppControl {
 
     public func signalTerminate(pid: pid_t) -> Bool { kill(pid, SIGTERM) == 0 }
 
-    public func forceQuit(pid: pid_t) -> Bool { kill(pid, SIGKILL) == 0 }
+    public func forceQuit(pid: pid_t) -> Bool { Self.isOrdinaryProcess(pid) && kill(pid, SIGKILL) == 0 }
+
+    /// A pid that names one ordinary process. To kill(2), 0 and the negative pids are whole
+    /// groups of processes and 1 is launchd: never something to end.
+    static func isOrdinaryProcess(_ pid: pid_t) -> Bool { pid > 1 }
 
     public func launch(appURL: URL) throws {
         // LaunchServices hands the *caller's* environment to the launched app, so a switcher started from a
