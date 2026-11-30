@@ -38,4 +38,16 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         UsageSignInRemedy(title: L10n.t(.usageProfileSignInTitle), instruction: L10n.t(.usageProfileSignInBody),
                           command: ClaudeProfileSignInHint.command(profilePath: path), note: nil)
     }
+
+    /// How long after the button a return to the app still asks for the reading again. A sign-in
+    /// in Terminal and the browser takes a minute or two; one left unfinished is not asked
+    /// about for the rest of the day.
+    public static let rereadWindow: TimeInterval = 600
+
+    /// Coming back to the app after the sign-in was started from here reads again, unasked —
+    /// while that start is recent, and never when no sign-in was started.
+    public static func rereadsOnReturn(startedAt: Date?, now: Date) -> Bool {
+        guard let startedAt else { return false }
+        return (0...rereadWindow).contains(now.timeIntervalSince(startedAt))
+    }
 }

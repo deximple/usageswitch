@@ -158,9 +158,9 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 |---|---|---|
 | **需要连接用量** | 该可选工具尚未开启。 | 点击**连接用量**，或用 **⚙︎ › 用量连接**。不使用的话，点击**隐藏**。 |
 | **未找到登录信息 · 请先登录 *X*** | 工具已安装但在这台 Mac 上未登录。 | 登录该工具一次。 |
-| **此账户的 CLI 配置目录未登录 — 在“详情”中查看方法** | 已保存 Claude 账户关联的 CLI 配置目录已退出登录，因此以变淡的方式保留上次读数。 | 在**详情**中复制命令，在终端运行并用同一账户登录。 |
-| **登录已过期 · 请在终端运行一次 *`command`*** | 已保存的登录已过期。 | 运行显示的命令：`claude auth login`、`codex login`、`cursor-agent login`、`grok login`、`gemini`、`agy`、`devin auth login`、`opencode auth login`、`gh auth login`。 |
-| **登录被拒绝 · 请在终端运行一次 *`command`*** | 服务商拒绝了已保存的登录——它已被撤销、被其他应用的登录替换，或属于此工具不支持的账户。 | 运行显示的命令，并用你想查看的账户登录。 |
+| **此账户的 CLI 配置目录未登录 — 在“详情”中查看方法** | 已保存 Claude 账户关联的 CLI 配置目录已退出登录，因此以变淡的方式保留上次读数。 | 在**详情**中点按**在终端中登录**，或复制命令自行运行，并用同一账户登录。 |
+| **登录已过期 · 请在终端运行一次 *`command`*** | 已保存的登录已过期。 | 在该行的**详情**中点按**在终端中登录**（Codex 在 Codex 标签页中登录）：终端会打开并运行该工具自己的登录命令，UsageSwitch 不读取它输出的任何内容。也可以自行运行：`claude auth login`、`codex login`、`cursor-agent login`、`grok login`、`gemini`、`agy`、`devin auth login`、`opencode auth login`、`gh auth login`。 |
+| **登录被拒绝 · 请在终端运行一次 *`command`*** | 服务商拒绝了已保存的登录——它已被撤销、被其他应用的登录替换，或属于此工具不支持的账户。 | 在**详情**中点按**在终端中登录**，或运行显示的命令，并用你想查看的账户登录。 |
 | **未关联 CLI 配额** | 已保存的 Claude Desktop 账户没有关联的 Claude Code 配置。 | 在**详情**中[关联配置](#3-给已保存的-claude-账户配上它自己的数字可选)。 |
 | **未报告用量** | 工具应答了但没有返回用量数字：API 密钥配置（无订阅额度）、已登出的 Codex 主目录，或没有订阅额度的账户。 | 无需处理。花费估算见 [API 标签页](#api-标签页)（仅限 Codex API 密钥账户）。 |
 | **此账户不适用 *X* 用量** | 服务商表示该账户的套餐没有可显示的配额。 | 无需处理。 |
@@ -437,7 +437,7 @@ Claude Desktop 登录不公开用量。请关联一个用同一账户登录的 C
 <details>
 <summary><b>Cursor 一直提示登录过期。</b></summary>
 
-UsageSwitch 使用 `cursor-agent` 保存的登录。它自身从不续期令牌；已保存的令牌过期时，会运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录。浏览器 `cursor-agent login` 约维持 60 天，API 密钥登录约 1 小时。运行 `cursor-agent login` 并选择浏览器登录。
+UsageSwitch 使用 `cursor-agent` 保存的登录。它自身从不续期令牌；已保存的令牌过期时，会运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录。浏览器 `cursor-agent login` 约维持 60 天，API 密钥登录约 1 小时。运行 `cursor-agent login` 并选择浏览器登录。该行的**详情**中有**在终端中登录**按钮，可代为运行这条命令。
 
 </details>
 

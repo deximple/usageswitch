@@ -35,4 +35,11 @@ public enum SignInScript {
         try fs.write(Data(text(command: command).utf8), to: url, permissions: 0o700)
         return url
     }
+
+    /// Takes a tool's script away again: Terminal could not be opened on it, so it will not run
+    /// and remove itself, and nothing runnable is to stay in the store.
+    public static func discard(provider: UsageProvider, env: SwitcherEnvironment, fs: SafeFS) {
+        // Nothing to say if it is already gone; the next click writes over one that would not go.
+        try? fs.remove(url(for: provider, env: env))
+    }
 }

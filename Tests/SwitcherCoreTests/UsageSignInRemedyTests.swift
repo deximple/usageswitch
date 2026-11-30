@@ -77,6 +77,21 @@ struct UsageSignInRemedyTests {
         #expect(remedy.command == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' claude auth login")
     }
 
+    /// Coming back to the app reads again only when a sign-in was started from the step, and only
+    /// while that start is recent: a sign-in left unfinished is not asked about for the rest of
+    /// the day, every time the app comes to the front.
+    @Test func comingBackReadsAgainOnlyWhileTheSignInIsRecent() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let window = UsageSignInRemedy.rereadWindow
+        #expect(window == 600)
+        #expect(!UsageSignInRemedy.rereadsOnReturn(startedAt: nil, now: start))
+        #expect(UsageSignInRemedy.rereadsOnReturn(startedAt: start, now: start.addingTimeInterval(1)))
+        #expect(UsageSignInRemedy.rereadsOnReturn(startedAt: start, now: start.addingTimeInterval(window)))
+        #expect(!UsageSignInRemedy.rereadsOnReturn(startedAt: start, now: start.addingTimeInterval(window + 1)))
+        // A clock that was set back is not a recent start.
+        #expect(!UsageSignInRemedy.rereadsOnReturn(startedAt: start, now: start.addingTimeInterval(-5)))
+    }
+
     /// The step's title is the fact the list already states for that reading — the same words,
     /// in every language — so the list and the details never name one state two ways.
     @Test(arguments: AppLanguage.allCases)
@@ -127,10 +142,13 @@ struct UsageSignInRemedyTests {
 
     /// The button starts the sign-in one way only: Core's script, opened in Terminal. The app
     /// starts no process of its own for it, sends no Apple events, and reads nothing back; demo
-    /// screens start nothing; and the reading is asked for again when the user comes back.
+    /// screens start nothing; and the reading is asked for again when the user comes back, by
+    /// Core's rule. A script Terminal never took is removed, and the step says it could not open;
+    /// a step that comes to show another sign-in forgets the one before.
     @Test func theButtonRunsTheToolsCommandInTerminalAndNothingElse() throws {
         let step = try source("UsageSignInRemedyView.swift")
-        #expect(step.contains("SignInScript.write(command: command, provider: provider, env: env, fs: SafeFS(env: env))"))
+        #expect(step.contains("let fs = SafeFS(env: env)"))
+        #expect(step.contains("SignInScript.write(command: command, provider: provider, env: env, fs: fs)"))
         #expect(step.contains("NSWorkspace.shared.open([script], withApplicationAt: terminal"))
         #expect(step.contains("\"com.apple.Terminal\""))
         #expect(step.components(separatedBy: "NSWorkspace.shared.open(").count == 2)
@@ -138,7 +156,14 @@ struct UsageSignInRemedyTests {
             #expect(!step.contains(forbidden), "\(forbidden)")
         }
         #expect(step.contains("guard !usage.isDemo else { return }"))
-        #expect(step.contains("if started { usage.requestRefresh() }"))
+        #expect(step.contains("if UsageSignInRemedy.rereadsOnReturn(startedAt: startedAt, now: Date()) { usage.requestRefresh() }"))
+        #expect(step.contains("done.resume(returning: error == nil)"))
+        #expect(step.contains("SignInScript.discard(provider: provider, env: env, fs: fs)"))
+        #expect(step.contains(".onChange(of: remedy.command) { _, _ in\n            copied = false\n            couldNotOpen = false\n            startedAt = nil\n            opening = nil"))
+        // The late answer is checked against the step's own state — a copy of the view keeps the
+        // `remedy` it was made with, so comparing with that would always agree.
+        #expect(step.contains("guard opening == command else { return }"))
+        #expect(!step.contains("guard command == remedy.command"))
         #expect(step.contains("NSPasteboard.general.setString(remedy.command, forType: .string)"))
     }
 }

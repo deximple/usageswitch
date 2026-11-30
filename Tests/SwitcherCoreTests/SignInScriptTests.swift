@@ -85,6 +85,21 @@ struct SignInScriptTests {
         #expect(run(url) == ["UsageSwitch: \(command)", path])
     }
 
+    /// Terminal could not be opened on it: the script will not run and remove itself, so it is
+    /// taken away — that tool's alone — and taking away one that is not there is nothing.
+    @Test func aScriptTerminalNeverTookIsRemoved() throws {
+        let (root, env) = try sandbox()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fs = SafeFS(env: env)
+        let url = try SignInScript.write(command: "true", provider: .cursor, env: env, fs: fs)
+        let other = try SignInScript.write(command: "true", provider: .grok, env: env, fs: fs)
+        SignInScript.discard(provider: .cursor, env: env, fs: fs)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(FileManager.default.fileExists(atPath: other.path))
+        SignInScript.discard(provider: .cursor, env: env, fs: fs)
+        #expect(FileManager.default.fileExists(atPath: other.path))
+    }
+
     /// One script per tool, named by the tool: nothing the user or a profile supplies is in the name.
     @Test(arguments: UsageProvider.allCases)
     func theFileIsNamedByTheTool(provider: UsageProvider) throws {

@@ -12,8 +12,11 @@ struct UsageSignInRemedyView: View {
     let subject: String
     @ObservedObject var usage: UsageModel
     @State private var copied = false
-    /// The sign-in was started from here: the reading is asked for again when the user comes back.
-    @State private var started = false
+    /// When the sign-in was started from here: the reading is asked for again when the user
+    /// comes back, while that is recent (`UsageSignInRemedy.rereadsOnReturn`).
+    @State private var startedAt: Date?
+    /// The command Terminal is being opened on, until it answers.
+    @State private var opening: String?
     @State private var couldNotOpen = false
 
     var body: some View {
@@ -66,21 +69,35 @@ struct UsageSignInRemedyView: View {
                 UsageNote(text: L10n.t(.usageRemedySignInRunFailed), tone: .failure)
             }
         }
+        // The step has come to show another sign-in: what was done about the one before is not its.
         .onChange(of: remedy.command) { _, _ in
             copied = false
             couldNotOpen = false
+            startedAt = nil
+            opening = nil
         }
         // Back from Terminal and the browser: read again, without being asked.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if started { usage.requestRefresh() }
+            if UsageSignInRemedy.rereadsOnReturn(startedAt: startedAt, now: Date()) { usage.requestRefresh() }
         }
     }
 
     private func signIn() {
         // Demo screens start nothing.
         guard !usage.isDemo else { return }
-        couldNotOpen = !SignInTerminal.run(command: remedy.command, provider: provider)
-        started = !couldNotOpen
+        // One at a time: a second click while Terminal is being opened starts nothing more.
+        guard opening == nil else { return }
+        let command = remedy.command
+        opening = command
+        Task {
+            let opened = await SignInTerminal.run(command: command, provider: provider)
+            // The answer is about the sign-in that was clicked. The step may show another by now:
+            // its state says so (this task's copy of the view still has the `remedy` it was made with).
+            guard opening == command else { return }
+            opening = nil
+            couldNotOpen = !opened
+            startedAt = opened ? Date() : nil
+        }
     }
 }
 
@@ -91,13 +108,20 @@ struct UsageSignInRemedyView: View {
 enum SignInTerminal {
     private static let terminalBundleID = "com.apple.Terminal"
 
-    /// False when the script could not be written or Terminal is not there.
-    static func run(command: String, provider: UsageProvider) -> Bool {
+    /// False when the script could not be written, Terminal is not there, or it would not open
+    /// the script — which is then removed: it will not run, so it will not remove itself.
+    static func run(command: String, provider: UsageProvider) async -> Bool {
         let env = SwitcherEnvironment.live()
+        let fs = SafeFS(env: env)
         guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminalBundleID),
-              let script = try? SignInScript.write(command: command, provider: provider, env: env, fs: SafeFS(env: env))
+              let script = try? SignInScript.write(command: command, provider: provider, env: env, fs: fs)
         else { return false }
-        NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
-        return true
+        let opened = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                done.resume(returning: error == nil)
+            }
+        }
+        if !opened { SignInScript.discard(provider: provider, env: env, fs: fs) }
+        return opened
     }
 }
