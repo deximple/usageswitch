@@ -33,11 +33,19 @@ private struct PanelFit: NSViewRepresentable {
             apply()
         }
 
-        /// The panel's window is there only once the panel has been opened.
+        /// The panel's window is there only once the panel has been opened. Opened again, the
+        /// panel is fitted again: whatever size the system shows it at.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+            if let window {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(fitAgain), name: NSWindow.didBecomeKeyNotification, object: window)
+            }
             apply()
         }
+
+        @objc private func fitAgain(_ note: Notification) { apply() }
 
         private func apply() {
             guard let window, let frame = PanelAnchor.frame(window.frame, fitting: wanted) else { return }

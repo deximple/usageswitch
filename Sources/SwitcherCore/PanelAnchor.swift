@@ -11,9 +11,11 @@ public enum PanelAnchor {
 
     /// The panel's frame (AppKit's: origin bottom-left, y upwards) with the height its content
     /// needs, hanging from the top edge it has. Nil when it already has that height, and when no
-    /// height has been measured yet.
-    public static func frame(_ current: CGRect, fitting height: CGFloat) -> CGRect? {
-        guard height > 0, abs(current.height - height) >= slack else { return nil }
+    /// height has been measured yet. The height is the content's rounded up to a whole point —
+    /// a window is whole points tall on an ordinary display, and the content is never cut off.
+    public static func frame(_ current: CGRect, fitting content: CGFloat) -> CGRect? {
+        let height = content.rounded(.up)
+        guard content > 0, abs(current.height - height) >= slack else { return nil }
         return CGRect(x: current.minX, y: current.maxY - height, width: current.width, height: height)
     }
 }

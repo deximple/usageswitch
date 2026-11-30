@@ -33,12 +33,22 @@ struct PanelAnchorTests {
         #expect(try #require(PanelAnchor.frame(claude, fitting: 379)).maxY == claude.maxY)
     }
 
-    /// A panel that already has the height is left alone, to the half point.
+    /// A panel that already has the height is left alone.
     @Test func aPanelOfTheRightHeightIsLeftAlone() {
         #expect(PanelAnchor.frame(usage, fitting: 604) == nil)
-        #expect(PanelAnchor.frame(usage, fitting: 604.3) == nil)
+    }
+
+    /// A window is whole points tall on an ordinary display, and content can be a fraction
+    /// taller than a whole number: the window gets the next whole point, so nothing is cut off —
+    /// and once it has it, it is not given it again every time the panel redraws.
+    @Test func aFractionOfAPointRoundsUpOnceAndSettles() throws {
         #expect(PanelAnchor.frame(usage, fitting: 603.6) == nil)
-        #expect(PanelAnchor.frame(usage, fitting: 604.5) != nil)
+        let taller = try #require(PanelAnchor.frame(usage, fitting: 604.3))
+        #expect(taller == frame(bottom: 1523, height: 605))
+        #expect(PanelAnchor.frame(taller, fitting: 604.3) == nil)
+        let claude = try #require(PanelAnchor.frame(usage, fitting: 303.5))
+        #expect(claude.height == 304)
+        #expect(PanelAnchor.frame(claude, fitting: 303.5) == nil)
     }
 
     /// Nothing measured yet is not a height to give a window.
@@ -67,5 +77,7 @@ struct PanelAnchorTests {
         #expect(fit.contains(".frame(maxHeight: .infinity, alignment: .top)"))
         #expect(fit.contains("PanelAnchor.frame(window.frame, fitting: wanted)"))
         #expect(fit.components(separatedBy: "setFrame(").count == 2)
+        // Opened again, the panel is fitted again: whatever size the system shows it at.
+        #expect(fit.contains("#selector(fitAgain), name: NSWindow.didBecomeKeyNotification, object: window"))
     }
 }
