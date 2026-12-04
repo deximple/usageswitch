@@ -1050,19 +1050,28 @@ public final class Switcher: @unchecked Sendable {
             // what they started) is not waited for either. It has no parent to end it: it is
             // asked to end, and what has not gone a few seconds later is ended, once.
             if forcedAt != nil, let now, let still = blocking, !still.isEmpty {
-                if let asked = treeAskedAt {
-                    if !treeEnded, clock.uptime() - asked >= options.forcedTreeGrace {
-                        treeEnded = true
-                        for process in still { _ = app.forceQuit(pid: process.pid) }
-                    }
-                } else {
-                    // What those still running have started since they were listed — a server a
-                    // Code session launched meanwhile — is theirs, and is asked to end with them.
-                    for parent in still {
-                        tree += processes.descendants(of: parent.pid, in: now).filter { !ClaudeProcesses.isSame($0, in: tree) }
-                    }
+                // What those still running have started since they were listed — a server a Code
+                // session launched meanwhile, or as it was being asked to end — is theirs: it is
+                // looked for on every pass and ends with them.
+                var started: [ProcInfo] = []
+                for parent in still {
+                    started += processes.descendants(of: parent.pid, in: now)
+                        .filter { !ClaudeProcesses.isSame($0, in: tree) && !ClaudeProcesses.isSame($0, in: started) }
+                }
+                tree += started
+                if treeAskedAt == nil {
                     treeAskedAt = clock.uptime()
                     for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                        _ = app.signalTerminate(pid: process.pid)
+                    }
+                } else if !treeEnded, let asked = treeAskedAt, clock.uptime() - asked >= options.forcedTreeGrace {
+                    treeEnded = true
+                    for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                        _ = app.forceQuit(pid: process.pid)
+                    }
+                } else if !treeEnded {
+                    // Seen after the others were asked: asked now, with what is left of their seconds.
+                    for process in processes.blockingProcesses(snapshotTree: started, now: now) {
                         _ = app.signalTerminate(pid: process.pid)
                     }
                 }

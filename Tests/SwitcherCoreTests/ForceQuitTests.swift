@@ -214,6 +214,33 @@ struct ForceQuitTests {
         #expect(rig.world.read { s in !s.procs.contains { $0.pid == started || $0.pid == session } })
     }
 
+    /// A Code session that was asked to end starts a server in the few seconds it is given. That
+    /// server is Claude's too: it is asked to end as soon as it is seen and, when it does not go,
+    /// ended with the rest. The switch does not go on with it running.
+    @Test func whatASessionStartsAsItIsAskedToEndIsEndedWithIt() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        let main = try #require(rig.world.mainPID)
+        let session = try #require(rig.world.spawnLingeringMCP())
+        let server = Noted<pid_t>()
+        rig.world.update { state in
+            state.quitMode = .veto(allowAfter: nil)
+            state.ignoresTerm = [session]
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
+            // The session is asked to end at about 30 s and given a few seconds from then.
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(31.5)) { s, _ in
+                let pid = FakeWorld.spawnChild(&s, of: session)
+                s.ignoresTerm.insert(pid)
+                server.value = pid
+            }
+        }
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(result.outcome == "switched")
+        let started = try #require(server.value)
+        #expect(rig.world.read { $0.termedPIDs } == [session, started])
+        #expect(rig.world.read { $0.killedPIDs } == [main, session, started])
+        #expect(rig.world.read { s in !s.procs.contains { $0.pid == started } })
+    }
+
     /// The process that was snapshotted is the one with its pid and its start time. A pid that
     /// has gone to another program is not it, and is never signalled in its place.
     @Test func aPidThatWentToAnotherProgramIsNotTheSameProcess() {
