@@ -92,7 +92,7 @@ struct SuggestionAlternativesTests {
             accountID: "cursor:cursor", windowKey: "cursor:cursor/monthly/", remainingShare: 0.7)])
         #expect(SuggestionText.otherToolLines(tools, usages: [blockedCodex, cursor], now: now,
                                               label: { $0.label }) == [
-            string(.suggestionOtherTool, "Cursor · Cursor sign-in",
+            string(.suggestionOtherTool, "Grok Build (Cursor) · Cursor sign-in",
                    UsageText.name(of: cursor.windows[0]), 70)
                 + " · " + string(.usageResetsInClause, UsageText.countdown(
                     to: now.addingTimeInterval(12 * day), from: now)),

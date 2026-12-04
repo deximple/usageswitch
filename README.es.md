@@ -6,7 +6,7 @@
 
 **Vea cuánto uso de IA le queda. Cambie de cuenta cuando usted decida.**
 
-Una app nativa de macOS para la barra de menús, pensada para quienes trabajan con Claude, Codex, Cursor y otras herramientas de IA — a menudo con más de una cuenta cada una.
+Una app nativa de macOS para la barra de menús, pensada para quienes trabajan con Claude, Codex, Grok Build (Cursor) y otras herramientas de IA — a menudo con más de una cuenta cada una.
 
 [![Última versión](https://img.shields.io/github/v/release/deximple/usageswitch?style=flat-square&label=release&color=111)](https://github.com/deximple/usageswitch/releases/latest)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111?style=flat-square&logo=apple&logoColor=white)
@@ -93,7 +93,7 @@ Si una lista está vacía, esa herramienta aún no ha iniciado sesión — vea [
 
 ### 2. Active las herramientas que usa (opcional)
 
-Cursor, Grok, Gemini, Antigravity, Devin, OpenCode Go y GitHub Copilot están **apagados por defecto**. Para cada uno que use:
+Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode Go y GitHub Copilot están **apagados por defecto**. Para cada uno que use:
 
 - haga clic en **Conectar uso** en su fila, o abra **⚙︎ › Conexiones de uso**;
 - lea el diálogo — indica exactamente qué se lee y a dónde van las peticiones;
@@ -180,7 +180,7 @@ Una fila sin números siempre dice por qué. Esto es lo que significa cada mensa
 | **Claude Code** | Límites de sesión (5 h), semanales y semanales por modelo | El `/usage` del CLI `claude`. Con cuentas de Claude guardadas, también `claude auth status`: si nombra una de ellas, el CLI por defecto se muestra en la fila de esa cuenta, no en una fila propia | Automático |
 | **Cuentas de Claude Desktop guardadas** | Igual que Claude Code | Un perfil de Claude Code que usted vincula (`claude auth status`, luego `/usage`) | Por cuenta, en **Detalles** |
 | **Codex** | Límites de sesión y semanales, por cuenta de ChatGPT, y los reinicios de límite que tenga la cuenta | `codex app-server` | Automático |
-| **Cursor** | Total Mensual, más *Cursor Models* y *Other Models* | La API de uso de Cursor, con el inicio de sesión de `cursor-agent` | ⚙︎ › Conexiones de uso |
+| **Grok Build (Cursor)** | Total Mensual, más *Cursor Models* y *Other Models* | La API de uso de Cursor, con el inicio de sesión de `cursor-agent` | ⚙︎ › Conexiones de uso |
 | **Grok** | Límite semanal | El endpoint de uso del CLI de Grok | ⚙︎ › Conexiones de uso |
 | **Gemini** | Límites de entrada y salida por modelo | La cuota de Gemini Code Assist, con el inicio de sesión del CLI de Gemini | ⚙︎ › Conexiones de uso |
 | **Antigravity** | Límites por grupo de modelos (por ejemplo *Gemini Models*) | La pantalla `/usage` de `agy`, más una API de cuota de solo lectura en cada actualización (también es el respaldo cuando no se puede leer la pantalla) | ⚙︎ › Conexiones de uso |
@@ -199,7 +199,7 @@ Cada conexión opcional lee el inicio de sesión local propio de la herramienta,
 
 | Herramienta | Inicio de sesión local que lee | Host que contacta | Notas |
 |---|---|---|---|
-| Cursor | La entrada de Cursor en el llavero, luego `~/.cursor/auth.json` | `api2.cursor.sh` | Una petición por actualización. Si el token guardado ha caducado, UsageSwitch ejecuta primero `cursor-agent status` una vez para que cursor-agent renueve su propio inicio de sesión; un token que sigue caducado no envía petición. Un `cursor-agent login` de navegador dura unos 60 días; un inicio de sesión con clave de API, una hora. Grok Bot y el gasto bajo demanda no se leen. |
+| Grok Build (Cursor) | La entrada de Cursor en el llavero, luego `~/.cursor/auth.json` | `api2.cursor.sh` | Una petición por actualización. Si el token guardado ha caducado, UsageSwitch ejecuta primero `cursor-agent status` una vez para que cursor-agent renueve su propio inicio de sesión; un token que sigue caducado no envía petición. Un `cursor-agent login` de navegador dura unos 60 días; un inicio de sesión con clave de API, una hora. Grok Bot y el gasto bajo demanda no se leen. |
 | Grok | El archivo de inicio de sesión del CLI de Grok | `cli-chat-proxy.grok.com` | Experimental. |
 | Gemini | El ítem del llavero del CLI de Gemini, luego `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | Si el token de acceso caducó, UsageSwitch usa el token de actualización guardado con el propio cliente de inicio de sesión del CLI de Gemini instalado para obtener un token temporal solo en memoria. Nunca escribe nada. Hasta tres peticiones por actualización. |
 | Antigravity | El propio `agy`, ejecutado en un terminal oculto desde su carpeta personal (como máximo cada 9 minutos); el ítem de agy en el llavero (o `~/.gemini/jetski-standalone-oauth-token` si el llavero no tiene ninguno) se lee en cada actualización | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy` arranca con sus ajustes normales, incluidos los servidores MCP que configure. UsageSwitch nunca responde a los avisos de agy. macOS puede pedir una vez permiso de acceso al llavero. |
@@ -230,7 +230,7 @@ Haga clic en **Guía** encima de la lista para abrirla. Un pequeño punto junto 
 - **Por qué esta sugerencia** — al desplegarla muestra hasta cuatro cuentas con las que se comparó (el límite que frena, la parte restante y cuándo se reinicia) y las cuentas **Excluidas**: en el nivel de aviso, que podrían agotarse antes del reinicio o que esperan una lectura nueva.
 - **Lo que viene** — a partir del ritmo de cada límite (el reciente cuando dos lecturas coinciden; si no, su media hasta ahora), la Guía lista hasta tres cuentas que podrían agotarse antes de reiniciarse, la más próxima primero. No se proyecta nada antes de que pase el 15% de la ventana de un límite. Un límite a punto de reiniciarse cuenta la parte que se perdería sin usar, así que un 60% restante tres horas antes del reinicio semanal queda por delante de un 70% restante con seis días por delante. Para la cuenta sugerida añade *Repartido por igual, alrededor de 15% al día alcanza hasta el reinicio*.
 - **Una opción más ligera** — cuando una cuenta va camino de agotarse y sus registros muestran qué usó sobre todo el último día, la Guía nombra un modelo o esfuerzo más ligero del mismo fabricante (*opción más ligera: …*). Indica una dirección, no un ahorro.
-- **Cuando nada tiene margen** — la Guía dice *Ninguna cuenta tiene margen ahora mismo.* y qué límite se libera primero. Las herramientas que no puede clasificar (Cursor, Devin, Copilot, Antigravity) y aún tienen margen aparecen como *Sin clasificar, pero con margen*, dos como máximo.
+- **Cuando nada tiene margen** — la Guía dice *Ninguna cuenta tiene margen ahora mismo.* y qué límite se libera primero. Las herramientas que no puede clasificar (Grok Build (Cursor), Devin, Copilot, Antigravity) y aún tienen margen aparecen como *Sin clasificar, pero con margen*, dos como máximo.
 - **Reinicios de límite** — señala una cuenta de Codex agotada que tiene un reinicio de límite (*puedes usar uno tú mismo*), y también un reinicio que vence en menos de dos días.
 
 Las previsiones son estimaciones a partir de las lecturas que ya se muestran. La Guía solo sugiere: nunca cambia de cuenta, inicia sesión ni usa un reinicio de límite. Para actuar, cambia usted mismo.
@@ -308,7 +308,7 @@ Todo está en el menú **⚙︎**.
 flowchart LR
     A["Buscar herramientas<br/>instaladas en este Mac"] --> B{"¿Herramienta<br/>opcional?"}
     B -- "Claude Code, Codex" --> D
-    B -- "Cursor, Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["Usted la activa<br/>(⚙︎ › Conexiones de uso)"]
+    B -- "Grok Build (Cursor), Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["Usted la activa<br/>(⚙︎ › Conexiones de uso)"]
     C --> D["Petición de uso de solo lectura<br/>a través del inicio de sesión de la herramienta"]
     D --> E["Conservar solo límites y plan<br/>ocultar correos, descartar respuestas"]
     E --> F["Menú · Detalles<br/>--cli usage"]
@@ -425,7 +425,7 @@ No. UsageSwitch no envía peticiones a modelos. Pide a cada herramienta su uso m
 <details>
 <summary><b>Una herramienta que uso no está en la lista.</b></summary>
 
-UsageSwitch solo lista una herramienta cuando encuentra su programa de línea de comandos en su `PATH` (o en las carpetas habituales de npm, bun y Volta), o su app en `/Applications` o `~/Applications`. Cursor, Grok, Gemini, Antigravity, Devin, OpenCode y GitHub Copilot además necesitan **⚙︎ › Conexiones de uso**.
+UsageSwitch solo lista una herramienta cuando encuentra su programa de línea de comandos en su `PATH` (o en las carpetas habituales de npm, bun y Volta), o su app en `/Applications` o `~/Applications`. Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode y GitHub Copilot además necesitan **⚙︎ › Conexiones de uso**.
 
 </details>
 
@@ -437,7 +437,7 @@ Los inicios de sesión de Claude Desktop no exponen el uso. Vincule un perfil de
 </details>
 
 <details>
-<summary><b>Cursor sigue diciendo que la sesión caducó.</b></summary>
+<summary><b>Grok Build (Cursor) sigue diciendo que la sesión caducó.</b></summary>
 
 UsageSwitch usa el inicio de sesión que `cursor-agent` guarda. Nunca renueva el token por sí mismo; cuando el guardado ha caducado, ejecuta `cursor-agent status` una vez para que cursor-agent renueve su propio inicio de sesión. Un `cursor-agent login` de navegador dura unos 60 días; un inicio de sesión con clave de API, una hora. Ejecute `cursor-agent login` y elija el inicio de sesión del navegador. Los **Detalles** de la fila tienen un botón **Iniciar sesión en Terminal** que lo ejecuta por usted.
 
@@ -504,7 +504,7 @@ Los issues y pull requests son bienvenidos. Los cambios están en [CHANGELOG.md]
 
 ## Agradecimientos
 
-Proyecto independiente de código abierto — no afiliado ni avalado por Anthropic, OpenAI, Anysphere (Cursor), xAI, Google, Cognition (Devin), GitHub o SST (OpenCode). Los nombres de productos pertenecen a sus propietarios.
+Proyecto independiente de código abierto — no afiliado ni avalado por Anthropic, OpenAI, Anysphere (Grok Build, Cursor), xAI, Google, Cognition (Devin), GitHub o SST (OpenCode). Los nombres de productos pertenecen a sus propietarios.
 Proyectos comunitarios relacionados: [CodexBar](https://github.com/steipete/CodexBar), [claudepot-app](https://github.com/xiaolai/claudepot-app), [claude-desktop-accounts](https://github.com/5eanxlee/claude-desktop-accounts), [Swivel](https://github.com/jspanji/Swivel), [claude-graft](https://github.com/aaditya-v-more/claude-graft).
 
 ## Licencia

@@ -6,7 +6,7 @@
 
 **随时看清 AI 用量还剩多少。切换账户由你决定。**
 
-为在 Claude、Codex、Cursor 等 AI 编程工具间工作——常常同时使用多个账户——的人打造的 macOS 菜单栏原生应用。
+为在 Claude、Codex、Grok Build (Cursor) 等 AI 编程工具间工作——常常同时使用多个账户——的人打造的 macOS 菜单栏原生应用。
 
 [![最新版本](https://img.shields.io/github/v/release/deximple/usageswitch?style=flat-square&label=release&color=111)](https://github.com/deximple/usageswitch/releases/latest)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111?style=flat-square&logo=apple&logoColor=white)
@@ -93,7 +93,7 @@
 
 ### 2. 开启你用的工具（可选）
 
-Cursor、Grok、Gemini、Antigravity、Devin、OpenCode Go、GitHub Copilot **默认关闭**。对你使用的每一个：
+Grok Build (Cursor)、Grok、Gemini、Antigravity、Devin、OpenCode Go、GitHub Copilot **默认关闭**。对你使用的每一个：
 
 - 点击该行上的**连接用量**，或打开 **⚙︎ › 用量连接**；
 - 阅读对话框——它会明确说明读取什么、请求发往哪里；
@@ -180,7 +180,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 | **Claude Code** | 会话（5 小时）、每周和按模型的每周额度 | `claude` CLI 的 `/usage`。有已保存的 Claude 账户时，还会运行 `claude auth status`：如果结果是其中某个账户，默认 CLI 就并入该账户的行，而不单独占一行 | 自动 |
 | **已保存的 Claude Desktop 账户** | 同 Claude Code | 你关联的 Claude Code 配置（`claude auth status`，然后 `/usage`） | 每个账户在**详情**中开启 |
 | **Codex** | 会话和每周额度，按 ChatGPT 账户，以及账户持有的额度重置券 | `codex app-server` | 自动 |
-| **Cursor** | 月度总额，外加 *Cursor Models* 和 *Other Models* | Cursor 用量 API，使用 `cursor-agent` 登录 | ⚙︎ › 用量连接 |
+| **Grok Build (Cursor)** | 月度总额，外加 *Cursor Models* 和 *Other Models* | Cursor 用量 API，使用 `cursor-agent` 登录 | ⚙︎ › 用量连接 |
 | **Grok** | 每周额度 | Grok CLI 的用量端点 | ⚙︎ › 用量连接 |
 | **Gemini** | 按模型的输入/输出额度 | Gemini Code Assist 配额，使用 Gemini CLI 登录 | ⚙︎ › 用量连接 |
 | **Antigravity** | 模型组额度（例如 *Gemini Models*） | `agy` 的 `/usage` 界面，以及每次刷新时调用的只读配额 API（无法读取界面时显示该数值） | ⚙︎ › 用量连接 |
@@ -199,7 +199,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 
 | 工具 | 读取的本地登录 | 连接的主机 | 说明 |
 |---|---|---|---|
-| Cursor | Cursor 的钥匙串项，然后 `~/.cursor/auth.json` | `api2.cursor.sh` | 每次刷新一次请求。已保存的令牌过期时，UsageSwitch 会先运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录；若仍然过期则不发送请求。浏览器 `cursor-agent login` 约维持 60 天；API 密钥登录约 1 小时。不读取 Grok Bot 和按需付费。 |
+| Grok Build (Cursor) | Cursor 的钥匙串项，然后 `~/.cursor/auth.json` | `api2.cursor.sh` | 每次刷新一次请求。已保存的令牌过期时，UsageSwitch 会先运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录；若仍然过期则不发送请求。浏览器 `cursor-agent login` 约维持 60 天；API 密钥登录约 1 小时。不读取 Grok Bot 和按需付费。 |
 | Grok | Grok CLI 的登录文件 | `cli-chat-proxy.grok.com` | 实验性。 |
 | Gemini | Gemini CLI 的钥匙串项，然后 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 若访问令牌过期，UsageSwitch 用已保存的刷新令牌和已安装 Gemini CLI 自带的登录客户端获取仅保存于内存的临时令牌。不回写任何内容。每次刷新最多三次请求。 |
 | Antigravity | 在隐藏终端中从你的主目录运行的 `agy` 本体（最多每 9 分钟一次）；agy 的钥匙串项（钥匙串没有时读取 `~/.gemini/jetski-standalone-oauth-token`）在每次刷新时读取 | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy` 以其正常设置启动，包括你配置的任何 MCP 服务器。UsageSwitch 从不回答 agy 的提示。macOS 可能会弹出一次钥匙串访问授权。 |
@@ -230,7 +230,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 - **建议依据** — 展开后可看到与建议比较过的最多 4 个账户（卡住的额度、剩余比例、重置时间），以及**未纳入**的账户：已到警告线、可能在重置前耗尽，或在等待新的读数。
 - **往后看** — 按各项额度的速度（两次读数对得上时用最近的速度，否则用至今的平均速度），按先后列出最多 3 个可能在重置前耗尽的账户。额度周期过去 15% 之前不做预测。即将重置的额度会把不用就会清零的部分算进去，所以每周重置前 3 小时还剩 60% 的账户，会排在还有 6 天、剩 70% 的账户之前。对建议的账户会加一行，例如 *平均使用的话，每天约 15% 可撑到重置*。
 - **更轻的组合** — 当某个账户可能耗尽、且它的日志显示最近一天主要用了什么时，指南会给出同一厂商更轻的模型或投入（*更轻的组合：…*）。这只指出方向，不承诺节省多少。
-- **没有账户有余量时** — 显示 *目前没有账户有余量。* 以及最先恢复的额度。无法排名但仍有余量的工具（Cursor、Devin、Copilot、Antigravity）以 *未参与排名但有余量* 列出，最多 2 个。
+- **没有账户有余量时** — 显示 *目前没有账户有余量。* 以及最先恢复的额度。无法排名但仍有余量的工具（Grok Build (Cursor)、Devin、Copilot、Antigravity）以 *未参与排名但有余量* 列出，最多 2 个。
 - **重置券** — 额度已用完的 Codex 账户若持有重置券会被指出（*可自行使用*），2 天内到期的重置券也会被指出。
 
 预测是根据已显示的读数做出的估计。指南只提建议：它不会切换、登录或使用重置券。要不要执行由你自己切换。
@@ -308,7 +308,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 flowchart LR
     A["发现安装在这台<br/>Mac 上的工具"] --> B{"可选<br/>工具?"}
     B -- "Claude Code, Codex" --> D
-    B -- "Cursor, Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["由你开启<br/>(⚙︎ › 用量连接)"]
+    B -- "Grok Build (Cursor), Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["由你开启<br/>(⚙︎ › 用量连接)"]
     C --> D["经工具自身登录发起的<br/>只读用量请求"]
     D --> E["只保留额度和套餐<br/>邮箱打码,丢弃原始响应"]
     E --> F["菜单 · 详情<br/>--cli usage"]
@@ -425,7 +425,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 <details>
 <summary><b>我用的工具不在列表里。</b></summary>
 
-只有当 UsageSwitch 在 `PATH`（或常见的 npm、bun、Volta 目录）中找到工具的命令行程序，或其应用位于 `/Applications` / `~/Applications` 时才会列出。Cursor、Grok、Gemini、Antigravity、Devin、OpenCode 和 GitHub Copilot 还需要 **⚙︎ › 用量连接**。
+只有当 UsageSwitch 在 `PATH`（或常见的 npm、bun、Volta 目录）中找到工具的命令行程序，或其应用位于 `/Applications` / `~/Applications` 时才会列出。Grok Build (Cursor)、Grok、Gemini、Antigravity、Devin、OpenCode 和 GitHub Copilot 还需要 **⚙︎ › 用量连接**。
 
 </details>
 
@@ -437,7 +437,7 @@ Claude Desktop 登录不公开用量。请关联一个用同一账户登录的 C
 </details>
 
 <details>
-<summary><b>Cursor 一直提示登录过期。</b></summary>
+<summary><b>Grok Build (Cursor) 一直提示登录过期。</b></summary>
 
 UsageSwitch 使用 `cursor-agent` 保存的登录。它自身从不续期令牌；已保存的令牌过期时，会运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录。浏览器 `cursor-agent login` 约维持 60 天，API 密钥登录约 1 小时。运行 `cursor-agent login` 并选择浏览器登录。该行的**详情**中有**在终端中登录**按钮，可代为运行这条命令。
 
@@ -504,7 +504,7 @@ build/UsageSwitch.app/Contents/MacOS/UsageSwitch --ui-fixture usage-seven
 
 ## 致谢
 
-独立开源项目——与 Anthropic、OpenAI、Anysphere（Cursor）、xAI、Google、Cognition（Devin）、GitHub、SST（OpenCode）均无隶属或背书关系。产品名称归各自所有者。
+独立开源项目——与 Anthropic、OpenAI、Anysphere（Grok Build、Cursor）、xAI、Google、Cognition（Devin）、GitHub、SST（OpenCode）均无隶属或背书关系。产品名称归各自所有者。
 相关社区项目：[CodexBar](https://github.com/steipete/CodexBar)、[claudepot-app](https://github.com/xiaolai/claudepot-app)、[claude-desktop-accounts](https://github.com/5eanxlee/claude-desktop-accounts)、[Swivel](https://github.com/jspanji/Swivel)、[claude-graft](https://github.com/aaditya-v-more/claude-graft)。
 
 ## 许可证

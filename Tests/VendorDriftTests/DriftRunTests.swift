@@ -263,7 +263,7 @@ struct DriftRunTests {
         #expect(report.findings.map(\.check) == ["Antigravity CLI text", "Usage reads that need a stored sign-in"])
         #expect(report.findings.map(\.status) == [.ok, .notChecked])
         #expect(report.findings[0].summary == "All present: 3 pieces of text the app's parsers depend on.")
-        #expect(report.findings[1].details == ["Cursor", "Antigravity", "GitHub Copilot"])
+        #expect(report.findings[1].details == ["Grok Build (Cursor)", "Antigravity", "GitHub Copilot"])
         #expect(runner.requests.isEmpty)
         #expect(!report.hasDrift)
     }

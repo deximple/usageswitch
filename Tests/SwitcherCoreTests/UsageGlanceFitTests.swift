@@ -156,6 +156,27 @@ struct UsageGlanceFitTests {
         }
     }
 
+    // MARK: - A tool's heading
+
+    /// With one account the tool's heading carries that account's word, and the word stays whole:
+    /// the icon and its gap, the name, one gap, the word. Where the whole name would be cut there,
+    /// the short one stands instead — "Grok Build" for "Grok Build (Cursor)" — and that one fits
+    /// beside the longest verdict its limits can bring.
+    @Test(arguments: AppLanguage.allCases)
+    func grokBuildFitsBesideItsLongestVerdict(language: AppLanguage) throws {
+        let arrow = try #require(TextStyle(size: Look.pinSize).width(ofSymbol: "arrow.down.right"))
+        let title = TextStyle(size: 14, weight: .semibold)
+        let name = UsageText.providerShortName(.cursor)
+        let limits = [L10n.string(.usageWinMonthly, language: language),
+                      CursorUsageParser.cursorModelsScope, CursorUsageParser.otherModelsScope]
+        for limit in limits {
+            let verdict = L10n.string(.usageVerdictShort, language: language, [limit, "11d 23h"])
+            let room = Look.contentWidth - MenuLimitRow.nestStep - Look.gap - (arrow + 3 + Self.word.width(of: verdict))
+            #expect(title.width(of: name) <= room,
+                    "\(language.rawValue): '\(name)' is \(title.width(of: name).rounded())pt beside '\(verdict)', room \(room.rounded())pt")
+        }
+    }
+
     // MARK: - Lines that open another place
 
     @Test(arguments: AppLanguage.allCases)
