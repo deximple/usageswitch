@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.6.1 — the menu stays under the menu bar, signing in again from Details, and Grok Build
+
+**The menu stays under the menu bar.** Switching from the Usage tab to a shorter
+tab no longer leaves the menu's panel hanging in the air below the menu bar. The
+panel is as tall as the tab it shows and hangs from the menu bar, on every tab
+and when it is opened again.
+
+**Sign a tool in again from its details.** When a tool's sign-in has expired or
+was not accepted, its **Details** shows the tool's own sign-in command with
+**Sign In in Terminal**, **Copy Command** and **Refresh**. **Sign In in
+Terminal** opens Terminal and runs that command there; UsageSwitch reads nothing
+it prints, and reads usage again if you come back within ten minutes. Codex
+accounts are still signed in from the Codex tab.
+
+- A saved Claude account whose linked CLI profile is signed out has the same
+  button in its **Details**.
+- For Grok Build (Cursor), the details add which sign-in to pick: the browser
+  sign-in lasts about 60 days, an API-key sign-in about an hour.
+- The command runs from a small script that only you can run and that deletes
+  itself as Terminal starts it. PRIVACY.md describes it.
+
+**A switch shows one line.** While a switch runs, the window shows the step it
+is at on one line; **Steps** opens the whole list.
+
+- UsageSwitch still never force-quits Claude on its own. If Claude hasn't quit
+  10 seconds after UsageSwitch asks it to, **Force Quit Claude…** appears, and
+  that choice is yours: anything unsaved in Claude is lost and running Code
+  sessions end. The
+  sign-in of a Claude that was force quit isn't saved again. If part of Claude
+  is still running after the force quit, the switch stops without changing the
+  sign-in.
+- The command line's progress output (`--cli`) gains the lines
+  `Waiting for Claude to quit (N s)` and `Claude has quit`.
+
+**Cursor is now Grok Build.** The tool is listed as **Grok Build (Cursor)**, and
+as **Grok Build** where a tool's line in the menu has no room for the whole name
+beside its word. Its sign-in (`cursor-agent`), its dashboard and its **Cursor
+Models** limit keep Cursor's name, and your settings for it carry over.
+
 ## 2.6.0 — a menu to read at a glance, bars colored by what's left, and a guide to reading them
 
 **The menu's usage list is redrawn on one grid.** Each limit is one row — its

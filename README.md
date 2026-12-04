@@ -23,7 +23,7 @@ often with more than one account each.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/menu-dark.png">
-  <img src="docs/screenshots/en/menu-light.png" width="360" alt="The UsageSwitch menu: remaining limits for Claude, Codex and Cursor accounts, each with a bar, the percentage left and the time until it resets">
+  <img src="docs/screenshots/en/menu-light.png" width="360" alt="The UsageSwitch menu: remaining limits for Claude, Codex and Grok Build (Cursor) accounts, each with a bar, the percentage left and the time until it resets">
 </picture>
 
 <sub>Every screenshot and animation here uses the app's built-in demo data. No real accounts.</sub>
@@ -148,7 +148,7 @@ Clicking an account's line in the menu opens **Details**: a window with every li
 **Choose the menu bar limit:** pick any limit in **⚙︎ › Menu Bar Usage**, or right-click a limit and choose **Pin**. The menu bar then shows that limit (for example *Weekly 25% left*) instead of whichever limit is tightest. A choice in **Menu Bar Usage** wins over pins; **Automatic (least left)** goes back to pins, then the tightest limit.
 
 <p align="center">
-  <img src="docs/screenshots/en/all-usage.png" width="640" alt="The main window listing every detected tool: Claude, Codex, Cursor, Grok, Gemini, Devin and OpenCode with their limits">
+  <img src="docs/screenshots/en/all-usage.png" width="640" alt="The main window listing every detected tool: Claude, Codex, Grok Build (Cursor), Grok, Gemini, Devin and OpenCode with their limits">
 </p>
 
 ## When a row shows a message

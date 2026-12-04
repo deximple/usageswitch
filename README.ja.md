@@ -22,7 +22,7 @@ Claude、Codex、Grok Build (Cursor) などの AI コーディングツールを
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ja/menu-dark.png">
-  <img src="docs/screenshots/ja/menu-light.png" width="360" alt="UsageSwitch のメニュー: Claude、Codex、Cursor の各アカウントの残りの上限を、バー・残りの割合・リセットまでの時間とともに表示">
+  <img src="docs/screenshots/ja/menu-light.png" width="360" alt="UsageSwitch のメニュー: Claude、Codex、Grok Build (Cursor) の各アカウントの残りの上限を、バー・残りの割合・リセットまでの時間とともに表示">
 </picture>
 
 <sub>ここに掲載しているスクリーンショットとアニメーションはすべて、アプリ内蔵のデモデータを使っています。実際のアカウントは使っていません。</sub>
@@ -147,7 +147,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 **メニューバーの上限を選ぶ：** **⚙︎ › メニューバーの使用量**で上限を 1 つ選ぶか、上限を右クリックして**ピン留め**を選択。メニューバーには、最も厳しい上限ではなく、その上限（例：*週間 残り 25%*）が表示されます。**メニューバーの使用量**での選択はピン留めより優先され、**自動（残りが最も少ない上限）**に戻すと、ピン留めした上限、なければ最も厳しい上限に戻ります。
 
 <p align="center">
-  <img src="docs/screenshots/ja/all-usage.png" width="640" alt="検出したツールをすべて表示するメインウィンドウ: Claude、Codex、Cursor、Grok、Gemini、Devin、OpenCode とそれぞれの上限">
+  <img src="docs/screenshots/ja/all-usage.png" width="640" alt="検出したツールをすべて表示するメインウィンドウ: Claude、Codex、Grok Build (Cursor)、Grok、Gemini、Devin、OpenCode とそれぞれの上限">
 </p>
 
 ## 行にメッセージが表示されるとき

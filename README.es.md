@@ -22,7 +22,7 @@ Una app nativa de macOS para la barra de menús, pensada para quienes trabajan c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/es/menu-dark.png">
-  <img src="docs/screenshots/es/menu-light.png" width="360" alt="El menú de UsageSwitch: límites restantes de las cuentas de Claude, Codex y Cursor, cada una con una barra, el porcentaje restante y el tiempo hasta el reinicio">
+  <img src="docs/screenshots/es/menu-light.png" width="360" alt="El menú de UsageSwitch: límites restantes de las cuentas de Claude, Codex y Grok Build (Cursor), cada una con una barra, el porcentaje restante y el tiempo hasta el reinicio">
 </picture>
 
 <sub>Todas las capturas y animaciones de este documento usan los datos de demostración integrados en la app. Ninguna cuenta real.</sub>
@@ -147,7 +147,7 @@ Al hacer clic en la línea de una cuenta en el menú se abre **Detalles**: una v
 **Elegir el límite de la barra de menús:** elija un límite en **⚙︎ › Uso en la barra de menús**, o haga clic con el botón derecho en un límite y elija **Fijar**. La barra de menús muestra entonces ese límite (por ejemplo *Semanal 25% restante*) en lugar del más ajustado. Lo elegido en **Uso en la barra de menús** tiene prioridad sobre lo fijado; **Automático (el límite con menos restante)** vuelve a lo fijado y, si no hay, al más ajustado.
 
 <p align="center">
-  <img src="docs/screenshots/es/all-usage.png" width="640" alt="La ventana principal listando cada herramienta detectada: Claude, Codex, Cursor, Grok, Gemini, Devin y OpenCode con sus límites">
+  <img src="docs/screenshots/es/all-usage.png" width="640" alt="La ventana principal listando cada herramienta detectada: Claude, Codex, Grok Build (Cursor), Grok, Gemini, Devin y OpenCode con sus límites">
 </p>
 
 ## Cuando una fila muestra un mensaje
