@@ -22,7 +22,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-Hans/menu-dark.png">
-  <img src="docs/screenshots/zh-Hans/menu-light.png" width="360" alt="UsageSwitch 菜单:Claude、Codex、Cursor 各账户的剩余额度,每项带进度条、剩余百分比和重置倒计时">
+  <img src="docs/screenshots/zh-Hans/menu-light.png" width="360" alt="UsageSwitch 菜单:Claude、Codex、Grok Build (Cursor) 各账户的剩余额度,每项带进度条、剩余百分比和重置倒计时">
 </picture>
 
 <sub>本文所有截图与动画均使用应用内置演示数据，不含任何真实账户。</sub>
@@ -147,7 +147,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 **选择菜单栏显示的额度：** 在 **⚙︎ › 菜单栏用量** 中选一项额度，或右键点击额度并选择**置顶**。菜单栏随后显示该额度（例如 *每周剩余 25%*），而不是最紧张的那一项。在**菜单栏用量**中的选择优先于置顶；选回**自动（剩余最少的限额）**后，先用置顶的额度，没有则用最紧张的额度。
 
 <p align="center">
-  <img src="docs/screenshots/zh-Hans/all-usage.png" width="640" alt="主窗口列出所有检测到的工具:Claude、Codex、Cursor、Grok、Gemini、Devin、OpenCode 及各自的额度">
+  <img src="docs/screenshots/zh-Hans/all-usage.png" width="640" alt="主窗口列出所有检测到的工具:Claude、Codex、Grok Build (Cursor)、Grok、Gemini、Devin、OpenCode 及各自的额度">
 </p>
 
 ## 当某行显示提示信息时

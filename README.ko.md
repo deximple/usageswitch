@@ -23,7 +23,7 @@ macOS 네이티브 메뉴바 앱입니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ko/menu-dark.png">
-  <img src="docs/screenshots/ko/menu-light.png" width="360" alt="UsageSwitch 메뉴: Claude, Codex, Cursor 계정마다 막대, 남은 비율, 리셋까지 남은 시간을 보여 줍니다">
+  <img src="docs/screenshots/ko/menu-light.png" width="360" alt="UsageSwitch 메뉴: Claude, Codex, Grok Build (Cursor) 계정마다 막대, 남은 비율, 리셋까지 남은 시간을 보여 줍니다">
 </picture>
 
 <sub>이 문서의 스크린샷과 애니메이션은 모두 앱에 내장된 데모 데이터입니다. 실제 계정은 나오지 않습니다.</sub>
@@ -148,7 +148,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 **메뉴바 한도 고르기:** **⚙︎ › 메뉴바 사용량**에서 한도를 하나 고르거나, 한도를 오른쪽 클릭하고 **고정**을 고릅니다. 그러면 메뉴바에 가장 빠듯한 한도 대신 그 한도(예: *주간 25% 남음*)가 표시됩니다. **메뉴바 사용량**에서 고른 것이 고정보다 우선하고, **자동 (가장 적게 남은 한도)**으로 돌리면 고정한 한도, 없으면 가장 빠듯한 한도로 돌아갑니다.
 
 <p align="center">
-  <img src="docs/screenshots/ko/all-usage.png" width="640" alt="감지된 도구를 모두 보여 주는 메인 창: Claude, Codex, Cursor, Grok, Gemini, Devin, OpenCode와 각 한도">
+  <img src="docs/screenshots/ko/all-usage.png" width="640" alt="감지된 도구를 모두 보여 주는 메인 창: Claude, Codex, Grok Build (Cursor), Grok, Gemini, Devin, OpenCode와 각 한도">
 </p>
 
 ## 행에 메시지가 보일 때
