@@ -49,7 +49,7 @@ struct MiscTests {
     @Test func everyStepHasATitle() {
         let steps: [SwitchStep] = [
             .preflight, .suspendingRelaunchers, .quittingClaude, .waitingForClaudeDialog(seconds: 12),
-            .capturingOutgoing, .backingUp, .swapping, .launching, .verifying, .rollingBack, .restoringRelaunchers, .done,
+            .waitingForClaudeQuit(seconds: 12), .claudeQuit, .capturingOutgoing, .backingUp, .swapping, .launching, .verifying, .rollingBack, .restoringRelaunchers, .done,
         ]
         let titles = steps.map(\.title)
         #expect(Set(titles).count == steps.count)

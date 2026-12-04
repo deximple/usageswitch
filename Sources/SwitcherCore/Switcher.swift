@@ -9,6 +9,9 @@ public struct SwitcherOptions: Sendable {
     /// Wait after Claude vetoed the quit ("Claude is still working" dialog).
     public var quitVetoWait: TimeInterval = 600
     public var treeExitTimeout: TimeInterval = 30
+    /// After a force quit, each process Claude left running is asked to end (SIGTERM) when it is
+    /// first seen, and given this long from then before it is ended (SIGKILL).
+    public var forcedTreeGrace: TimeInterval = 3
     public var launchVerifyTimeout: TimeInterval = 60
     public var settle: TimeInterval = 20
     public var pollInterval: TimeInterval = 0.5
@@ -26,7 +29,11 @@ public enum SwitchStep: Equatable, Sendable {
     case preflight
     case suspendingRelaunchers
     case quittingClaude
+    /// Claude has not quit yet and has shown no dialog: it is busy, or it does not answer.
+    case waitingForClaudeQuit(seconds: Int)
     case waitingForClaudeDialog(seconds: Int)
+    /// A wait that was said out loud is over: Claude, and what it had started, is gone.
+    case claudeQuit
     case capturingOutgoing
     case backingUp
     case swapping
@@ -41,7 +48,9 @@ public enum SwitchStep: Equatable, Sendable {
         case .preflight: return L10n.t(.stepPreflight)
         case .suspendingRelaunchers: return L10n.t(.stepSuspendingRelaunchers)
         case .quittingClaude: return L10n.t(.stepQuittingClaude)
+        case .waitingForClaudeQuit(let s): return L10n.t(.stepWaitingForClaudeQuit, s)
         case .waitingForClaudeDialog(let s): return L10n.t(.stepWaitingForClaudeDialog, s)
+        case .claudeQuit: return L10n.t(.stepClaudeQuit)
         case .capturingOutgoing: return L10n.t(.stepCapturingOutgoing)
         case .backingUp: return L10n.t(.stepBackingUp)
         case .swapping: return L10n.t(.stepSwapping)
@@ -51,6 +60,51 @@ public enum SwitchStep: Equatable, Sendable {
         case .restoringRelaunchers: return L10n.t(.stepRestoringRelaunchers)
         case .done: return L10n.t(.stepDone)
         }
+    }
+}
+
+extension SwitchStep {
+    /// Claude is being waited for: with a dialog to answer, or without one.
+    public var isWaitForClaude: Bool {
+        switch self {
+        case .waitingForClaudeQuit, .waitingForClaudeDialog: return true
+        default: return false
+        }
+    }
+
+    /// A wait for Claude has lasted long enough for the user to be offered the way out: ending
+    /// Claude themselves (`Switcher.requestForceQuit`). Never during any other step, and not in a
+    /// wait's first seconds — a quit that is simply under way needs no way out.
+    public var offersForceQuit: Bool {
+        switch self {
+        case .waitingForClaudeQuit(let seconds), .waitingForClaudeDialog(let seconds):
+            return seconds >= SwitchProgress.forceQuitOfferAfter
+        default:
+            return false
+        }
+    }
+
+    /// The same step said again with a newer figure — a wait that has lasted a second longer.
+    func isSameStep(as other: SwitchStep) -> Bool {
+        switch (self, other) {
+        case (.waitingForClaudeQuit, .waitingForClaudeQuit), (.waitingForClaudeDialog, .waitingForClaudeDialog):
+            return true
+        default:
+            return self == other
+        }
+    }
+}
+
+/// What the screen keeps of a running switch.
+public enum SwitchProgress {
+    /// Seconds a wait for Claude lasts before the way out is offered.
+    public static let forceQuitOfferAfter = 10
+
+    /// The steps as the screen lists them, each once: a step said again replaces its earlier
+    /// saying instead of adding a line, so a wait is one line whose figure moves.
+    public static func noting(_ step: SwitchStep, in steps: [SwitchStep]) -> [SwitchStep] {
+        guard let last = steps.last, last.isSameStep(as: step) else { return steps + [step] }
+        return steps.dropLast() + [step]
     }
 }
 
@@ -104,6 +158,52 @@ public final class Switcher: @unchecked Sendable {
     private var legacyLockFD: Int32 {
         get { lockFDGuard.lock(); defer { lockFDGuard.unlock() }; return legacyLockFDStorage }
         set { lockFDGuard.lock(); legacyLockFDStorage = newValue; lockFDGuard.unlock() }
+    }
+
+    /// The user's way out of one wait for Claude. It opens when that wait has lasted long enough
+    /// to be offered (`SwitchStep.offersForceQuit`) and closes when the wait ends: a choice that
+    /// arrives at any other moment belonged to another wait, and is not taken.
+    private enum ForceQuitChoice { case closed, open, requested }
+    private let forceQuitGuard = NSLock()
+    private var forceQuitStorage = ForceQuitChoice.closed
+    /// Which wait this is, counted from the first: the screen asks about one wait and hands its
+    /// number back with the answer, so an answer cannot reach the wait after it.
+    private var forceQuitWaitNumber = 0
+    private var forceQuitRequested: Bool {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        return forceQuitStorage == .requested
+    }
+    private func beginForceQuitWait() {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        forceQuitWaitNumber += 1
+        forceQuitStorage = .closed
+    }
+    private func openForceQuit() {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        if forceQuitStorage == .closed { forceQuitStorage = .open }
+    }
+    private func closeForceQuit() {
+        forceQuitGuard.lock(); forceQuitStorage = .closed; forceQuitGuard.unlock()
+    }
+
+    /// Ends Claude without waiting any longer for it to quit. The user's choice, made while a
+    /// quit is being waited for; the app never makes it. What Claude had open is lost, and the
+    /// sign-in that was live is not saved from files Claude did not close itself.
+    /// `wait` is the wait the user was asked about (`forceQuitWait`, read before the question was
+    /// put). False when that wait is no longer the one offering the way out — it has ended, or
+    /// another has begun — and nothing is ended then.
+    @discardableResult
+    public func requestForceQuit(wait: Int) -> Bool {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        guard forceQuitStorage != .closed, wait == forceQuitWaitNumber else { return false }
+        forceQuitStorage = .requested
+        return true
+    }
+
+    /// The wait that is offering the way out now, by its number; nil when none is.
+    public var forceQuitWait: Int? {
+        forceQuitGuard.lock(); defer { forceQuitGuard.unlock() }
+        return forceQuitStorage == .closed ? nil : forceQuitWaitNumber
     }
 
     public init(
@@ -876,38 +976,123 @@ public final class Switcher: @unchecked Sendable {
         guard let main = processes.mainProcesses(in: procs).first else {
             return QuitOutcome(clean: !processes.anyClaudeNamedProcess())
         }
-        let tree = [main] + processes.descendants(of: main.pid, in: procs)
+        var tree = [main] + processes.descendants(of: main.pid, in: procs)
         let cursor = ClaudeLog.Cursor(log: log, now: { [clock] in clock.now() }, uptime: { [clock] in clock.uptime() })
         let t0 = clock.uptime()
+        // The way out belongs to one wait: a new one begins here, closed until it has lasted and
+        // closed again when it ends.
+        beginForceQuitWait()
+        defer { closeForceQuit() }
         _ = app.requestQuit(pid: main.pid)
         var sigtermSent = false
         var vetoed = false
+        var forcedAt: TimeInterval?
+        /// Claude itself was ended by force: whatever it had logged, it did not close its files.
+        var mainForced = false
+        var reportedSecond = -1
+        // A wait says how long it has lasted once a second: with a dialog to answer, or, past the
+        // grace an ordinary quit is given, without one. The way out opens with the saying that offers it.
+        func noteWait(dialog: Bool) {
+            let elapsed = clock.uptime() - t0
+            let second = Int(elapsed)
+            guard second != reportedSecond, dialog || elapsed > options.quitRequestGrace else { return }
+            reportedSecond = second
+            let step: SwitchStep = dialog ? .waitingForClaudeDialog(seconds: second) : .waitingForClaudeQuit(seconds: second)
+            if step.offersForceQuit { openForceQuit() }
+            progress(step)
+        }
         while table.all()?.contains(where: { $0.pid == main.pid && $0.startTime == main.startTime }) ?? true {
             cursor.poll()
             let elapsed = clock.uptime() - t0
-            if cursor.collected.contains(where: { $0.text.contains(ClaudeLog.vetoMarker) }) {
-                vetoed = true
-                progress(.waitingForClaudeDialog(seconds: Int(elapsed)))
+            if cursor.collected.contains(where: { $0.text.contains(ClaudeLog.vetoMarker) }) { vetoed = true }
+            noteWait(dialog: vetoed)
+            // The user's way out, once: Claude is ended without its leave — after one fresh look
+            // at the table. A pid that has gone to another program is left alone, it and what it
+            // started; what Claude started while it was waited for is part of Claude too.
+            if forcedAt == nil, forceQuitRequested, let now = table.all() {
+                forcedAt = clock.uptime()
+                if ClaudeProcesses.isSame(main, in: now) {
+                    tree += processes.descendants(of: main.pid, in: now).filter { !ClaudeProcesses.isSame($0, in: tree) }
+                    _ = app.forceQuit(pid: main.pid)
+                    mainForced = true
+                }
             }
             let handled = cursor.collected.contains { $0.text.contains(ClaudeLog.quitHandlerMarker) }
-            if !handled && !sigtermSent && elapsed > options.quitRequestGrace {
+            if forcedAt == nil && !handled && !sigtermSent && elapsed > options.quitRequestGrace {
                 _ = app.signalTerminate(pid: main.pid)
                 sigtermSent = true   // at most one signal, whatever kill(2) returned
             }
-            if elapsed > (vetoed ? options.quitVetoWait : options.quitTimeout) {
+            if let forcedAt {
+                // Ended by force and still listed: it is not waited for as a quit is.
+                if clock.uptime() - forcedAt > options.treeExitTimeout {
+                    throw SwitcherError.forcedQuitIncomplete(waitedSeconds: Int(elapsed))
+                }
+            } else if elapsed > (vetoed ? options.quitVetoWait : options.quitTimeout) {
                 throw vetoed ? SwitcherError.quitVetoed(waitedSeconds: Int(elapsed)) : SwitcherError.quitTimeout(waitedSeconds: Int(elapsed))
             }
             clock.sleep(options.pollInterval)
         }
-        let treeDeadline = clock.uptime() + options.treeExitTimeout
-        while !processes.blockingProcesses(snapshotTree: tree, now: table.all() ?? []).isEmpty || processes.anyClaudeNamedProcess() {
-            if clock.uptime() >= treeDeadline { throw SwitcherError.quitTimeout(waitedSeconds: Int(clock.uptime() - t0)) }
+        var treeDeadline = clock.uptime() + options.treeExitTimeout
+        // Each process of what Claude left, by the table's own identity: when it was asked to end,
+        // and whether it has been ended.
+        var askedAt: [(process: ProcInfo, uptime: TimeInterval)] = []
+        var ended: [ProcInfo] = []
+        while true {
+            // A table that cannot be read shows nothing gone and nobody to signal: it is read again.
+            let now = table.all()
+            let blocking = now.map { processes.blockingProcesses(snapshotTree: tree, now: $0) }
+            if let blocking, blocking.isEmpty, !processes.anyClaudeNamedProcess() { break }
+            // Still the same wait: said the same way, with the same way out.
+            noteWait(dialog: false)
+            if forcedAt == nil, forceQuitRequested {
+                forcedAt = clock.uptime()
+                treeDeadline = max(treeDeadline, clock.uptime() + options.treeExitTimeout)
+            }
+            // By the user's choice, what Claude left running (its helpers, its Code sessions and
+            // what they started) is not waited for either. It has no parent to end it: each is
+            // asked to end when it is first seen, and one that has not gone a few seconds after
+            // it was asked is ended, once.
+            if forcedAt != nil, let now, let still = blocking, !still.isEmpty {
+                // What those still running have started since they were listed — a server a Code
+                // session launched meanwhile, or as it was being asked to end — is theirs: it is
+                // looked for on every pass and ends with them, asked first like the rest, with
+                // seconds of its own however late it was seen.
+                var started: [ProcInfo] = []
+                for parent in still {
+                    started += processes.descendants(of: parent.pid, in: now)
+                        .filter { !ClaudeProcesses.isSame($0, in: tree) && !ClaudeProcesses.isSame($0, in: started) }
+                }
+                tree += started
+                let uptime = clock.uptime()
+                for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                    let asked = askedAt.first { ClaudeProcesses.isSame(process, in: [$0.process]) }?.uptime
+                    if asked == nil {
+                        askedAt.append((process, uptime))
+                        _ = app.signalTerminate(pid: process.pid)
+                    } else if let asked, uptime - asked >= options.forcedTreeGrace, !ClaudeProcesses.isSame(process, in: ended) {
+                        ended.append(process)
+                        _ = app.forceQuit(pid: process.pid)
+                    }
+                }
+            }
+            if clock.uptime() >= treeDeadline {
+                let waited = Int(clock.uptime() - t0)
+                throw forcedAt == nil ? SwitcherError.quitTimeout(waitedSeconds: waited)
+                    : SwitcherError.forcedQuitIncomplete(waitedSeconds: waited)
+            }
             clock.sleep(options.pollInterval)
         }
+        closeForceQuit()
         cursor.poll()
         // Clean = the app finished its quit cleanup. (Observed on 2.42304.0: `updaterRunningInstance` keeps the
         // old pid after a clean quit, so it is not a usable signal.)
-        let clean = cursor.collected.contains { line in ClaudeLog.cleanQuitMarkers.contains { line.text.contains($0) } }
+        // A Claude that was ended by force is not one that quit cleanly, even if it had said it was
+        // ready to: its sign-in is not saved from those files. (Claude that quit by itself and
+        // left something behind is clean; only what it left was ended.)
+        let clean = !mainForced
+            && cursor.collected.contains { line in ClaudeLog.cleanQuitMarkers.contains { line.text.contains($0) } }
+        // A wait that was said out loud is said to be over: the line on screen does not go on waiting.
+        if reportedSecond >= 0 { progress(.claudeQuit) }
         return QuitOutcome(clean: clean)
     }
 

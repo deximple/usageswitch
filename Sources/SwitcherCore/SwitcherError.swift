@@ -25,6 +25,9 @@ public enum SwitcherError: Error, Equatable, CustomStringConvertible {
     case claudeNotInstalled
     case quitVetoed(waitedSeconds: Int)
     case quitTimeout(waitedSeconds: Int)
+    /// The user ended Claude by force and part of it would not go. Said in its own words: after
+    /// a force quit "nothing was changed" is not true of Claude, only of the sign-in.
+    case forcedQuitIncomplete(waitedSeconds: Int)
     case claudeStartedDuringSwap
     case swapFailed(String)
     /// The switch was refused before anything changed, for a reason that is the whole message — the
@@ -71,6 +74,7 @@ public enum SwitcherError: Error, Equatable, CustomStringConvertible {
         case .claudeNotInstalled: return L10n.t(.errClaudeNotInstalled)
         case .quitVetoed(let s): return L10n.t(.errQuitVetoed, s)
         case .quitTimeout(let s): return L10n.t(.errQuitTimeout, s)
+        case .forcedQuitIncomplete(let s): return L10n.t(.errForcedQuitIncomplete, s)
         case .claudeStartedDuringSwap: return L10n.t(.errClaudeStartedDuringSwap)
         case .swapFailed(let r): return L10n.t(.errSwapFailed, r)
         case .swapBlocked(let r): return r
@@ -120,6 +124,7 @@ public enum SwitcherError: Error, Equatable, CustomStringConvertible {
         case .claudeNotInstalled: return "claude_not_installed"
         case .quitVetoed: return "quit_vetoed"
         case .quitTimeout: return "quit_timeout"
+        case .forcedQuitIncomplete: return "forced_quit_incomplete"
         case .claudeStartedDuringSwap: return "claude_started_during_swap"
         case .swapFailed, .swapBlocked: return "swap_failed"
         case .swapInterrupted: return "swap_interrupted"

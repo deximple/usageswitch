@@ -255,9 +255,11 @@ Forecasts are estimates from the readings already shown. The Guide only suggests
 Save each account's Claude Desktop sign-in once, then click **Switch** on any of them. A switch:
 
 1. asks first if Claude Code sessions are running (their history is kept);
-2. pauses anything that would relaunch Claude mid-switch, then quits Claude normally — never a force quit;
+2. pauses anything that would relaunch Claude mid-switch, then quits Claude normally. It never force-quits Claude on its own: if Claude still hasn't quit after 10 seconds, a **Force Quit Claude…** button appears, and that choice is yours — anything unsaved in Claude is lost and running Code sessions end;
 3. swaps the local sign-in, starts Claude, and confirms the account from Claude's log;
 4. rolls back to the previous account if any step fails.
+
+While a switch runs, the window shows the step it is at on one line; **Steps** opens the whole list.
 
 Your first switch makes a one-time backup of the original sign-in. Nothing is signed out on the server.
 **Sign in to another account** clears the sign-in on this Mac only, and only after saving the current one.

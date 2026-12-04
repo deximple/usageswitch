@@ -79,3 +79,10 @@ struct Rig {
 
     func cleanup() { sandbox.remove() }
 }
+
+extension Switcher {
+    /// The user's yes to the question the open wait is asking, as the screen gives it: taken
+    /// with that wait's number. False when no wait is offering the way out.
+    @discardableResult
+    func forceQuitNow() -> Bool { forceQuitWait.map { requestForceQuit(wait: $0) } ?? false }
+}

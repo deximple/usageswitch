@@ -277,6 +277,67 @@ struct StepsView: View {
     }
 }
 
+/// A switch on one line: while it runs, the step it is at; once it has ended, only the way to its
+/// steps. The whole list opens on request — a run has ten steps and a result that says how it
+/// ended, and the list is for the time something needs looking into.
+struct SwitchProgressView: View {
+    let steps: [SwitchStep]
+    let working: Bool
+    /// The wait for Claude has gone on: the user may end Claude themselves.
+    let offersForceQuit: Bool
+    let onForceQuit: () -> Void
+    @Binding var expanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if working, let current = steps.last {
+                    ProgressView().controlSize(.small).frame(width: 14, height: 14)
+                    Text(wrapping: current.title).font(Theme.caption).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if offersForceQuit {
+                        // The step's sentence gives way, not the button's name.
+                        Button(L10n.t(.uiForceQuit) + "…", action: onForceQuit)
+                            .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
+                            .fixedSize()
+                    }
+                }
+                disclosure.fixedSize()
+                if !working { Spacer(minLength: 0) }
+            }
+            if expanded {
+                StepsView(steps: steps, working: working).transition(.reveal)
+            }
+        }
+    }
+
+    /// One chevron that turns, as the Guide's does.
+    private var disclosure: some View {
+        Button {
+            withAnimation(Motion.animation(expanded ? .dismiss : .reveal, reduceMotion: reduceMotion)) {
+                expanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(L10n.t(.uiSteps))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+            .font(Theme.caption).foregroundStyle(Theme.inkMuted)
+            .frame(minHeight: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Named for what it opens, and said to be open or shut, as the Guide's is. The step the
+        // run is at is the line beside it; the list reads itself out where it stands.
+        .accessibilityValue(expanded ? L10n.t(.usageGuideExpandedA11y) : L10n.t(.usageGuideCollapsedA11y))
+    }
+}
+
 /// Live card while a "sign in to another account" run is pending: the waiting hint,
 /// or the freshly detected sign-in with save / back / dismiss actions.
 struct EnrollmentCard: View {
@@ -405,6 +466,8 @@ struct MainView: View {
     @ObservedObject var codex: CodexModel
     @ObservedObject var usage: UsageModel
     @ObservedObject var tabs: TabSelection
+    /// The steps of a switch are listed on request; a new run starts with them folded.
+    @State private var showsSteps = false
 
     private var providers: Set<UsageProvider> {
         if usage.isDemo { return Set(usage.installations.map { $0.provider }) }
@@ -457,6 +520,7 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 660, idealWidth: 700, minHeight: 640, idealHeight: 760)
+        .onChange(of: model.isBusy) { _, busy in if busy { showsSteps = false } }
         .modifier(WindowGlassChrome())
         .modifier(ConfirmationModifier(model: model))
         .modifier(RenameModifier(model: model))
@@ -520,7 +584,12 @@ struct MainView: View {
                                     }
                                     .font(Theme.caption)
                                 }
-                                if !model.steps.isEmpty { StepsView(steps: model.steps, working: model.isBusy) }
+                                if !model.steps.isEmpty {
+                                    SwitchProgressView(steps: model.steps, working: model.isBusy,
+                                                       offersForceQuit: model.offersForceQuit,
+                                                       onForceQuit: { model.confirmForceQuit() },
+                                                       expanded: $showsSteps)
+                                }
                             }
                             .transition(.reveal)
                         }
@@ -820,6 +889,10 @@ struct MenuView: View {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(last.title).font(Theme.caption).foregroundStyle(Theme.ink)
+                    }
+                    if model.offersForceQuit {
+                        Button(L10n.t(.uiForceQuit) + "…") { model.confirmForceQuit() }
+                            .buttonStyle(ActionButtonStyle(tint: Theme.quietMuted, prominent: false, small: true))
                     }
                 }
                 if let banner = model.banner { BannerView(banner: banner) }

@@ -21,6 +21,10 @@ final class SwitcherModel: ObservableObject {
     @Published private(set) var status: SwitcherStatus?
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var steps: [SwitchStep] = []
+    /// The running work is a switch: the one kind whose wait for Claude the user may cut short.
+    private var forceQuitAllowed = false
+    /// The user has already chosen to end Claude during this run.
+    @Published private(set) var forceQuitChosen = false
     @Published var banner: Banner?
     @Published var pendingConfirmation: PendingAction?
     /// The account whose name is being edited, and the edited text (kept here so every window shows the same).
@@ -133,6 +137,8 @@ final class SwitcherModel: ObservableObject {
         status = demo
         phase = demoPhase
         steps = demoSteps
+        // Demo screens can show the way out of a long wait; pressing it starts nothing.
+        forceQuitAllowed = demo != nil
         banner = demoBanner
         enrollment = demoEnrollment
         if demo == nil { expireSuggestionUrgentModeIfNeeded(now: Date()) }
@@ -386,9 +392,16 @@ final class SwitcherModel: ObservableObject {
         let switcher = self.switcher
         // Names for result banners, resolved now (masked like the rows) instead of echoing raw emails.
         let names = Dictionary((status?.accounts ?? []).map { ($0.id, Self.displayLabel($0)) }, uniquingKeysWith: { a, _ in a })
+        // Each step once: a wait that is said again every second stays one line (`SwitchProgress`).
         let report: @Sendable (SwitchStep) -> Void = { step in
-            Task { @MainActor in self.steps.append(step) }
+            Task { @MainActor in
+                // A choice belongs to the wait it was made in: the first step that is not a wait ends it.
+                if !step.isWaitForClaude { self.forceQuitChosen = false }
+                self.steps = SwitchProgress.noting(step, in: self.steps)
+            }
         }
+        if case .switchTo = kind { forceQuitAllowed = true } else { forceQuitAllowed = false }
+        forceQuitChosen = false
         Task.detached(priority: .userInitiated) {
             let outcome: Result<String, Error>
             var unnamedCapture: String?
@@ -459,6 +472,34 @@ final class SwitcherModel: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: - A quit that will not finish
+
+    /// A switch has been waiting for Claude to quit for a while: the user may end Claude
+    /// themselves (`SwitchStep.offersForceQuit`). Offered once per wait.
+    var offersForceQuit: Bool {
+        isBusy && forceQuitAllowed && !forceQuitChosen && steps.last?.offersForceQuit == true
+    }
+
+    /// Asks, and on a yes ends Claude without waiting any longer. Cancel is the default answer:
+    /// what Claude had open is lost, and the sign-in in use is not saved again.
+    func confirmForceQuit() {
+        guard offersForceQuit, !isDemo else { return }
+        // The wait the question is about. The answer goes to that wait and to no other: Claude
+        // may quit while the question stands, be started again by its updater, and be waited for anew.
+        guard let wait = switcher.forceQuitWait else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.t(.uiForceQuitTitle)
+        alert.informativeText = L10n.t(.uiForceQuitBody)
+        alert.addButton(withTitle: L10n.t(.uiCancel))   // first = default (Cancel)
+        alert.addButton(withTitle: L10n.t(.uiForceQuit))
+        NSApp.activate()
+        // Claude may have quit while the question stood: then there is nothing left to force.
+        guard alert.runModal() == .alertSecondButtonReturn, offersForceQuit else { return }
+        // Taken only while that wait still stands: the engine says whether it was.
+        forceQuitChosen = switcher.requestForceQuit(wait: wait)
     }
 
     // MARK: - Settings

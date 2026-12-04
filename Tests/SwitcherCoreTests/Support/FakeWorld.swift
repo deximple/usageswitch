@@ -14,6 +14,8 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         case ignore
         /// Process tree vanishes without the clean-quit log line.
         case unclean
+        /// Claude runs its quit cleanup and says it is ready to quit — and then does not go.
+        case hangsAfterCleanup
     }
 
     struct Agent { var plistPath: String; var loaded: Bool }
@@ -60,6 +62,15 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         var whenJournalApplied: (count: Int, action: (SwitcherEnvironment) -> Void)?
         /// Processes that survive their parent's exit (re-parented to launchd), e.g. a stuck MCP server.
         var immortal: Set<pid_t> = []
+        /// Processes that go on after a SIGTERM, and after a SIGKILL (stuck in the kernel).
+        var ignoresTerm: Set<pid_t> = []
+        var survivesKill: Set<pid_t> = []
+        /// Processes other than Claude's main one that were sent SIGTERM, and every pid sent SIGKILL, in order.
+        var termedPIDs: [pid_t] = []
+        var killedPIDs: [pid_t] = []
+        /// When each of those was first sent SIGTERM, and SIGKILL.
+        var termedAt: [pid_t: Date] = [:]
+        var killedAt: [pid_t: Date] = [:]
         var keepaliveInterval: TimeInterval = 30
         var lastKeepaliveTick: Date
         var agents: [String: Agent] = [:]
@@ -70,12 +81,17 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         var commands: [[String]] = []
         var quitRequests = 0
         var sigterms = 0
+        var forceQuits = 0
         var launches = 0
         var opened: [URL] = []
         var journalHadLabelAtBootout: [String: Bool] = [:]
         var claudeStartedDuringSwap = false
         /// Process-table reads fail (return nil) while set — models sysctl returning nothing (audit P3).
         var tableUnreadable = false
+        /// Runs before every process-table read: lets a test change the world between two reads
+        /// the engine makes at the same instant (a pid reused, one read failing). `scratch` is its to count in.
+        var tableReadHook: ((inout State) -> Void)?
+        var scratch: [String: Int] = [:]
         /// Claude reappears on the first table read after a new generation or backup dir
         /// exists — models a relaunch while a capture or backup was being copied (audit P3).
         var spawnClaudeWhenCopyingFiles = false
@@ -112,9 +128,22 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
     @discardableResult
     func spawnLingeringMCP() -> pid_t? {
         lock.lock(); defer { lock.unlock() }
-        guard let main = state.procs.first(where: { $0.path == env.claudeMainExecutable.path }) else { return nil }
-        let pid = Self.add(&state, ppid: main.pid, comm: "node", path: "/opt/fake/bin/node", at: state.now)
-        state.immortal.insert(pid)
+        return Self.spawnLingeringMCP(&state, env: env)
+    }
+
+    /// Something a process that is still running starts, from inside a scheduled event: a
+    /// server a Code session launches. It outlives its parent, as such things do.
+    static func spawnChild(_ s: inout State, of parent: pid_t) -> pid_t {
+        let pid = add(&s, ppid: parent, comm: "server", path: "/opt/fake/bin/server", at: s.now)
+        s.immortal.insert(pid)
+        return pid
+    }
+
+    /// The same, from inside a scheduled event: Claude starts it while it is being waited for.
+    static func spawnLingeringMCP(_ s: inout State, env: SwitcherEnvironment) -> pid_t? {
+        guard let main = s.procs.first(where: { $0.path == env.claudeMainExecutable.path }) else { return nil }
+        let pid = add(&s, ppid: main.pid, comm: "node", path: "/opt/fake/bin/node", at: s.now)
+        s.immortal.insert(pid)
         return pid
     }
 
@@ -152,6 +181,7 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
 
     func all() -> [ProcInfo]? {
         lock.lock(); defer { lock.unlock() }
+        if let hook = state.tableReadHook { hook(&state) }
         if state.tableUnreadable { return nil }
         if let n = state.spawnClaudeWhenJournalApplied, Self.journalApplied(env) >= n, !Self.claudeNamed(state) {
             state.spawnClaudeWhenJournalApplied = nil
@@ -203,15 +233,43 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
             break
         case .unclean:
             Self.killTree(&state, env: env, keepCrashpad: false)
+        case .hangsAfterCleanup:
+            Self.appendLog(&state, env: env, at: state.now, LogFixture.quitHandler)
+            Self.appendLog(&state, env: env, at: state.now, LogFixture.quitCleanupStart)
+            Self.appendLog(&state, env: env, at: state.now, state.cleanQuitText)
         }
         return true
     }
 
+    /// SIGTERM. To Claude's main process it is counted in `sigterms` and starts a quit when
+    /// `sigtermQuits`; any other process is listed in `termedPIDs` and goes unless it ignores it.
     func signalTerminate(pid: pid_t) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        if let target = state.procs.first(where: { $0.pid == pid }), target.path != env.claudeMainExecutable.path {
+            state.termedPIDs.append(pid)
+            if state.termedAt[pid] == nil { state.termedAt[pid] = state.now }
+            if !state.ignoresTerm.contains(pid) { state.procs.removeAll { $0.pid == pid } }
+            return true
+        }
         state.sigterms += 1
         if state.sigtermQuits { Self.beginQuit(&state, env: env, at: state.now) }
         return state.sigtermResult
+    }
+
+    /// SIGKILL: the main process takes its tree with it and logs nothing; any other process just
+    /// goes — unless it is one that survives even that.
+    func forceQuit(pid: pid_t) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        state.forceQuits += 1
+        state.killedPIDs.append(pid)
+        if state.killedAt[pid] == nil { state.killedAt[pid] = state.now }
+        guard let target = state.procs.first(where: { $0.pid == pid }) else { return false }
+        if target.path == env.claudeMainExecutable.path {
+            Self.killTree(&state, env: env, keepCrashpad: false)
+        } else if !state.survivesKill.contains(pid) {
+            state.procs.removeAll { $0.pid == pid }
+        }
+        return true
     }
 
     func launch(appURL: URL) throws {

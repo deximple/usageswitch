@@ -254,9 +254,11 @@ Las previsiones son estimaciones a partir de las lecturas que ya se muestran. La
 Guarde el inicio de sesión de Claude Desktop de cada cuenta una vez y luego haga clic en **Cambiar** en cualquiera de ellas. Un cambio:
 
 1. pregunta primero si hay sesiones de Claude Code en marcha (su historial se conserva);
-2. pausa todo lo que relanzaría Claude durante el cambio, y luego cierra Claude con normalidad — nunca un cierre forzado;
+2. pausa todo lo que relanzaría Claude durante el cambio, y luego cierra Claude con normalidad. Nunca fuerza la salida de Claude por su cuenta: si Claude sigue sin cerrarse tras 10 segundos, aparece el botón **Forzar salida de Claude…**, y esa decisión es suya — lo que no esté guardado en Claude se pierde y las sesiones de Code en curso terminan;
 3. intercambia el inicio de sesión local, arranca Claude y confirma la cuenta desde su registro;
 4. revierte a la cuenta anterior si algún paso falla.
+
+Mientras dura un cambio, la ventana muestra en una línea el paso en curso; **Pasos** abre la lista completa.
 
 Su primer cambio crea una copia de seguridad única del inicio de sesión original. Nada se cierra sesión en el servidor.
 **Iniciar sesión con otra cuenta** borra el inicio de sesión solo en este Mac, y solo después de guardar el actual.
