@@ -68,6 +68,9 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         /// Processes other than Claude's main one that were sent SIGTERM, and every pid sent SIGKILL, in order.
         var termedPIDs: [pid_t] = []
         var killedPIDs: [pid_t] = []
+        /// When each of those was first sent SIGTERM, and SIGKILL.
+        var termedAt: [pid_t: Date] = [:]
+        var killedAt: [pid_t: Date] = [:]
         var keepaliveInterval: TimeInterval = 30
         var lastKeepaliveTick: Date
         var agents: [String: Agent] = [:]
@@ -244,6 +247,7 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         lock.lock(); defer { lock.unlock() }
         if let target = state.procs.first(where: { $0.pid == pid }), target.path != env.claudeMainExecutable.path {
             state.termedPIDs.append(pid)
+            if state.termedAt[pid] == nil { state.termedAt[pid] = state.now }
             if !state.ignoresTerm.contains(pid) { state.procs.removeAll { $0.pid == pid } }
             return true
         }
@@ -258,6 +262,7 @@ final class FakeWorld: ProcessTable, ClaudeAppControl, CommandRunner, Clock, @un
         lock.lock(); defer { lock.unlock() }
         state.forceQuits += 1
         state.killedPIDs.append(pid)
+        if state.killedAt[pid] == nil { state.killedAt[pid] = state.now }
         guard let target = state.procs.first(where: { $0.pid == pid }) else { return false }
         if target.path == env.claudeMainExecutable.path {
             Self.killTree(&state, env: env, keepCrashpad: false)

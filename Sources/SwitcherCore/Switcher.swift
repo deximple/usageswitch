@@ -9,8 +9,8 @@ public struct SwitcherOptions: Sendable {
     /// Wait after Claude vetoed the quit ("Claude is still working" dialog).
     public var quitVetoWait: TimeInterval = 600
     public var treeExitTimeout: TimeInterval = 30
-    /// After a force quit, what Claude left running is asked to end (SIGTERM) and given this
-    /// long before it is ended (SIGKILL).
+    /// After a force quit, each process Claude left running is asked to end (SIGTERM) when it is
+    /// first seen, and given this long from then before it is ended (SIGKILL).
     public var forcedTreeGrace: TimeInterval = 3
     public var launchVerifyTimeout: TimeInterval = 60
     public var settle: TimeInterval = 20
@@ -1033,8 +1033,10 @@ public final class Switcher: @unchecked Sendable {
             clock.sleep(options.pollInterval)
         }
         var treeDeadline = clock.uptime() + options.treeExitTimeout
-        var treeAskedAt: TimeInterval?
-        var treeEnded = false
+        // Each process of what Claude left, by the table's own identity: when it was asked to end,
+        // and whether it has been ended.
+        var askedAt: [(process: ProcInfo, uptime: TimeInterval)] = []
+        var ended: [ProcInfo] = []
         while true {
             // A table that cannot be read shows nothing gone and nobody to signal: it is read again.
             let now = table.all()
@@ -1047,32 +1049,29 @@ public final class Switcher: @unchecked Sendable {
                 treeDeadline = max(treeDeadline, clock.uptime() + options.treeExitTimeout)
             }
             // By the user's choice, what Claude left running (its helpers, its Code sessions and
-            // what they started) is not waited for either. It has no parent to end it: it is
-            // asked to end, and what has not gone a few seconds later is ended, once.
+            // what they started) is not waited for either. It has no parent to end it: each is
+            // asked to end when it is first seen, and one that has not gone a few seconds after
+            // it was asked is ended, once.
             if forcedAt != nil, let now, let still = blocking, !still.isEmpty {
                 // What those still running have started since they were listed — a server a Code
                 // session launched meanwhile, or as it was being asked to end — is theirs: it is
-                // looked for on every pass and ends with them.
+                // looked for on every pass and ends with them, asked first like the rest, with
+                // seconds of its own however late it was seen.
                 var started: [ProcInfo] = []
                 for parent in still {
                     started += processes.descendants(of: parent.pid, in: now)
                         .filter { !ClaudeProcesses.isSame($0, in: tree) && !ClaudeProcesses.isSame($0, in: started) }
                 }
                 tree += started
-                if treeAskedAt == nil {
-                    treeAskedAt = clock.uptime()
-                    for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                let uptime = clock.uptime()
+                for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                    let asked = askedAt.first { ClaudeProcesses.isSame(process, in: [$0.process]) }?.uptime
+                    if asked == nil {
+                        askedAt.append((process, uptime))
                         _ = app.signalTerminate(pid: process.pid)
-                    }
-                } else if !treeEnded, let asked = treeAskedAt, clock.uptime() - asked >= options.forcedTreeGrace {
-                    treeEnded = true
-                    for process in processes.blockingProcesses(snapshotTree: tree, now: now) {
+                    } else if let asked, uptime - asked >= options.forcedTreeGrace, !ClaudeProcesses.isSame(process, in: ended) {
+                        ended.append(process)
                         _ = app.forceQuit(pid: process.pid)
-                    }
-                } else if !treeEnded {
-                    // Seen after the others were asked: asked now, with what is left of their seconds.
-                    for process in processes.blockingProcesses(snapshotTree: started, now: now) {
-                        _ = app.signalTerminate(pid: process.pid)
                     }
                 }
             }

@@ -239,6 +239,47 @@ struct ForceQuitTests {
         #expect(rig.world.read { $0.termedPIDs } == [session, started])
         #expect(rig.world.read { $0.killedPIDs } == [main, session, started])
         #expect(rig.world.read { s in !s.procs.contains { $0.pid == started } })
+        // It is given its own few seconds from when it was asked, not what was left of the session's.
+        let asked = try #require(rig.world.read { $0.termedAt[started] })
+        let ended = try #require(rig.world.read { $0.killedAt[started] })
+        #expect(ended.timeIntervalSince(asked) >= rig.switcher.options.forcedTreeGrace)
+    }
+
+    /// A server first seen on the very look at which the session's few seconds run out is asked
+    /// to end, as the session was, before anything harder: one that goes when asked is never
+    /// ended the hard way, and one that does not is given its own few seconds, then ended.
+    @Test(arguments: [true, false])
+    func whatIsFirstSeenAsTheOthersSecondsRunOutIsAskedFirst(goesWhenAsked: Bool) throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        let main = try #require(rig.world.mainPID)
+        let session = try #require(rig.world.spawnLingeringMCP())
+        let grace = rig.switcher.options.forcedTreeGrace
+        rig.world.update { state in
+            state.quitMode = .veto(allowAfter: nil)
+            state.ignoresTerm = [session]
+            FakeWorld.schedule(&state, at: state.now.addingTimeInterval(30)) { _, _ in rig.switcher.forceQuitNow() }
+            // The look at which the session's seconds run out finds the server there.
+            state.tableReadHook = { s in
+                guard s.scratch["server"] == nil, let asked = s.termedAt[session],
+                      s.now.timeIntervalSince(asked) >= grace else { return }
+                let pid = FakeWorld.spawnChild(&s, of: session)
+                if !goesWhenAsked { s.ignoresTerm.insert(pid) }
+                s.scratch["server"] = Int(pid)
+            }
+        }
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false)
+        #expect(result.outcome == "switched")
+        let server = pid_t(try #require(rig.world.read { $0.scratch["server"] }))
+        #expect(rig.world.read { $0.termedPIDs } == [session, server])
+        #expect(rig.world.read { s in !s.procs.contains { $0.pid == server } })
+        if goesWhenAsked {
+            #expect(rig.world.read { $0.killedPIDs } == [main, session])
+        } else {
+            #expect(rig.world.read { $0.killedPIDs } == [main, session, server])
+            let asked = try #require(rig.world.read { $0.termedAt[server] })
+            let ended = try #require(rig.world.read { $0.killedAt[server] })
+            #expect(ended.timeIntervalSince(asked) >= grace)
+        }
     }
 
     /// The process that was snapshotted is the one with its pid and its start time. A pid that
