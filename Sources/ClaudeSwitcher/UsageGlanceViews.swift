@@ -44,11 +44,22 @@ struct UsageGlanceList: View {
         let line = HStack(spacing: Theme.providerIconGap) {
             ProviderIcon(provider: tool.provider, size: Theme.providerIcon)
                 .frame(width: Theme.providerIcon, height: Theme.providerIcon)
-            Text(UsageText.providerName(tool.provider))
+            // Name and word keep one gap between them, as on an account's line. The word is never
+            // cut, and the name has first claim on the room it leaves (without the priority the
+            // stack offered the name half). Where the whole name does not fit, the short one stands
+            // rather than a cut "Grok Build (Cur…"; VoiceOver always hears the whole name.
+            HStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    Text(UsageText.providerName(tool.provider))
+                    Text(UsageText.providerShortName(tool.provider))
+                }
                 .font(Theme.title).foregroundStyle(Theme.ink)
                 .lineLimit(1)
-            Spacer(minLength: Look.gap)
-            if let word = only?.word { UsageGlanceWordLabel(word: word, help: only?.wordHelp) }
+                .layoutPriority(1)
+                .accessibilityLabel(Text(UsageText.providerName(tool.provider)))
+                Spacer(minLength: Look.gap)
+                if let word = only?.word { UsageGlanceWordLabel(word: word, help: only?.wordHelp) }
+            }
         }
         if let only {
             Button { AppDelegate.shared?.showUsageDetail(id: only.id) } label: { line.contentShape(Rectangle()) }

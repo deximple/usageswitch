@@ -6,7 +6,7 @@
 
 **See how much AI usage you have left. Switch accounts when you choose.**
 
-A native macOS menu-bar app for people who work across Claude, Codex, Cursor and other AI coding tools —
+A native macOS menu-bar app for people who work across Claude, Codex, Grok Build (Cursor) and other AI coding tools —
 often with more than one account each.
 
 [![Latest release](https://img.shields.io/github/v/release/deximple/usageswitch?style=flat-square&label=release&color=111)](https://github.com/deximple/usageswitch/releases/latest)
@@ -94,7 +94,7 @@ If a list is empty, that tool isn't signed in yet — see [Status messages](#whe
 
 ### 2. Turn on the tools you use (optional)
 
-Cursor, Grok, Gemini, Antigravity, Devin, OpenCode Go and GitHub Copilot are **off by default**. For each one you use:
+Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode Go and GitHub Copilot are **off by default**. For each one you use:
 
 - click **Connect usage** on its row, or open **⚙︎ › Usage Connections**;
 - read the dialog — it says exactly what is read and where requests go;
@@ -181,7 +181,7 @@ A row without numbers always says why. Here is what each message means and what 
 | **Claude Code** | Session (5 h), weekly, and per-model weekly limits | The `claude` CLI's `/usage`. With saved Claude accounts, also `claude auth status`: when it names one of them, the default CLI is shown on that account's row, not on a row of its own | Automatic |
 | **Saved Claude Desktop accounts** | Same as Claude Code | A Claude Code profile you link (`claude auth status`, then `/usage`) | Per account, in **Details** |
 | **Codex** | Session and weekly limits, per ChatGPT account, plus any limit resets the account holds | `codex app-server` | Automatic |
-| **Cursor** | Monthly total, plus *Cursor Models* and *Other Models* | Cursor's usage API, using the `cursor-agent` sign-in | ⚙︎ › Usage Connections |
+| **Grok Build (Cursor)** | Monthly total, plus *Cursor Models* and *Other Models* | Cursor's usage API, using the `cursor-agent` sign-in | ⚙︎ › Usage Connections |
 | **Grok** | Weekly limit | The Grok CLI's usage endpoint | ⚙︎ › Usage Connections |
 | **Gemini** | Per-model input and output limits | Gemini Code Assist quota, using the Gemini CLI sign-in | ⚙︎ › Usage Connections |
 | **Antigravity** | Model-group limits (for example *Gemini Models*) | `agy`'s `/usage` screen, plus a read-only quota API on every refresh (also the fallback when the screen can't be read) | ⚙︎ › Usage Connections |
@@ -200,7 +200,7 @@ Every optional connection reads the tool's own local sign-in, keeps it in memory
 
 | Tool | Local sign-in it reads | Host it contacts | Notes |
 |---|---|---|---|
-| Cursor | Cursor's Keychain entry, then `~/.cursor/auth.json` | `api2.cursor.sh` | One request per refresh. When the stored token has expired, UsageSwitch first runs `cursor-agent status` once so cursor-agent can renew its own sign-in; a token that is still expired sends no request. A browser `cursor-agent login` lasts about 60 days; an API-key sign-in about an hour. Grok Bot and on-demand spending are not read. |
+| Grok Build (Cursor) | Cursor's Keychain entry, then `~/.cursor/auth.json` | `api2.cursor.sh` | One request per refresh. When the stored token has expired, UsageSwitch first runs `cursor-agent status` once so cursor-agent can renew its own sign-in; a token that is still expired sends no request. A browser `cursor-agent login` lasts about 60 days; an API-key sign-in about an hour. Grok Bot and on-demand spending are not read. |
 | Grok | The Grok CLI sign-in file | `cli-chat-proxy.grok.com` | Experimental. |
 | Gemini | Gemini CLI's Keychain item, then `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | If the access token has expired, UsageSwitch uses the stored refresh token with the installed Gemini CLI's own sign-in client to get a temporary token held only in memory. It never writes anything back. Up to three requests per refresh. |
 | Antigravity | `agy` itself, run in a hidden terminal from your home folder (at most every 9 minutes); agy's Keychain item (or `~/.gemini/jetski-standalone-oauth-token` when the Keychain has none), read on every refresh | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy` starts with its normal settings, including any MCP servers you set up. UsageSwitch never answers agy's prompts. macOS may ask once to allow Keychain access. |
@@ -231,7 +231,7 @@ Click **Guide** above the list to open it. A small dot next to it means a sugges
 - **Why this suggestion** — fold it open to see up to four accounts the suggestion was weighed against (the limit in the way, the share left, when it resets) and the accounts **Left out**: at the warning level, likely to run out before the reset, or waiting for a new reading.
 - **Looking ahead** — from each limit's pace (the recent one when two readings line up, else its average so far), the Guide lists up to three accounts that may run out before they reset, soonest first. Nothing is projected before 15 % of a limit's window has passed. A limit about to reset counts the share that would otherwise lapse unused, so 60 % left three hours before a weekly reset ranks above 70 % left for six more days. For the suggested account it adds *Spread evenly, about 15% a day lasts to the reset*.
 - **A lighter option** — when an account is on course to run out and its logs show what it mostly ran in the last day, the Guide names a lighter model or effort from the same maker (*lighter option: …*). It points a direction, not a saving.
-- **When nothing has room** — the Guide says *No account has room right now.* and which limit frees up first. Tools it can't rank (Cursor, Devin, Copilot, Antigravity) that still have room are listed as *Not ranked, but has room*, two at most.
+- **When nothing has room** — the Guide says *No account has room right now.* and which limit frees up first. Tools it can't rank (Grok Build (Cursor), Devin, Copilot, Antigravity) that still have room are listed as *Not ranked, but has room*, two at most.
 - **Limit resets** — a used-up Codex account that holds a limit reset is pointed out (*you could use one yourself*), and so is a reset that expires within two days.
 
 Forecasts are estimates from the readings already shown. The Guide only suggests: it never switches, signs in or uses a limit reset. To act on it, you switch yourself.
@@ -309,7 +309,7 @@ Everything lives in the **⚙︎** menu.
 flowchart LR
     A["Find tools<br/>installed on this Mac"] --> B{"Optional<br/>tool?"}
     B -- "Claude Code, Codex" --> D
-    B -- "Cursor, Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["You turn it on<br/>(⚙︎ › Usage Connections)"]
+    B -- "Grok Build (Cursor), Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["You turn it on<br/>(⚙︎ › Usage Connections)"]
     C --> D["Read-only usage request<br/>through the tool's own sign-in"]
     D --> E["Keep only limits and plan<br/>mask emails, drop raw replies"]
     E --> F["Menu · Details<br/>--cli usage"]
@@ -426,7 +426,7 @@ No. UsageSwitch sends no model requests. It asks each tool for its usage through
 <details>
 <summary><b>A tool I use isn't in the list.</b></summary>
 
-UsageSwitch lists a tool only when it finds the tool's command-line program on your `PATH` (or in the usual npm, bun and Volta folders), or its app in `/Applications` or `~/Applications`. Cursor, Grok, Gemini, Antigravity, Devin, OpenCode and GitHub Copilot then also need **⚙︎ › Usage Connections**.
+UsageSwitch lists a tool only when it finds the tool's command-line program on your `PATH` (or in the usual npm, bun and Volta folders), or its app in `/Applications` or `~/Applications`. Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode and GitHub Copilot then also need **⚙︎ › Usage Connections**.
 
 </details>
 
@@ -438,7 +438,7 @@ Claude Desktop sign-ins don't expose usage. Link a Claude Code profile signed in
 </details>
 
 <details>
-<summary><b>Cursor keeps saying the sign-in expired.</b></summary>
+<summary><b>Grok Build (Cursor) keeps saying the sign-in expired.</b></summary>
 
 UsageSwitch uses the sign-in that `cursor-agent` stores. It never renews the token itself; when the stored one has expired it runs `cursor-agent status` once so cursor-agent can renew its own sign-in. A browser `cursor-agent login` lasts about 60 days, while an API-key sign-in lasts about an hour. Run `cursor-agent login` and pick the browser sign-in. The row's **Details** has a **Sign In in Terminal** button that runs it for you.
 
@@ -505,7 +505,7 @@ Issues and pull requests are welcome. Changes are listed in [CHANGELOG.md](CHANG
 
 ## Acknowledgments
 
-An independent open-source project — not affiliated with or endorsed by Anthropic, OpenAI, Anysphere (Cursor), xAI, Google, Cognition (Devin), GitHub or SST (OpenCode). Product names belong to their owners.
+An independent open-source project — not affiliated with or endorsed by Anthropic, OpenAI, Anysphere (Grok Build, Cursor), xAI, Google, Cognition (Devin), GitHub or SST (OpenCode). Product names belong to their owners.
 Related community projects: [CodexBar](https://github.com/steipete/CodexBar), [claudepot-app](https://github.com/xiaolai/claudepot-app), [claude-desktop-accounts](https://github.com/5eanxlee/claude-desktop-accounts), [Swivel](https://github.com/jspanji/Swivel), [claude-graft](https://github.com/aaditya-v-more/claude-graft).
 
 ## License

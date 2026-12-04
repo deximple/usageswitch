@@ -30,7 +30,7 @@ compared. The report's first line says which. `--out <folder>` writes the report
 A tool that isn't installed is left out. A read that settles nothing (signed out, timed out, offline)
 is marked `look` or `skipped` and does not fail the run, unless nothing at all was compared (exit 3).
 
-Cursor, Grok, Gemini, Antigravity, Devin, OpenCode and Copilot usage are **not** read. The app reads
+Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode and Copilot usage are **not** read. The app reads
 those with a stored sign-in token, after you connect them; this tool never opens a credential, so it
 only lists them as not checked.
 

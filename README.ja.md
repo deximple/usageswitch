@@ -6,7 +6,7 @@
 
 **AI の残りの使用量が一目でわかる。アカウントの切り替えはあなたの判断で。**
 
-Claude、Codex、Cursor などの AI コーディングツールを — しばしば複数のアカウントで — 使う人のための、ネイティブ macOS メニューバーアプリです。
+Claude、Codex、Grok Build (Cursor) などの AI コーディングツールを — しばしば複数のアカウントで — 使う人のための、ネイティブ macOS メニューバーアプリです。
 
 [![最新リリース](https://img.shields.io/github/v/release/deximple/usageswitch?style=flat-square&label=release&color=111)](https://github.com/deximple/usageswitch/releases/latest)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-111?style=flat-square&logo=apple&logoColor=white)
@@ -93,7 +93,7 @@ Claude、Codex、Cursor などの AI コーディングツールを — しば�
 
 ### 2. 使うツールをオンにする（任意）
 
-Cursor、Grok、Gemini、Antigravity、Devin、OpenCode Go、GitHub Copilot は**デフォルトでオフ**です。使うものごとに：
+Grok Build (Cursor)、Grok、Gemini、Antigravity、Devin、OpenCode Go、GitHub Copilot は**デフォルトでオフ**です。使うものごとに：
 
 - その行の**使用量を接続**をクリック、または **⚙︎ › 使用量の接続** を開きます、
 - ダイアログを読みます — 何を読み取り、どこへリクエストを送るかが正確に書かれています。
@@ -180,7 +180,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 | **Claude Code** | セッション（5 時間）、週間、モデル別週間の上限 | `claude` CLI の `/usage`。保存済みの Claude アカウントがあるときは `claude auth status` も実行し、その答えが保存済みアカウントのどれかなら、デフォルトの CLI を別の行にせず、そのアカウントの行にまとめて表示します | 自動 |
 | **保存済み Claude Desktop アカウント** | Claude Code と同じ | リンクした Claude Code プロファイル（`claude auth status`、続いて `/usage`） | アカウントごとに**詳細**で |
 | **Codex** | セッションと週間の上限、ChatGPT アカウント別、アカウントが持つ上限リセットチケット | `codex app-server` | 自動 |
-| **Cursor** | 月次合計に加え *Cursor Models* と *Other Models* | Cursor の使用量 API、`cursor-agent` のサインインを使用 | ⚙︎ › 使用量の接続 |
+| **Grok Build (Cursor)** | 月次合計に加え *Cursor Models* と *Other Models* | Cursor の使用量 API、`cursor-agent` のサインインを使用 | ⚙︎ › 使用量の接続 |
 | **Grok** | 週間の上限 | Grok CLI の使用量エンドポイント | ⚙︎ › 使用量の接続 |
 | **Gemini** | モデル別の入出力上限 | Gemini Code Assist クォータ、Gemini CLI のサインインを使用 | ⚙︎ › 使用量の接続 |
 | **Antigravity** | モデルグループの上限（例：*Gemini Models*） | `agy` の `/usage` 画面と、更新のたびに呼び出す読み取り専用クォータ API（画面を読み取れない場合はこの値を表示） | ⚙︎ › 使用量の接続 |
@@ -199,7 +199,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 
 | ツール | 読み取るローカルサインイン | 接続するホスト | 補足 |
 |---|---|---|---|
-| Cursor | Cursor のキーチェーン項目、続いて `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
+| Grok Build (Cursor) | Cursor のキーチェーン項目、続いて `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
 | Grok | Grok CLI のサインインファイル | `cli-chat-proxy.grok.com` | 実験的。 |
 | Gemini | Gemini CLI のキーチェーン項目、続いて `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
 | Antigravity | ホームフォルダから隠しターミナルで実行される `agy` 自体（最大 9 分ごと）。agy のキーチェーン項目（キーチェーンにない場合は `~/.gemini/jetski-standalone-oauth-token`）を更新のたびに読み取ります | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy` は通常の設定で起動し、設定済みの MCP サーバーも含みます。UsageSwitch は agy のプロンプトに答えません。macOS がキーチェーンアクセスを一度尋ねることがあります。 |
@@ -230,7 +230,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 - **提案の根拠** — 開くと、提案と比べたアカウントを最大 4 つ（妨げになっている上限、残りの割合、リセット時刻）と、**対象外**のアカウント（警告レベルに達した、リセット前に尽きそう、新しい読み取り待ち）を表示します。
 - **先の見通し** — 各上限のペース（2 回の読み取りがそろえば直近のペース、なければこれまでの平均）から、リセット前に尽きる可能性のあるアカウントを早い順に最大 3 つ示します。上限の期間の 15% が過ぎるまでは予測しません。まもなくリセットされる上限は、使わなければ消える分を加えて評価するので、週間リセット 3 時間前に残り 60% のアカウントが、あと 6 日ある残り 70% のアカウントより上になります。提案したアカウントには *均等に使えば1日あたり約15%でリセットまで持ちます* のような行が付きます。
 - **より軽い組み合わせ** — 尽きそうなアカウントのログに直近 1 日で主に使ったモデルがあれば、同じメーカーのより軽いモデルや作業量を示します（*より軽い組み合わせ: …*）。方向を示すだけで、節約量は約束しません。
-- **余裕のあるアカウントがないとき** — *いま余裕のあるアカウントはありません。* と、最初に回復する上限を示します。順位付けできないツール（Cursor、Devin、Copilot、Antigravity）で余裕のあるものは *順位付けの対象外ですが余裕あり* として最大 2 つ表示します。
+- **余裕のあるアカウントがないとき** — *いま余裕のあるアカウントはありません。* と、最初に回復する上限を示します。順位付けできないツール（Grok Build (Cursor)、Devin、Copilot、Antigravity）で余裕のあるものは *順位付けの対象外ですが余裕あり* として最大 2 つ表示します。
 - **リセットチケット** — 上限を使い切った Codex アカウントがリセットチケットを持っていれば知らせ（*ご自身で使えます*）、2 日以内に期限が来るチケットも知らせます。
 
 見通しは表示中の読み取りからの推定です。ガイドは提案するだけで、切り替え・サインイン・リセットチケットの使用はしません。実行はあなた自身が切り替えます。
@@ -308,7 +308,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 flowchart LR
     A["この Mac にインストール<br/>されたツールを探す"] --> B{"任意の<br/>ツール?"}
     B -- "Claude Code, Codex" --> D
-    B -- "Cursor, Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["あなたがオンにする<br/>(⚙︎ › 使用量の接続)"]
+    B -- "Grok Build (Cursor), Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["あなたがオンにする<br/>(⚙︎ › 使用量の接続)"]
     C --> D["ツール自身のサインイン経由の<br/>読み取り専用使用量リクエスト"]
     D --> E["上限とプランだけを保持<br/>メールは伏せ字、生の応答は捨てる"]
     E --> F["メニュー · 詳細<br/>--cli usage"]
@@ -425,7 +425,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 <details>
 <summary><b>使っているツールがリストにありません。</b></summary>
 
-UsageSwitch は、そのツールのコマンドラインプログラムを `PATH`（または `~/.local/bin`、一般的な npm・bun・Volta のフォルダ、`/opt/homebrew/bin`、`/usr/local/bin`）で見つけたとき、またはそのアプリが `/Applications` / `~/Applications` にあるときだけ表示します。Cursor、Grok、Gemini、Antigravity、Devin、OpenCode、GitHub Copilot はさらに **⚙︎ › 使用量の接続** が必要です。
+UsageSwitch は、そのツールのコマンドラインプログラムを `PATH`（または `~/.local/bin`、一般的な npm・bun・Volta のフォルダ、`/opt/homebrew/bin`、`/usr/local/bin`）で見つけたとき、またはそのアプリが `/Applications` / `~/Applications` にあるときだけ表示します。Grok Build (Cursor)、Grok、Gemini、Antigravity、Devin、OpenCode、GitHub Copilot はさらに **⚙︎ › 使用量の接続** が必要です。
 
 </details>
 
@@ -437,7 +437,7 @@ Claude Desktop のサインインは使用量を公開しません。同じア�
 </details>
 
 <details>
-<summary><b>Cursor がサインイン期限切れと言い続けます。</b></summary>
+<summary><b>Grok Build (Cursor) がサインイン期限切れと言い続けます。</b></summary>
 
 UsageSwitch は `cursor-agent` が保存するサインインを使います。トークンを自分で更新することはなく、保存されたトークンが期限切れのときは `cursor-agent status` を一度実行して、cursor-agent 自身にサインインを更新させます。ブラウザの `cursor-agent login` は約 60 日持ち、API キーサインインは約 1 時間です。`cursor-agent login` を実行してブラウザサインインを選んでください。行の**詳細**にある**ターミナルでサインイン**ボタンが、このコマンドを代わりに実行します。
 
@@ -504,7 +504,7 @@ build/UsageSwitch.app/Contents/MacOS/UsageSwitch --ui-fixture usage-seven
 
 ## 謝辞
 
-独立したオープンソースプロジェクト — Anthropic、OpenAI、Anysphere（Cursor）、xAI、Google、Cognition（Devin）、GitHub、SST（OpenCode）とは提携・承認関係はありません。製品名はそれぞれの所有者に帰属します。
+独立したオープンソースプロジェクト — Anthropic、OpenAI、Anysphere（Grok Build、Cursor）、xAI、Google、Cognition（Devin）、GitHub、SST（OpenCode）とは提携・承認関係はありません。製品名はそれぞれの所有者に帰属します。
 関連するコミュニティプロジェクト：[CodexBar](https://github.com/steipete/CodexBar)、[claudepot-app](https://github.com/xiaolai/claudepot-app)、[claude-desktop-accounts](https://github.com/5eanxlee/claude-desktop-accounts)、[Swivel](https://github.com/jspanji/Swivel)、[claude-graft](https://github.com/aaditya-v-more/claude-graft)。
 
 ## ライセンス

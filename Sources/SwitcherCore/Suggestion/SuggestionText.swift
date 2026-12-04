@@ -139,7 +139,7 @@ public enum SuggestionText {
         }
     }
 
-    /// "Not ranked, but has room: Cursor · Cursor sign-in — Monthly 70% left · resets in 12d".
+    /// "Not ranked, but has room: Grok Build (Cursor) · Cursor sign-in — Monthly 70% left · resets in 12d".
     public static func otherToolLines(_ tools: [SuggestionOutlook.OtherTool], usages: [AccountUsage],
                                       now: Date, label: (AccountUsage) -> String) -> [String] {
         tools.compactMap { tool in

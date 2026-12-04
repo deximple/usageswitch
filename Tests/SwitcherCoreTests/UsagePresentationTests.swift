@@ -108,6 +108,23 @@ struct UsagePresentationTests {
     func providerAppName(provider: UsageProvider, app: String) {
         #expect(UsageText.providerAppName(provider) == app)
     }
+
+    /// Cursor became Grok Build on 30 November 2026. The name people know it by stays beside the
+    /// new one: xAI's `grok` CLI, which the Grok row reads, calls itself Grok Build too.
+    @Test func cursorGoesByGrokBuildWithItsOldNameBeside() {
+        #expect(UsageText.providerName(.cursor) == "Grok Build (Cursor)")
+        #expect(UsageText.providerShortName(.cursor) == "Grok Build")
+    }
+
+    /// Whole or short, no two tools share a name; only a name with a part to drop has a short one.
+    @Test func everyToolKeepsANameOfItsOwn() {
+        let tools = UsageProvider.allCases
+        #expect(Set(tools.map(UsageText.providerName)).count == tools.count)
+        #expect(Set(tools.map(UsageText.providerShortName)).count == tools.count)
+        for tool in tools where tool != .cursor {
+            #expect(UsageText.providerShortName(tool) == UsageText.providerName(tool))
+        }
+    }
 }
 
 @Suite("Usage name draft")

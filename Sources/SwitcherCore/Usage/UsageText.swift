@@ -187,13 +187,23 @@ public enum UsageText {
         switch provider {
         case .claude: return "Claude"
         case .codex: return "Codex"
-        case .cursor: return "Cursor"
+        // Cursor became Grok Build on 30 November 2026. Its sign-in, CLI and dashboard still carry
+        // Cursor's name, and xAI's `grok` CLI (the Grok row) calls itself Grok Build too.
+        case .cursor: return "Grok Build (Cursor)"
         case .grok: return "Grok"
         case .gemini: return "Gemini"
         case .antigravity: return "Antigravity"
         case .devin: return "Devin"
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
+        }
+    }
+
+    /// The name where a line cannot hold the whole one: the part in parentheses gives way.
+    public static func providerShortName(_ provider: UsageProvider) -> String {
+        switch provider {
+        case .cursor: return "Grok Build"
+        default: return providerName(provider)
         }
     }
 

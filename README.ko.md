@@ -6,7 +6,7 @@
 
 **AI 사용량이 얼마나 남았는지 확인하고, 원할 때 계정을 바꾸세요.**
 
-Claude, Codex, Cursor 같은 AI 코딩 도구를 여러 계정으로 함께 쓰는 사람을 위한
+Claude, Codex, Grok Build (Cursor) 같은 AI 코딩 도구를 여러 계정으로 함께 쓰는 사람을 위한
 macOS 네이티브 메뉴바 앱입니다.
 
 [![최신 릴리스](https://img.shields.io/github/v/release/deximple/usageswitch?style=flat-square&label=release&color=111)](https://github.com/deximple/usageswitch/releases/latest)
@@ -94,7 +94,7 @@ macOS 네이티브 메뉴바 앱입니다.
 
 ### 2. 사용하는 도구 켜기 (선택)
 
-Cursor, Grok, Gemini, Antigravity, Devin, OpenCode Go, GitHub Copilot은 **기본으로 꺼져 있습니다**. 사용하는 도구마다 다음 순서로 켭니다.
+Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode Go, GitHub Copilot은 **기본으로 꺼져 있습니다**. 사용하는 도구마다 다음 순서로 켭니다.
 
 - 그 도구 행의 **사용량 연결**을 클릭하거나 **⚙︎ › 사용량 연결**을 엽니다.
 - 확인 창을 읽습니다. 무엇을 읽고 요청을 어디로 보내는지 정확히 적혀 있습니다.
@@ -181,7 +181,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 | **Claude Code** | 세션(5시간), 주간, 모델별 주간 한도 | `claude` CLI의 `/usage`. 저장된 Claude 계정이 있으면 `claude auth status`도 실행합니다. 그 답이 저장된 계정 가운데 하나이면 기본 CLI를 따로 행으로 두지 않고 그 계정 행에 함께 보입니다 | 자동 |
 | **저장된 Claude Desktop 계정** | Claude Code와 같음 | 연결한 Claude Code 프로필 (`claude auth status` 후 `/usage`) | 계정마다 **상세 보기**에서 |
 | **Codex** | ChatGPT 계정별 세션·주간 한도, 계정이 가진 한도 리셋 티켓 | `codex app-server` | 자동 |
-| **Cursor** | 월간 합계, *Cursor Models*, *Other Models* | `cursor-agent` 로그인을 사용하는 Cursor 사용량 API | ⚙︎ › 사용량 연결 |
+| **Grok Build (Cursor)** | 월간 합계, *Cursor Models*, *Other Models* | `cursor-agent` 로그인을 사용하는 Cursor 사용량 API | ⚙︎ › 사용량 연결 |
 | **Grok** | 주간 한도 | Grok CLI 사용량 엔드포인트 | ⚙︎ › 사용량 연결 |
 | **Gemini** | 모델별 입력·출력 한도 | Gemini CLI 로그인을 사용하는 Gemini Code Assist 할당량 | ⚙︎ › 사용량 연결 |
 | **Antigravity** | 모델 그룹별 한도 (예: *Gemini Models*) | `agy`의 `/usage` 화면과, 갱신할 때마다 호출하는 읽기 전용 할당량 API (화면을 읽지 못하면 이 값을 표시) | ⚙︎ › 사용량 연결 |
@@ -200,7 +200,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 
 | 도구 | 읽는 로컬 로그인 | 연결하는 호스트 | 참고 |
 |---|---|---|---|
-| Cursor | Cursor의 키체인 항목, 없으면 `~/.cursor/auth.json` | `api2.cursor.sh` | 새로 고침마다 요청 1회. 저장된 토큰이 만료됐으면 먼저 `cursor-agent status`를 한 번 실행해 cursor-agent가 자기 로그인을 갱신하게 하고, 그래도 만료 상태면 요청을 보내지 않습니다. 브라우저 `cursor-agent login`은 약 60일, API 키 로그인은 약 1시간 유지됩니다. Grok Bot과 온디맨드 요금은 읽지 않습니다. |
+| Grok Build (Cursor) | Cursor의 키체인 항목, 없으면 `~/.cursor/auth.json` | `api2.cursor.sh` | 새로 고침마다 요청 1회. 저장된 토큰이 만료됐으면 먼저 `cursor-agent status`를 한 번 실행해 cursor-agent가 자기 로그인을 갱신하게 하고, 그래도 만료 상태면 요청을 보내지 않습니다. 브라우저 `cursor-agent login`은 약 60일, API 키 로그인은 약 1시간 유지됩니다. Grok Bot과 온디맨드 요금은 읽지 않습니다. |
 | Grok | Grok CLI 로그인 파일 | `cli-chat-proxy.grok.com` | 실험 기능 |
 | Gemini | Gemini CLI 키체인 항목, 없으면 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 액세스 토큰이 만료됐으면 저장된 갱신 토큰과 설치된 Gemini CLI 자체의 로그인 클라이언트로 임시 토큰을 받아 메모리에만 둡니다. 아무것도 다시 쓰지 않습니다. 새로 고침마다 요청은 최대 3회입니다. |
 | Antigravity | 홈 폴더에서 숨겨진 터미널로 실행한 `agy` (최대 9분에 한 번). agy의 키체인 항목(키체인에 없으면 `~/.gemini/jetski-standalone-oauth-token`)을 갱신할 때마다 읽음 | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy`는 사용자가 설정한 MCP 서버를 포함해 평소 설정으로 시작합니다. UsageSwitch는 agy의 프롬프트에 응답하지 않습니다. macOS가 키체인 접근 허용을 한 번 물을 수 있습니다. |
@@ -231,7 +231,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 - **제안 근거** — 펼치면 추천과 비교한 계정을 최대 4개까지(발목을 잡는 한도, 남은 비율, 리셋 시각) 보여 주고, **제외됨**에는 경고 기준에 걸렸거나 리셋 전에 바닥날 것 같거나 새 값을 기다리는 계정이 나옵니다.
 - **앞으로의 전망** — 각 한도의 속도(두 번의 읽기가 맞으면 최근 속도, 아니면 지금까지의 평균)로 리셋 전에 바닥날 수 있는 계정을 빠른 순서로 최대 3개 보여 줍니다. 한도 기간의 15%가 지나기 전에는 예측하지 않습니다. 곧 리셋되는 한도는 쓰지 않으면 사라질 몫을 더해서 셈하므로, 주간 리셋 3시간 전에 60% 남은 계정이 6일 더 남은 70% 계정보다 앞섭니다. 추천한 계정에는 *하루 약 15%씩 고르게 쓰면 리셋까지 쓸 수 있습니다* 같은 줄이 붙습니다.
 - **더 가벼운 조합** — 바닥날 것 같은 계정의 로그에 최근 하루 동안 주로 쓴 모델이 있으면, 같은 회사의 더 가벼운 모델이나 강도를 알려 줍니다(*더 가벼운 조합: …*). 방향을 알려 줄 뿐 절약량을 약속하지 않습니다.
-- **여유 있는 계정이 없을 때** — *지금 여유 있는 계정이 없습니다.*와 가장 먼저 풀리는 한도를 보여 줍니다. 순위를 매길 수 없는 도구(Cursor, Devin, Copilot, Antigravity) 중 여유가 있는 것은 *순위는 매기지 못하지만 여유 있음*으로 최대 2개 보여 줍니다.
+- **여유 있는 계정이 없을 때** — *지금 여유 있는 계정이 없습니다.*와 가장 먼저 풀리는 한도를 보여 줍니다. 순위를 매길 수 없는 도구(Grok Build (Cursor), Devin, Copilot, Antigravity) 중 여유가 있는 것은 *순위는 매기지 못하지만 여유 있음*으로 최대 2개 보여 줍니다.
 - **리셋 티켓** — 한도를 다 쓴 Codex 계정이 리셋 티켓을 가지고 있으면 알려 주고(*직접 쓸 수 있습니다*), 2일 안에 만료되는 티켓도 알려 줍니다.
 
 전망은 이미 보이는 값으로 낸 추정입니다. 가이드는 추천만 합니다. 계정을 전환하거나 로그인하거나 리셋 티켓을 쓰지 않습니다. 전환은 사용자가 직접 합니다.
@@ -309,7 +309,7 @@ Codex 계정마다 전용 Codex 폴더를 만들고 각자의 창에서 엽니�
 flowchart LR
     A["이 Mac에 설치된<br/>도구 찾기"] --> B{"선택<br/>도구?"}
     B -- "Claude Code, Codex" --> D
-    B -- "Cursor, Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["사용자가 직접 켬<br/>(⚙︎ › 사용량 연결)"]
+    B -- "Grok Build (Cursor), Grok, Gemini,<br/>Antigravity, Devin, OpenCode, Copilot" --> C["사용자가 직접 켬<br/>(⚙︎ › 사용량 연결)"]
     C --> D["도구 자체 로그인으로<br/>읽기 전용 사용량 요청"]
     D --> E["한도와 플랜만 남김<br/>이메일 가림, 원본 응답 버림"]
     E --> F["메뉴 · 상세 보기<br/>--cli usage"]
@@ -426,7 +426,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 <details>
 <summary><b>쓰고 있는 도구가 목록에 없어요.</b></summary>
 
-UsageSwitch는 도구의 명령줄 프로그램이 `PATH`(또는 npm, bun, Volta의 기본 폴더)에 있거나, 앱이 `/Applications` 또는 `~/Applications`에 있을 때만 목록에 올립니다. Cursor, Grok, Gemini, Antigravity, Devin, OpenCode, GitHub Copilot은 여기에 더해 **⚙︎ › 사용량 연결**에서 켜야 합니다.
+UsageSwitch는 도구의 명령줄 프로그램이 `PATH`(또는 npm, bun, Volta의 기본 폴더)에 있거나, 앱이 `/Applications` 또는 `~/Applications`에 있을 때만 목록에 올립니다. Grok Build (Cursor), Grok, Gemini, Antigravity, Devin, OpenCode, GitHub Copilot은 여기에 더해 **⚙︎ › 사용량 연결**에서 켜야 합니다.
 
 </details>
 
@@ -438,7 +438,7 @@ Claude Desktop 로그인은 사용량을 알려 주지 않습니다. 같은 계�
 </details>
 
 <details>
-<summary><b>Cursor가 계속 로그인 만료라고 해요.</b></summary>
+<summary><b>Grok Build (Cursor)가 계속 로그인 만료라고 해요.</b></summary>
 
 UsageSwitch는 `cursor-agent`가 저장한 로그인을 사용합니다. 토큰을 직접 갱신하지는 않으며, 저장된 토큰이 만료됐으면 `cursor-agent status`를 한 번 실행해 cursor-agent가 자기 로그인을 갱신하게 합니다. 브라우저로 한 `cursor-agent login`은 약 60일, API 키 로그인은 약 1시간 유지됩니다. `cursor-agent login`을 실행하고 브라우저 로그인을 선택하세요. 행의 **상세 보기**에 있는 **터미널에서 로그인** 버튼이 이 명령을 대신 실행합니다.
 
@@ -505,7 +505,7 @@ build/UsageSwitch.app/Contents/MacOS/UsageSwitch --ui-fixture usage-seven
 
 ## 감사의 말
 
-독립 오픈소스 프로젝트입니다. Anthropic, OpenAI, Anysphere(Cursor), xAI, Google, Cognition(Devin), GitHub, SST(OpenCode)와 제휴하거나 보증받지 않았으며, 제품 이름은 각 소유자의 것입니다.
+독립 오픈소스 프로젝트입니다. Anthropic, OpenAI, Anysphere(Grok Build, Cursor), xAI, Google, Cognition(Devin), GitHub, SST(OpenCode)와 제휴하거나 보증받지 않았으며, 제품 이름은 각 소유자의 것입니다.
 관련 커뮤니티 프로젝트: [CodexBar](https://github.com/steipete/CodexBar), [claudepot-app](https://github.com/xiaolai/claudepot-app), [claude-desktop-accounts](https://github.com/5eanxlee/claude-desktop-accounts), [Swivel](https://github.com/jspanji/Swivel), [claude-graft](https://github.com/aaditya-v-more/claude-graft).
 
 ## 라이선스
