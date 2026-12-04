@@ -332,6 +332,17 @@ enum Fixtures {
         case "usage-expired":
             return demo([account(.gemini, "current", "Gemini", .unavailable(.signInExpired),
                                  readAgo: 40 * 60)], segment: .all)
+        case "usage-sign-in":
+            // Tools that are read fine beside two whose sign-in must be renewed in Terminal:
+            // one that ran out, one the service refused.
+            return demo([
+                account(.claude, "cli", "CLI sign-in", .ok, windows: [
+                    window(300, 30, resetsIn: 2 * 3600),
+                    window(10080, 55, resetsIn: 4 * 86400),
+                ]),
+                account(.cursor, "cursor", "Cursor sign-in", .unavailable(.signInExpired), readAgo: 60),
+                account(.grok, "current", "Grok", .failed(.signInRejected), readAgo: 60),
+            ], segment: .all)
         case "usage-last-known":
             let personalID = "a1a1a1a1-0000-4000-8000-000000000001__a1a1a1a1-0000-4000-8000-0000000000f1"
             settings.seedDemoClaudeBindings([

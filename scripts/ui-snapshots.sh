@@ -111,6 +111,9 @@ detail-gemini 460 --ui-fixture usage-seven --detail gemini:current
 detail-last-known 420 --ui-fixture usage-last-known --detail codex:standard
 EOF
     fi
+    if grep -q '"usage-sign-in"' "$SOURCE/Sources/ClaudeSwitcher/Fixtures.swift"; then
+        echo "detail-sign-in 460 --ui-fixture usage-sign-in --detail cursor:cursor"
+    fi
 }
 
 # Renders one snapshot. A render that doesn't quit on its own is stopped once its PNG is written.

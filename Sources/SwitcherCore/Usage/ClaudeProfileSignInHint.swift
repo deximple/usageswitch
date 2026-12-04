@@ -1,7 +1,7 @@
 import Foundation
 
-/// The re-login command a saved Claude account's CLI profile needs — display/copy only.
-/// UsageSwitch never runs it: the user pastes it into a terminal themselves.
+/// The re-login command a saved Claude account's CLI profile needs. It is shown to be copied,
+/// and run only from the step's button, in Terminal, where the user sees it (`SignInScript`).
 public enum ClaudeProfileSignInHint {
     /// `CLAUDE_CONFIG_DIR='<profile>' claude auth login`, with the path POSIX-single-quoted
     /// so spaces and quotes survive a paste.

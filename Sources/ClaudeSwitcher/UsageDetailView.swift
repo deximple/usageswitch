@@ -16,7 +16,6 @@ struct UsageDetailView: View {
     @State private var editing = false
     @State private var saveError: String?
     @State private var busy = false
-    @State private var copiedHint = false
 
     private var presentation: UsageAccountPresentation? {
         usage.presentations(claude: model.status, codex: codex.status, now: Date())
@@ -86,26 +85,8 @@ struct UsageDetailView: View {
                     Button(L10n.t(.uiClaudeProfileDisconnect)) { disconnectProfile(account.id) }
                         .font(.system(size: 12)).foregroundStyle(Theme.quietAccent)
                     if p.usage.state == .unavailable(.noSignIn) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(L10n.t(.usageProfileSignInTitle))
-                                .font(.system(size: 12, weight: .medium))
-                            Text(L10n.t(.usageProfileSignInBody))
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(ClaudeProfileSignInHint.command(profilePath: binding.profilePath))
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                            Button(copiedHint ? L10n.t(.usageProfileSignInCopied)
-                                              : L10n.t(.usageProfileSignInCopy)) {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(
-                                    ClaudeProfileSignInHint.command(profilePath: binding.profilePath),
-                                    forType: .string)
-                                copiedHint = true
-                            }
-                            .font(.system(size: 12)).foregroundStyle(Theme.quietAccent)
-                            .accessibilityLabel(Text("\(displayedName(p)), \(L10n.t(.usageProfileSignInCopy))"))
-                        }
+                        UsageSignInRemedyView(remedy: .claudeProfile(path: binding.profilePath),
+                                              provider: p.usage.provider, subject: displayedName(p), usage: usage)
                     }
                 } else {
                     Button(L10n.t(.uiClaudeProfileConnect)) { connectProfile(for: account) }
@@ -115,7 +96,9 @@ struct UsageDetailView: View {
             } else if p.usage.defaultCLIAccountID == nil {
                 Text(L10n.t(.usageNotLinked)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            if let reason = UsageText.reason(for: p.usage) {
+            // The step above has said why and what to do; the list's sentence would say it again
+            // and send the reader to the page they are on.
+            if !showsProfileRemedy(p), let reason = UsageText.reason(for: p.usage) {
                 Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
             }
         } else if UsageCollection.canConnect(p.usage, enabledProviders: model.enabledUsageProviders) {
@@ -126,6 +109,12 @@ struct UsageDetailView: View {
             }
             .font(.system(size: 12)).foregroundStyle(Theme.quietAccent)
             .accessibilityLabel(Text("\(UsageText.providerName(p.usage.provider)), \(displayedName(p)), \(L10n.t(.uiConnectUsage))"))
+        } else if let remedy = UsageSignInRemedy.of(p.usage) {
+            // A sign-in to renew is a step to take, not a sentence to read: the button carries it
+            // out in Terminal, and the command is here to copy for whoever would rather type it.
+            UsageSignInRemedyView(remedy: remedy, provider: p.usage.provider,
+                                  subject: "\(UsageText.providerName(p.usage.provider)), \(displayedName(p))",
+                                  usage: usage)
         } else if let reason = UsageText.reason(for: p.usage) {
             Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
         }
@@ -135,7 +124,8 @@ struct UsageDetailView: View {
                         pace: usage.pace[UsagePriority.key(p.usage, row.window)],
                         held: usage.heldBarRole(p.usage, row.window))
         }
-        if p.usage.windows.isEmpty && !savedApp
+        // Only where nothing above has said why there are no numbers.
+        if p.usage.windows.isEmpty && !savedApp && UsageText.reason(for: p.usage) == nil
             && !UsageCollection.canConnect(p.usage, enabledProviders: model.enabledUsageProviders) {
             Text(L10n.t(.usageNoData)).font(.system(size: 11)).foregroundStyle(.secondary)
         }
@@ -147,8 +137,12 @@ struct UsageDetailView: View {
         }
         if p.usage.provider == .cursor,
            let destination = URL(string: "https://cursor.com/dashboard/spending") {
-            Text(L10n.t(.usageCursorDashboardNote)).font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // The note explains the rows; without rows there is nothing for it to explain. The
+            // dashboard stays one click away either way.
+            if !p.usage.windows.isEmpty {
+                Text(L10n.t(.usageCursorDashboardNote)).font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
             Link(L10n.t(.uiCursorDashboard), destination: destination)
                 .font(.system(size: 12))
                 .accessibilityLabel(Text("\(UsageText.providerName(p.usage.provider)), \(displayedName(p)), \(L10n.t(.uiCursorDashboard))"))
@@ -187,6 +181,13 @@ struct UsageDetailView: View {
         case .codex: return "Codex app-server"
         default: return "HTTPS · \(UsageText.providerName(p.usage.provider))"
         }
+    }
+
+    /// A saved Claude account whose linked profile is signed out: the step to take is on screen.
+    private func showsProfileRemedy(_ p: UsageAccountPresentation) -> Bool {
+        guard !model.isDemo, p.usage.state == .unavailable(.noSignIn),
+              let accountID = savedClaudeAccountID(p) else { return false }
+        return model.claudeUsageProfiles.contains { $0.accountId == accountID }
     }
 
     /// The saved account the row belongs to. Read from the row's owner, not from the reading's

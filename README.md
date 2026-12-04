@@ -159,9 +159,9 @@ A row without numbers always says why. Here is what each message means and what 
 |---|---|---|
 | **Usage connection required** | This optional tool hasn't been turned on yet. | Click **Connect usage**, or use **⚙︎ › Usage Connections**. Don't use it? Click **Hide**. |
 | **No sign-in found — sign in to *X* first** | The tool is installed but not signed in on this Mac. | Sign in with that tool once. |
-| **This account's CLI profile isn't signed in — see Details** | A saved Claude account's linked CLI profile is signed out, so its last reading stays greyed. | In **Details**, copy the command shown, run it in Terminal, and sign in with the same account. |
-| **Sign-in expired — run *`command`* once in Terminal** | Its stored sign-in has expired. | Run the command shown: `claude auth login`, `codex login`, `cursor-agent login`, `grok login`, `gemini`, `agy`, `devin auth login`, `opencode auth login` or `gh auth login`. |
-| **Sign-in not accepted — run *`command`* once in Terminal** | The provider rejected the stored sign-in — it was revoked, replaced by another app's sign-in, or belongs to an account this tool won't serve. | Run the command shown and sign in with the account you want to see. |
+| **This account's CLI profile isn't signed in — see Details** | A saved Claude account's linked CLI profile is signed out, so its last reading stays greyed. | In **Details**, click **Sign In in Terminal** — or copy the command shown and run it yourself — and sign in with the same account. |
+| **Sign-in expired — run *`command`* once in Terminal** | Its stored sign-in has expired. | In the row's **Details**, click **Sign In in Terminal** (Codex is signed in from the Codex tab): Terminal opens and runs the tool's own sign-in command, and UsageSwitch reads nothing it prints. Or run it yourself: `claude auth login`, `codex login`, `cursor-agent login`, `grok login`, `gemini`, `agy`, `devin auth login`, `opencode auth login` or `gh auth login`. |
+| **Sign-in not accepted — run *`command`* once in Terminal** | The provider rejected the stored sign-in — it was revoked, replaced by another app's sign-in, or belongs to an account this tool won't serve. | Click **Sign In in Terminal** in **Details**, or run the command shown, and sign in with the account you want to see. |
 | **Not linked to CLI quota** | A saved Claude Desktop account has no linked Claude Code profile. | [Link a profile](#3-give-saved-claude-accounts-their-own-numbers-optional) in **Details**. |
 | **Not reporting usage** | The tool answered without a usage number: an API-key profile (no subscription limit), a signed-out Codex home, or an account with no subscription limit. | Nothing to fix. Use the [API tab](#api-tab) for spend estimates (Codex API-key accounts only). |
 | **This account isn't eligible for *X* usage** | The provider says this account's plan has no quota to show. | Nothing to fix. |
@@ -438,7 +438,7 @@ Claude Desktop sign-ins don't expose usage. Link a Claude Code profile signed in
 <details>
 <summary><b>Cursor keeps saying the sign-in expired.</b></summary>
 
-UsageSwitch uses the sign-in that `cursor-agent` stores. It never renews the token itself; when the stored one has expired it runs `cursor-agent status` once so cursor-agent can renew its own sign-in. A browser `cursor-agent login` lasts about 60 days, while an API-key sign-in lasts about an hour. Run `cursor-agent login` and pick the browser sign-in.
+UsageSwitch uses the sign-in that `cursor-agent` stores. It never renews the token itself; when the stored one has expired it runs `cursor-agent status` once so cursor-agent can renew its own sign-in. A browser `cursor-agent login` lasts about 60 days, while an API-key sign-in lasts about an hour. Run `cursor-agent login` and pick the browser sign-in. The row's **Details** has a **Sign In in Terminal** button that runs it for you.
 
 </details>
 
