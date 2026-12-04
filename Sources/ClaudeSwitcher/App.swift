@@ -402,7 +402,10 @@ struct ClaudeSwitcherApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            LanguageScoped(model: model) { MenuView(model: model, codex: codex, usage: usage, tabs: tabs) }
+            LanguageScoped(model: model) {
+                MenuView(model: model, codex: codex, usage: usage, tabs: tabs)
+                    .modifier(HangsFromTheMenuBar())
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: model.isBusy ? "arrow.triangle.2.circlepath" : "person.2.circle")
