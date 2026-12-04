@@ -76,6 +76,14 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         return words.joined(separator: " ")
     }
 
+    /// The PATH the line runs with, in front of Terminal's own: the one a usage read gives the CLI
+    /// (`UsageChildEnvironment`), its own folder first. A CLI that is a script for an interpreter
+    /// — npm's `#!/usr/bin/env node` — then finds the interpreter it found for the reading, where
+    /// Terminal's PATH may have none. Nil with no CLI found: the command is Terminal's to find.
+    public static func searchPath(cli: URL?, home: URL) -> String? {
+        cli.flatMap { UsageChildEnvironment.make(for: $0, home: home)["PATH"] }
+    }
+
     /// How long after the button a return to the app still asks for the reading again. A sign-in
     /// in Terminal and the browser takes a minute or two; one left unfinished is not asked
     /// about for the rest of the day.

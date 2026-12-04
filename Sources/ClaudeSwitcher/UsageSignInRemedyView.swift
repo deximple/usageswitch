@@ -92,9 +92,9 @@ struct UsageSignInRemedyView: View {
         Task {
             // What runs is the command as shown, made to mean what the app's reading means:
             // the CLI the app found for this tool, signing in where the reading looks.
-            let line = remedy.runLine(cli: usage.installations.first { $0.provider == provider }?.cli,
-                                      environment: ProcessInfo.processInfo.environment)
-            let opened = await SignInTerminal.run(command: line, provider: provider)
+            let cli = usage.installations.first { $0.provider == provider }?.cli
+            let line = remedy.runLine(cli: cli, environment: ProcessInfo.processInfo.environment)
+            let opened = await SignInTerminal.run(command: line, cli: cli, provider: provider)
             // The answer is about the sign-in that was clicked. The step may show another by now:
             // its state says so (this task's copy of the view still has the `remedy` it was made with).
             guard opening == command else { return }
@@ -113,12 +113,15 @@ enum SignInTerminal {
     private static let terminalBundleID = "com.apple.Terminal"
 
     /// False when the script could not be written, Terminal is not there, or it would not open
-    /// the script — which is then removed: it will not run, so it will not remove itself.
-    static func run(command: String, provider: UsageProvider) async -> Bool {
+    /// the script — which is then removed: it will not run, so it will not remove itself. The
+    /// CLI the command runs starts with the PATH its reading had (`UsageSignInRemedy.searchPath`).
+    static func run(command: String, cli: URL?, provider: UsageProvider) async -> Bool {
         let env = SwitcherEnvironment.live()
         let fs = SafeFS(env: env)
+        let searchPath = UsageSignInRemedy.searchPath(cli: cli, home: env.home)
         guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminalBundleID),
-              let script = try? SignInScript.write(command: command, provider: provider, env: env, fs: fs)
+              let script = try? SignInScript.write(command: command, searchPath: searchPath, provider: provider,
+                                                   env: env, fs: fs)
         else { return false }
         let opened = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
             NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in

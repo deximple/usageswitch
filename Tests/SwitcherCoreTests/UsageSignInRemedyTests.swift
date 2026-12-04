@@ -142,6 +142,18 @@ struct UsageSignInRemedyTests {
             == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' '/opt/homebrew/bin/claude' auth login")
     }
 
+    /// The CLI the button runs is given the PATH a usage read gives it — its own folder first —
+    /// so it starts in Terminal as it started for the reading. With no CLI found, there is none
+    /// to give: the command is Terminal's to find.
+    @Test func theFoundCLIIsGivenTheReadingsPATH() throws {
+        let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
+        let cli = URL(fileURLWithPath: "/Users/someone/.npm-global/bin/claude")
+        let path = try #require(UsageSignInRemedy.searchPath(cli: cli, home: home))
+        #expect(path == UsageChildEnvironment.make(for: cli, home: home)["PATH"])
+        #expect(path.hasPrefix("/Users/someone/.npm-global/bin:"))
+        #expect(UsageSignInRemedy.searchPath(cli: nil, home: home) == nil)
+    }
+
     /// Coming back to the app reads again only when a sign-in was started from the step, and only
     /// while that start is recent: a sign-in left unfinished is not asked about for the rest of
     /// the day, every time the app comes to the front.
@@ -213,10 +225,13 @@ struct UsageSignInRemedyTests {
     @Test func theButtonRunsTheToolsCommandInTerminalAndNothingElse() throws {
         let step = try source("UsageSignInRemedyView.swift")
         // What runs is Core's line: the CLI the app found for that tool, where its reading looks.
-        #expect(step.contains("remedy.runLine(cli: usage.installations.first { $0.provider == provider }?.cli,"))
-        #expect(step.contains("environment: ProcessInfo.processInfo.environment)"))
+        #expect(step.contains("let cli = usage.installations.first { $0.provider == provider }?.cli"))
+        #expect(step.contains("remedy.runLine(cli: cli, environment: ProcessInfo.processInfo.environment)"))
+        #expect(step.contains("SignInTerminal.run(command: line, cli: cli, provider: provider)"))
         #expect(step.contains("let fs = SafeFS(env: env)"))
-        #expect(step.contains("SignInScript.write(command: command, provider: provider, env: env, fs: fs)"))
+        // That CLI starts with the PATH its reading had.
+        #expect(step.contains("let searchPath = UsageSignInRemedy.searchPath(cli: cli, home: env.home)"))
+        #expect(step.contains("SignInScript.write(command: command, searchPath: searchPath, provider: provider,"))
         #expect(step.contains("NSWorkspace.shared.open([script], withApplicationAt: terminal"))
         #expect(step.contains("\"com.apple.Terminal\""))
         #expect(step.components(separatedBy: "NSWorkspace.shared.open(").count == 2)
