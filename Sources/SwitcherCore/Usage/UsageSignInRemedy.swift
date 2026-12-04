@@ -76,12 +76,20 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         return words.joined(separator: " ")
     }
 
-    /// The PATH the line runs with, in front of Terminal's own: the one a usage read gives the CLI
-    /// (`UsageChildEnvironment`), its own folder first. A CLI that is a script for an interpreter
-    /// — npm's `#!/usr/bin/env node` — then finds the interpreter it found for the reading, where
-    /// Terminal's PATH may have none. Nil with no CLI found: the command is Terminal's to find.
-    public static func searchPath(cli: URL?, home: URL) -> String? {
-        cli.flatMap { UsageChildEnvironment.make(for: $0, home: home)["PATH"] }
+    /// The PATH the line runs with, around Terminal's own. In front of it, the CLI's own folders —
+    /// where it stands, where its link leads — so a CLI that is a script for an interpreter (npm's
+    /// `#!/usr/bin/env node`) starts with one installed with it, as its reading does. Then
+    /// Terminal's, so the one the user chose — nvm's Node, say — comes before an older one in the
+    /// folders the app looks in. After it, the PATH a usage read gives the CLI
+    /// (`UsageChildEnvironment`), for an interpreter Terminal's PATH has not. Nil with no CLI
+    /// found: the command is Terminal's to find.
+    public static func searchPath(cli: URL?, home: URL) -> SignInScript.SearchPath? {
+        guard let cli, let reading = UsageChildEnvironment.make(for: cli, home: home)["PATH"] else { return nil }
+        var seen = Set<String>()
+        let own = UsageChildEnvironment.launcherDirectories(for: cli)
+            .map { $0.standardizedFileURL.path }
+            .filter { seen.insert($0).inserted }
+        return SignInScript.SearchPath(front: own.joined(separator: ":"), back: reading)
     }
 
     /// How long after the button a return to the app still asks for the reading again. A sign-in

@@ -4,13 +4,26 @@ import Foundation
 /// the user can see it. It is all the app does about a sign-in — it reads nothing the command
 /// prints and touches no credential; the tool stores its own sign-in as it always does.
 public enum SignInScript {
+    /// The PATH the command runs with, around Terminal's own (`UsageSignInRemedy.searchPath`).
+    public struct SearchPath: Equatable, Sendable {
+        /// In front of Terminal's PATH: the found CLI's own folders, so an interpreter installed
+        /// with it is the one it starts with.
+        public let front: String
+        /// After Terminal's PATH: the PATH a usage read gives the CLI, for an interpreter
+        /// Terminal's has not.
+        public let back: String
+    }
+
     /// The script's text. It removes itself as it starts, so nothing runnable stays in the store;
     /// says what it runs; and runs it. `command` is used as it is: the tool's fixed command
     /// (`UsageText.cliCommand`), or a Claude profile's with its path already quoted
-    /// (`ClaudeProfileSignInHint`). `searchPath`, when there is one, goes in front of Terminal's
-    /// PATH for that command (`UsageSignInRemedy.searchPath`).
-    public static func text(command: String, searchPath: String? = nil) -> String {
-        let path = searchPath.map { "export PATH=\(ClaudeProfileSignInHint.shellQuoted($0))${PATH:+:$PATH}\n" } ?? ""
+    /// (`ClaudeProfileSignInHint`). `searchPath`, when there is one, goes around Terminal's PATH
+    /// for that command: its front before it, its back after it.
+    public static func text(command: String, searchPath: SearchPath? = nil) -> String {
+        let path = searchPath.map {
+            let front = ClaudeProfileSignInHint.shellQuoted($0.front), back = ClaudeProfileSignInHint.shellQuoted($0.back)
+            return "export PATH=\(front)${PATH:+:$PATH}:\(back)\n"
+        } ?? ""
         return """
         #!/bin/zsh
         # Written by UsageSwitch when you chose to sign in in Terminal. It runs the tool's own
@@ -30,7 +43,7 @@ public enum SignInScript {
 
     /// Writes the script — through the store's own gate, runnable by the user alone — replacing an
     /// earlier one, and says where it is.
-    public static func write(command: String, searchPath: String? = nil, provider: UsageProvider,
+    public static func write(command: String, searchPath: SearchPath? = nil, provider: UsageProvider,
                              env: SwitcherEnvironment, fs: SafeFS) throws -> URL {
         let url = url(for: provider, env: env)
         try fs.createDirectory(url.deletingLastPathComponent())

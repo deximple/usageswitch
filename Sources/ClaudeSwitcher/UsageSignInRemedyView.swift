@@ -114,7 +114,8 @@ enum SignInTerminal {
 
     /// False when the script could not be written, Terminal is not there, or it would not open
     /// the script — which is then removed: it will not run, so it will not remove itself. The
-    /// CLI the command runs starts with the PATH its reading had (`UsageSignInRemedy.searchPath`).
+    /// CLI the command runs is given its own folders in front of Terminal's PATH, and its
+    /// reading's after (`UsageSignInRemedy.searchPath`).
     static func run(command: String, cli: URL?, provider: UsageProvider) async -> Bool {
         let env = SwitcherEnvironment.live()
         let fs = SafeFS(env: env)

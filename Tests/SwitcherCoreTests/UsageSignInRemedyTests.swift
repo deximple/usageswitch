@@ -142,16 +142,33 @@ struct UsageSignInRemedyTests {
             == "CLAUDE_CONFIG_DIR='/Users/someone/.claude work' '/opt/homebrew/bin/claude' auth login")
     }
 
-    /// The CLI the button runs is given the PATH a usage read gives it — its own folder first —
-    /// so it starts in Terminal as it started for the reading. With no CLI found, there is none
+    /// The CLI the button runs is given its own folder in front of Terminal's PATH, and the PATH
+    /// a usage read gives it after Terminal's: an interpreter installed with it comes first, then
+    /// the user's own, then one in the folders the app looks in. With no CLI found, there is none
     /// to give: the command is Terminal's to find.
-    @Test func theFoundCLIIsGivenTheReadingsPATH() throws {
+    @Test func theFoundCLIIsGivenItsFolderFirstAndTheReadingsPATHLast() throws {
         let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
         let cli = URL(fileURLWithPath: "/Users/someone/.npm-global/bin/claude")
         let path = try #require(UsageSignInRemedy.searchPath(cli: cli, home: home))
-        #expect(path == UsageChildEnvironment.make(for: cli, home: home)["PATH"])
-        #expect(path.hasPrefix("/Users/someone/.npm-global/bin:"))
+        #expect(path.front == "/Users/someone/.npm-global/bin")
+        #expect(path.back == UsageChildEnvironment.make(for: cli, home: home)["PATH"])
         #expect(UsageSignInRemedy.searchPath(cli: nil, home: home) == nil)
+    }
+
+    /// A CLI that is a link — npm's `bin/tool -> ../lib/…/cli.js` — has the folder it leads to
+    /// among its own as well, as its reading has.
+    @Test func aLinkedCLIsOwnFoldersIncludeWhereItLeads() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sign-in-path-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+        let bin = root.appendingPathComponent("bin", isDirectory: true)
+        let target = root.appendingPathComponent("lib/pkg/dist", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "#!/usr/bin/env node\n".write(to: target.appendingPathComponent("cli.js"), atomically: true, encoding: .utf8)
+        let cli = bin.appendingPathComponent("tool")
+        try FileManager.default.createSymbolicLink(atPath: cli.path, withDestinationPath: "../lib/pkg/dist/cli.js")
+        #expect(try #require(UsageSignInRemedy.searchPath(cli: cli, home: root)).front == bin.path + ":" + target.path)
     }
 
     /// Coming back to the app reads again only when a sign-in was started from the step, and only
@@ -229,7 +246,7 @@ struct UsageSignInRemedyTests {
         #expect(step.contains("remedy.runLine(cli: cli, environment: ProcessInfo.processInfo.environment)"))
         #expect(step.contains("SignInTerminal.run(command: line, cli: cli, provider: provider)"))
         #expect(step.contains("let fs = SafeFS(env: env)"))
-        // That CLI starts with the PATH its reading had.
+        // That CLI is given its own folders in front of Terminal's PATH, and its reading's after.
         #expect(step.contains("let searchPath = UsageSignInRemedy.searchPath(cli: cli, home: env.home)"))
         #expect(step.contains("SignInScript.write(command: command, searchPath: searchPath, provider: provider,"))
         #expect(step.contains("NSWorkspace.shared.open([script], withApplicationAt: terminal"))

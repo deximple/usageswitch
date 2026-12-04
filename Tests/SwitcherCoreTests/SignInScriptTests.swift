@@ -23,14 +23,45 @@ struct SignInScriptTests {
         (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int) ?? -1
     }
 
-    /// Runs the script the way the app runs anything: the bounded runner, a minimal PATH, ten
-    /// seconds at most. Returns what it printed.
-    private func run(_ script: URL) -> [String] {
-        let request = UsageProcessRequest(executable: script, arguments: [], environment: ["PATH": "/usr/bin:/bin"],
+    /// Runs the script the way the app runs anything: the bounded runner, ten seconds at most,
+    /// with `terminalPATH` as the PATH it finds — a minimal one unless a test gives Terminal's.
+    private func result(of script: URL, terminalPATH: String = "/usr/bin:/bin") -> UsageProcessResult {
+        let request = UsageProcessRequest(executable: script, arguments: [], environment: ["PATH": terminalPATH],
                                           workingDirectory: FileManager.default.temporaryDirectory, timeout: 10)
-        let result = SystemUsageProcessRunner().run(request)
+        return SystemUsageProcessRunner().run(request)
+    }
+
+    /// The same, for a script that is to succeed: what it printed.
+    private func run(_ script: URL, terminalPATH: String = "/usr/bin:/bin") -> [String] {
+        let result = result(of: script, terminalPATH: terminalPATH)
         #expect(result.outcome == .exited(0))
         return result.lines
+    }
+
+    /// An interpreter a launcher names with `#!/usr/bin/env usageswitch-test-interpreter`, in
+    /// `folder`: it says which one it is, and what it was given.
+    private func interpreter(in folder: URL, saying name: String) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("usageswitch-test-interpreter")
+        try "#!/bin/zsh\nprint -r -- \"\(name) ${1:t} $2\"\n".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
+    }
+
+    /// A found CLI that is a script for that interpreter, as npm's are for `node`.
+    private func launcher(in folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let cli = folder.appendingPathComponent("fake-cli")
+        try "#!/usr/bin/env usageswitch-test-interpreter\n".write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        return cli
+    }
+
+    /// The script the button writes for that CLI, with the PATH the app gives it, and its line.
+    private func signInScript(for cli: URL, home: URL, env: SwitcherEnvironment) throws -> (line: String, url: URL) {
+        let line = ClaudeProfileSignInHint.shellQuoted(cli.path) + " login"
+        let url = try SignInScript.write(command: line, searchPath: UsageSignInRemedy.searchPath(cli: cli, home: home),
+                                         provider: .cursor, env: env, fs: SafeFS(env: env))
+        return (line, url)
     }
 
     /// The whole script: remove itself, say what it runs, run it.
@@ -46,16 +77,18 @@ struct SignInScriptTests {
         """)
     }
 
-    /// With a PATH to give, it comes on a line of its own, in front of Terminal's: the line that
-    /// is said and run is the same as without it.
-    @Test func aPathToGiveComesInFrontOfTerminals() {
-        #expect(SignInScript.text(command: "cursor-agent login", searchPath: "/found here:/usr/bin") == """
+    /// With a PATH to give, it comes on a line of its own around Terminal's: the CLI's folders in
+    /// front of it, the folders the app looks in after it, each quoted. The line that is said and
+    /// run is the same as without it.
+    @Test func theCLIsFoldersComeBeforeTerminalsPATHAndTheAppsAfter() {
+        let path = SignInScript.SearchPath(front: "/found here", back: "/usr/bin:/Users/o'brien/.local/bin")
+        #expect(SignInScript.text(command: "cursor-agent login", searchPath: path) == """
         #!/bin/zsh
         # Written by UsageSwitch when you chose to sign in in Terminal. It runs the tool's own
         # sign-in command and nothing else, and UsageSwitch reads nothing from it.
         rm -f -- "$0"
         print -r -- 'UsageSwitch: cursor-agent login'
-        export PATH='/found here:/usr/bin'${PATH:+:$PATH}
+        export PATH='/found here'${PATH:+:$PATH}:'/usr/bin:/Users/o'\\''brien/.local/bin'
         cursor-agent login
 
         """)
@@ -118,30 +151,44 @@ struct SignInScriptTests {
         #expect(run(url) == ["UsageSwitch: \(line)", "args=login", "home=/tmp/grok home"])
     }
 
-    /// A found CLI that is a script for an interpreter (`#!/usr/bin/env node`) starts where
-    /// Terminal's PATH has no such interpreter: it is given the PATH the app's reading gave it,
-    /// and finds the interpreter beside it as the reading did. Without that PATH it cannot start.
-    @Test func aLauncherFindsItsInterpreterAsTheReadingDid() throws {
+    /// A found CLI that is a script for an interpreter (`#!/usr/bin/env node`) starts with the one
+    /// installed beside it — the one its reading starts it with — before one Terminal's PATH has.
+    @Test func aLauncherStartsWithTheInterpreterBesideIt() throws {
         let (root, env) = try sandbox()
         defer { try? FileManager.default.removeItem(at: root) }
-        let folder = root.appendingPathComponent("found here", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let interpreter = folder.appendingPathComponent("usageswitch-test-interpreter")
-        try "#!/bin/zsh\nprint -r -- \"interpreted ${1:t} $2\"\n".write(to: interpreter, atomically: true, encoding: .utf8)
-        let cli = folder.appendingPathComponent("fake-cli")
-        try "#!/usr/bin/env usageswitch-test-interpreter\n".write(to: cli, atomically: true, encoding: .utf8)
-        for file in [interpreter, cli] {
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
-        }
-        let line = ClaudeProfileSignInHint.shellQuoted(cli.path) + " login"
-        let given = try SignInScript.write(command: line, searchPath: UsageSignInRemedy.searchPath(cli: cli, home: root),
-                                           provider: .cursor, env: env, fs: SafeFS(env: env))
-        #expect(run(given) == ["UsageSwitch: \(line)", "interpreted fake-cli login"])
+        let cli = try launcher(in: root.appendingPathComponent("found here", isDirectory: true))
+        try interpreter(in: cli.deletingLastPathComponent(), saying: "beside")
+        let terminal = root.appendingPathComponent("terminal", isDirectory: true)
+        try interpreter(in: terminal, saying: "terminal")
+        let (line, url) = try signInScript(for: cli, home: root, env: env)
+        #expect(run(url, terminalPATH: terminal.path + ":/usr/bin:/bin") == ["UsageSwitch: \(line)", "beside fake-cli login"])
+    }
+
+    /// With none beside it, the one Terminal's PATH gives — the one the user chose, nvm's say —
+    /// comes before one in the folders the app looks in, which may be older.
+    @Test func thenTheInterpreterTerminalGivesBeforeTheAppsFolders() throws {
+        let (root, env) = try sandbox()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cli = try launcher(in: root.appendingPathComponent("found here", isDirectory: true))
+        try interpreter(in: root.appendingPathComponent(".local/bin", isDirectory: true), saying: "app")
+        let terminal = root.appendingPathComponent("terminal", isDirectory: true)
+        try interpreter(in: terminal, saying: "terminal")
+        let (line, url) = try signInScript(for: cli, home: root, env: env)
+        #expect(run(url, terminalPATH: terminal.path + ":/usr/bin:/bin") == ["UsageSwitch: \(line)", "terminal fake-cli login"])
+    }
+
+    /// Where Terminal's PATH has none, the folders the app looks in give one, as they give the
+    /// reading one. Given no PATH, the CLI cannot start.
+    @Test func andTheAppsFoldersWhereTerminalHasNone() throws {
+        let (root, env) = try sandbox()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cli = try launcher(in: root.appendingPathComponent("found here", isDirectory: true))
+        try interpreter(in: root.appendingPathComponent(".local/bin", isDirectory: true), saying: "app")
+        let (line, url) = try signInScript(for: cli, home: root, env: env)
+        #expect(run(url) == ["UsageSwitch: \(line)", "app fake-cli login"])
 
         let bare = try SignInScript.write(command: line, provider: .cursor, env: env, fs: SafeFS(env: env))
-        let request = UsageProcessRequest(executable: bare, arguments: [], environment: ["PATH": "/usr/bin:/bin"],
-                                          workingDirectory: FileManager.default.temporaryDirectory, timeout: 10)
-        #expect(SystemUsageProcessRunner().run(request).outcome == .exited(127))
+        #expect(result(of: bare).outcome == .exited(127))
     }
 
     /// Terminal could not be opened on it: the script will not run and remove itself, so it is
