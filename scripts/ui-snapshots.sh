@@ -109,8 +109,10 @@ detail-codex-side 420 --ui-fixture usage-all --detail codex:m-3c4d5e6f
 detail-cursor 460 --ui-fixture usage-all --detail cursor:cursor
 detail-gemini 460 --ui-fixture usage-seven --detail gemini:current
 detail-last-known 420 --ui-fixture usage-last-known --detail codex:standard
-detail-sign-in 460 --ui-fixture usage-sign-in --detail cursor:cursor
 EOF
+    fi
+    if grep -q '"usage-sign-in"' "$SOURCE/Sources/ClaudeSwitcher/Fixtures.swift"; then
+        echo "detail-sign-in 460 --ui-fixture usage-sign-in --detail cursor:cursor"
     fi
 }
 
