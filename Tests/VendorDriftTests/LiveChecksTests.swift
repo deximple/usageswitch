@@ -27,13 +27,17 @@ struct DriftRig {
     func signIntoCodex() { folder.write("", to: "home/.codex/auth.json") }
 
     func run(_ runner: FakeRunner, frozen: CodexProtocolSnapshot? = nil, bundledCodexCLI: URL? = nil,
-             gemini: any GeminiOAuthClientFinding = GeminiOAuthClientFinder()) -> DriftRun {
+             gemini: any GeminiOAuthClientFinding = GeminiOAuthClientFinder(),
+             antigravity: any AntigravityUsageScreenReading = StubAntigravityScreen(
+                AntigravityScreenResult(state: .failed(.timeout), windows: []))) -> DriftRun {
         var run = DriftRun(home: home, path: "", bundledCodexCLI: bundledCodexCLI, frozen: frozen,
                            workDirectory: work, runner: runner,
                            searchRoots: UsageSearchRoots(executableDirectories: [bin], applicationDirectories: []),
                            geminiClient: gemini, now: { Date(timeIntervalSince1970: 1_794_000_000) })
         run.claudeManaged = ClaudeManagedSettings(folder: folder.url.appendingPathComponent("no-managed"),
                                                   preferences: folder.url.appendingPathComponent("no-preferences"))
+        // A fake agy is not a program: the app's PTY reader would only fail to start it.
+        run.antigravityScreen = antigravity
         return run
     }
 }

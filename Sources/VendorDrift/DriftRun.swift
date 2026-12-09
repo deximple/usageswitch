@@ -20,6 +20,8 @@ public struct DriftRun: Sendable {
     public var runner: any UsageProcessRunner
     /// Where managed Claude Code settings would be; the app refuses to run the CLI under them.
     public var claudeManaged: ClaudeManagedSettings = .system
+    /// The app's PTY reader of agy's `/usage` screen; a seam for tests.
+    public var antigravityScreen: any AntigravityUsageScreenReading = AntigravityUsageScreen()
     public var geminiClient: any GeminiOAuthClientFinding
     public var now: @Sendable () -> Date
 
@@ -80,6 +82,9 @@ public struct DriftRun: Sendable {
         if let app = codex.first {
             findings.append(codexRateLimits(app))
         }
+        if let antigravity = Self.cli(.antigravity, in: installations) {
+            findings.append(antigravityUsageScreen(antigravity))
+        }
         if let notChecked = Self.notCheckedFinding(installations) {
             findings.append(notChecked)
         }
@@ -118,7 +123,10 @@ public struct DriftRun: Sendable {
         }
         guard !consented.isEmpty else { return nil }
         let names: [String] = consented.map { (installation: UsageInstallation) -> String in
-            UsageText.providerName(installation.provider)
+            let name: String = UsageText.providerName(installation.provider)
+            // With agy installed its `/usage` screen is read live; only the API it falls back to is not.
+            guard installation.provider == .antigravity, installation.cli != nil else { return name }
+            return "\(name) — its quota API only; the `/usage` screen is read live"
         }
         let summary = "These read a stored sign-in token and call the vendor's API. "
             + "This tool never opens a credential, so their answers are not checked here."

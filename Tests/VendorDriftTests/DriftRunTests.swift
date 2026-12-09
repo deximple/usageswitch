@@ -253,17 +253,22 @@ struct DriftRunTests {
         #expect(report.findings[0].status == .ok)
     }
 
-    @Test("tools that need a stored sign-in are listed as not checked and never started")
+    @Test("tools that need a stored sign-in are listed as not checked and never started; agy's screen is read")
     func consentedTools() {
         _ = rig.cli("gh")
         _ = rig.cli("cursor-agent")
         _ = rig.cli("agy", containing: StringContracts.antigravity)
         let runner = runner()
-        let report = rig.run(runner).report()
-        #expect(report.findings.map(\.check) == ["Antigravity CLI text", "Usage reads that need a stored sign-in"])
-        #expect(report.findings.map(\.status) == [.ok, .notChecked])
+        let window = UsageWindow(scope: "Gemini Models", durationMinutes: 10_080, usedPercent: 1, resetsAt: nil)
+        let screen = StubAntigravityScreen(AntigravityScreenResult(state: .ok, windows: [window]))
+        let report = rig.run(runner, antigravity: screen).report()
+        #expect(report.findings.map(\.check) == ["Antigravity CLI text", "Antigravity `/usage` screen (live)",
+                                                 "Usage reads that need a stored sign-in"])
+        #expect(report.findings.map(\.status) == [.ok, .ok, .notChecked])
         #expect(report.findings[0].summary == "All present: 3 pieces of text the app's parsers depend on.")
-        #expect(report.findings[1].details == ["Grok Build (Cursor)", "Antigravity", "GitHub Copilot"])
+        #expect(report.findings[2].details == [
+            "Grok Build (Cursor)", "Antigravity — its quota API only; the `/usage` screen is read live", "GitHub Copilot",
+        ])
         #expect(runner.requests.isEmpty)
         #expect(!report.hasDrift)
     }

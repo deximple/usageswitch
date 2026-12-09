@@ -4,10 +4,14 @@ import Foundation
 public struct AntigravityScreenResult: Equatable, Sendable {
     public let state: UsageState
     public let windows: [UsageWindow]
+    /// agy stopped at its folder-trust question, which the app never answers. The row fails as a
+    /// changed screen either way; the vendor drift check tells the two apart.
+    public let stoppedAtTrustPrompt: Bool
 
-    public init(state: UsageState, windows: [UsageWindow]) {
+    public init(state: UsageState, windows: [UsageWindow], stoppedAtTrustPrompt: Bool = false) {
         self.state = state
         self.windows = windows
+        self.stoppedAtTrustPrompt = stoppedAtTrustPrompt
     }
 
     static func success(_ windows: [UsageWindow]) -> Self {
@@ -460,7 +464,9 @@ public struct AntigravityUsageScreen: AntigravityUsageScreenReading {
         case .completed: break
         case .cancelled: return .failure(.failed(.refused))
         case .timedOut: return .failure(.failed(.timeout))
-        case .promptNotReady, .trustPrompt: return .failure(.unavailable(.schemaChanged))
+        case .promptNotReady: return .failure(.unavailable(.schemaChanged))
+        case .trustPrompt:
+            return AntigravityScreenResult(state: .unavailable(.schemaChanged), windows: [], stoppedAtTrustPrompt: true)
         case .failedToStart: return .failure(.failed(.network))
         }
         guard let windows = Self.parse(result.output, now: now), !windows.isEmpty else {
