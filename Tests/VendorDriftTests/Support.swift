@@ -63,6 +63,23 @@ final class FakeRunner: UsageProcessRunner, @unchecked Sendable {
     var requests: [UsageProcessRequest] { lock.lock(); defer { lock.unlock() }; return asked }
 }
 
+/// Stands in for the app's PTY reader of agy's `/usage` screen and remembers which agy it was
+/// given. Never starts a process.
+final class StubAntigravityScreen: AntigravityUsageScreenReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked: [URL?] = []
+    private let result: AntigravityScreenResult
+
+    init(_ result: AntigravityScreenResult) { self.result = result }
+
+    func read(executable: URL?, now: Date) -> AntigravityScreenResult {
+        lock.lock(); asked.append(executable); lock.unlock()
+        return result
+    }
+
+    var executables: [URL?] { lock.lock(); defer { lock.unlock() }; return asked }
+}
+
 enum Sample {
     /// A made-up account, so a leak into a report is easy to spot.
     static let email = "someone@example.com"
