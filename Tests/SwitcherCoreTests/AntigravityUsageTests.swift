@@ -125,6 +125,27 @@ struct AntigravityVTParserTests {
         #expect(stage1.hasQuotaTitle)
     }
 
+    @Test("agy 1.5.27: with its model notice above the prompt, the command menu still lets Enter run /usage")
+    func agy1527CaptureStages() throws {
+        // A real 1.5.27 capture, redacted: the banner warns that the saved model was retired
+        // ("⚠ Warning" / "⎿ …") on every start until the user picks another model.
+        let data = try Data(contentsOf:
+            URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/Antigravity/agy-1.5.27-usage-raw.bin"))
+        var buffer = AntigravityVTScreenBuffer()
+        buffer.feed(data[0..<6010])
+        #expect(!buffer.untrusted)
+        #expect(buffer.hasMainInputPrompt)
+        buffer.feed(data[6010..<7346])
+        #expect(buffer.lines.contains { $0.hasPrefix("⚠ Warning") })
+        #expect(!buffer.hasMainInputPrompt) // so the command-menu rule is the one deciding
+        #expect(buffer.hasCommandMenu)
+        #expect(buffer.canSubmitUsage)
+        buffer.feed(data[7346...])
+        #expect(buffer.hasQuotaTitle)
+        #expect(!buffer.untrusted)
+    }
+
     @Test("the real capture leaves the buffer trusted (audit B-09)")
     func realCaptureStaysTrusted() throws {
         var buffer = AntigravityVTScreenBuffer()
@@ -254,6 +275,57 @@ struct AntigravityEnterGateTests {
         """).canSubmitUsage)
     }
 
+    @Test("agy 1.5.27 puts a notice above the prompt: its ⚠ and ⎿ rows are not a selection")
+    func aNoticeAboveThePromptIsNotASelection() {
+        #expect(screen("""
+        ▄▀▀▄        Antigravity CLI 1.5.27
+        ▀▀▀▀▀▀       Someone (Google AI Ultra)
+        ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)
+        ⚠ Warning
+        ⎿  "Gemini 4 Argon (High)" is no longer available. Using "Gemini 4 Neon (High)".
+        ┃ Auto is now the default agent mode
+        ┃ Press Shift+Tab to switch agent modes, or change Agent Mode in /config.
+        ┃ esc to dismiss
+        ──────────────────────────────
+        > /usage
+        ──────────────────────────────
+        > /usage                 View model quota usage
+        /using-agent-skills      Discovers and invokes agent skills.
+        ↓ 1 more
+        ↑/↓ Navigate · enter Select · tab Complete
+        esc to cancel                                       auto · Gemini 4 Neon · high
+        """).canSubmitUsage)
+    }
+
+    @Test func aNoticeAboveThePromptDoesNotExcuseAForeignSelectionBelowIt() {
+        #expect(!screen("""
+        ⚠ Warning
+        ⎿  "Gemini 4 Argon (High)" is no longer available. Using "Gemini 4 Neon (High)".
+        ──────────────────────────────
+        > /usage
+        ──────────────────────────────
+          /usage                 View model quota usage
+        > /using-agent-skills    Discovers and invokes agent skills.
+        ↑/↓ Navigate · enter Select · tab Complete
+        """).canSubmitUsage)
+    }
+
+    @Test func aSelectionListAboveTheTypedCommandNeverSubmits() {
+        // Its own navigation hint says it is a list Enter may act on, not a notice.
+        #expect(!screen("""
+        Delete the workspace cache?
+        > Yes
+          No
+        ↑/↓ Navigate · enter Select
+        ──────────────────────────────
+        > /usage
+        ──────────────────────────────
+        > /usage                 View model quota usage
+          /using-agent-skills    Discovers and invokes agent skills.
+        ↑/↓ Navigate · enter Select · tab Complete
+        """).canSubmitUsage)
+    }
+
     @Test func aBoxedMenuWithUsageSelectedMaySubmit() {
         #expect(screen("""
         > /usage
@@ -263,7 +335,7 @@ struct AntigravityEnterGateTests {
         """).canSubmitUsage)
     }
 
-    @Test("a menu is trusted only when its selection can be read: any other mark, anywhere, withholds Enter",
+    @Test("a menu is trusted only when its selection can be read: any other mark below the typed command withholds Enter",
           arguments: [
             "> /usage\n❯ /status              Show status\n  /usage               View model quota usage",
             "> /usage\n>  /status             Show status\n  /usage               View model quota usage",
@@ -315,6 +387,30 @@ struct AntigravityScreenTests {
         ])
         #expect(windows.map(\.durationMinutes) == [10_080, 300, 10_080, 300, 10_080])
         #expect(windows.allSatisfy { $0.usedPercent == 0 && $0.resetsAt == nil })
+    }
+
+    @Test("agy 1.5.27 capture produces its four quota windows")
+    func capture1527() throws {
+        let bytes = try Data(contentsOf: fixture.deletingLastPathComponent()
+            .appendingPathComponent("agy-1.5.27-usage-raw.bin"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let windows = try #require(AntigravityUsageScreen.parse(bytes, now: now))
+        #expect(windows.map(\.scope) == [
+            "Gemini Models", "Gemini Models", "Claude And Gpt Models", "Claude And Gpt Models",
+        ])
+        #expect(windows.map(\.durationMinutes) == [10_080, 300, 10_080, 300])
+        let used: [Double] = [98.76, 5.28, 93.69, 0]
+        #expect(zip(windows.map(\.usedPercent), used).allSatisfy { abs($0 - $1) < 0.001 })
+        let day: TimeInterval = 86_400
+        let hour: TimeInterval = 3_600
+        let minute: TimeInterval = 60
+        let resets: [Date?] = [
+            now.addingTimeInterval(3 * day + 3 * hour + 32 * minute),
+            now.addingTimeInterval(3 * hour + 14 * minute),
+            now.addingTimeInterval(5 * day + 23 * hour + 11 * minute),
+            nil, // "Quota available": an untouched five-hour limit has no reset
+        ]
+        #expect(windows.map(\.resetsAt) == resets)
     }
 
     @Test("remaining percentage is inverted to used percentage")
@@ -1273,6 +1369,39 @@ struct AntigravityPTYTests {
         #expect(result.outcome == .completed)
         let windows = try #require(AntigravityUsageScreen.parse(result.output, now: Date()))
         #expect(windows.count == 5)
+        let received = try Data(contentsOf: inputFile)
+        #expect(received.contains(0x0d)) // Enter actually reached the child
+    }
+
+    @Test("agy 1.5.27's real screens, model notice included, complete through the live PTY flow")
+    func liveCaptureFlow1527() throws {
+        // Replayed in the three stages the capture was taken in: the start screen up to the
+        // prompt, the screens drawn while `/usage` is typed (the command menu), and the quota
+        // screen after Enter. Before the fix the notice's "⚠"/"⎿" rows withheld Enter.
+        // `-opost`: agy runs the terminal raw, so its bare line feeds must not become CR LF.
+        let capture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Antigravity/agy-1.5.27-usage-raw.bin")
+        let (directory, executable) = try script(contents:
+            "#!/bin/sh\nstty -echo -icanon -isig -icrnl -opost\n"
+            + "head -c 6010 \"$CAPTURE_FILE\"\n"
+            + "dd bs=1 count=6 of=\"$INPUT_FILE\" 2>/dev/null\n"
+            + "tail -c +6011 \"$CAPTURE_FILE\" | head -c 1336\n"
+            + "dd bs=1 count=1 of=\"$INPUT_FILE\" conv=notrunc 2>/dev/null\n"
+            + "tail -c +7347 \"$CAPTURE_FILE\"\n"
+            + "dd bs=1 of=/dev/null 2>/dev/null\n")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let inputFile = directory.appendingPathComponent("input")
+        try Data().write(to: inputFile)
+        var environment = ProcessInfo.processInfo.environment
+        environment["INPUT_FILE"] = inputFile.path
+        environment["CAPTURE_FILE"] = capture.path
+        var t = timing(promptQuiet: 0.1, promptTimeout: 2)
+        t.commandPause = 0.5; t.screenTimeout = 1; t.totalTimeout = 8
+        let result = SystemAntigravityPTYRunner(timing: t).run(
+            executable: executable, workingDirectory: directory, environment: environment)
+        #expect(result.outcome == .completed)
+        let windows = try #require(AntigravityUsageScreen.parse(result.output, now: Date()))
+        #expect(windows.count == 4)
         let received = try Data(contentsOf: inputFile)
         #expect(received.contains(0x0d)) // Enter actually reached the child
     }
