@@ -47,7 +47,8 @@ them; this tool never opens a credential, so it only lists them as not checked.
   account or organization ids and reset-credit ids, titles or expiries are never written; what a vendor printed is shown as a shape
   (`Current week (…): N% used · resets Mon N at N:Npm (Zone)`) or as JSON key names and types.
 - It writes no file itself. The script creates a temporary folder for the CLIs to start in, removes it
-  afterwards, and saves the report.
+  afterwards, and saves the report. agy is the exception: like the app, it starts in your home folder,
+  where it gets `/usage` typed and is then closed with Esc and Ctrl-C, or ended if its screen can't be read.
 
 ## When the report says DRIFT
 

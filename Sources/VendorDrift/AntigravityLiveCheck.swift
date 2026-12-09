@@ -19,8 +19,9 @@ extension DriftRun {
             return finding(.ok, "The app read \(count).", details: result.windows.map(Self.described))
         case .ok, .unavailable(.schemaChanged):
             let summary = "The app could not get through the screen: the prompt, the command menu or the "
-                + "`Models & Quota` screen is not what it reads. The app shows the row as changed too, "
-                + "and falls back to the quota API, which this tool does not check."
+                + "`Models & Quota` screen is not what it reads, or agy is waiting on a question such as "
+                + "trusting the folder. The app shows the row as changed too, and falls back to the quota "
+                + "API, which this tool does not check."
             return finding(.drift, summary)
         case .failed(.timeout):
             return finding(.attention, "The quota screen did not settle within the app's limits.")
