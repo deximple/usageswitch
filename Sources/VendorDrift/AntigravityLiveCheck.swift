@@ -13,14 +13,19 @@ extension DriftRun {
         func finding(_ status: DriftStatus, _ summary: String, details: [String] = []) -> DriftFinding {
             DriftFinding(.live, check, status, summary, details: details)
         }
+        if result.stoppedAtTrustPrompt {
+            let summary = "agy is asking whether to trust your home folder, so `/usage` was not typed. "
+                + "UsageSwitch never answers it; answering it once in agy lets the screen be read."
+            return finding(.attention, summary)
+        }
         switch result.state {
         case .ok where !result.windows.isEmpty:
             let count: String = Self.count(result.windows.count, "usage window")
             return finding(.ok, "The app read \(count).", details: result.windows.map(Self.described))
         case .ok, .unavailable(.schemaChanged):
             let summary = "The app could not get through the screen: the prompt, the command menu or the "
-                + "`Models & Quota` screen is not what it reads, or agy is waiting on a question such as "
-                + "trusting the folder. The app shows the row as changed too, and falls back to the quota "
+                + "`Models & Quota` screen is not what it reads, or agy stopped at a screen of its own, "
+                + "such as a sign-in. The app shows the row as changed too, and falls back to the quota "
                 + "API, which this tool does not check."
             return finding(.drift, summary)
         case .failed(.timeout):

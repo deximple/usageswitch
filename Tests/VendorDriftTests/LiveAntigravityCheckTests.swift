@@ -42,6 +42,17 @@ struct LiveAntigravityCheckTests {
         #expect(report.hasDrift)
     }
 
+    @Test("agy waiting on its folder-trust question is look, not drift: nothing about agy changed")
+    func trustQuestionIsLook() throws {
+        let result = AntigravityScreenResult(state: .unavailable(.schemaChanged), windows: [],
+                                             stoppedAtTrustPrompt: true)
+        let (report, _, _, _) = report(result)
+        let live = try #require(report.findings.first { $0.check == check })
+        #expect(live.status == .attention)
+        #expect(live.summary.contains("trust"))
+        #expect(!report.hasDrift)
+    }
+
     @Test("a read that settles nothing is marked look, not drift",
           arguments: [UsageState.failed(.timeout), .failed(.network), .failed(.refused)])
     func unsettledReadIsLook(_ state: UsageState) throws {

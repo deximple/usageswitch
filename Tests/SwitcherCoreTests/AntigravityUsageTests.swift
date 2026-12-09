@@ -47,6 +47,15 @@ private struct FixedPTY: AntigravityPTYExecuting {
     }
 }
 
+private struct OutcomePTY: AntigravityPTYExecuting {
+    let outcome: AntigravityPTYResult.Outcome
+
+    func run(executable: URL, workingDirectory: URL,
+             environment: [String: String]) -> AntigravityPTYResult {
+        AntigravityPTYResult(outcome: outcome, output: Data(), childPID: nil)
+    }
+}
+
 private final class RecordingPTY: AntigravityPTYExecuting, @unchecked Sendable {
     let data: Data
     private(set) var workingDirectory: URL?
@@ -492,6 +501,17 @@ struct AntigravityScreenTests {
         let result = screen.read(executable: URL(fileURLWithPath: "/bin/agy"), now: Date())
         #expect(result.state == .unavailable(.schemaChanged))
         #expect(result.windows.isEmpty)
+    }
+
+    @Test("agy's folder-trust question is told apart from a screen the app can't read; the row fails alike")
+    func trustQuestionIsToldApart() {
+        let agy = URL(fileURLWithPath: "/bin/agy")
+        let trust = AntigravityUsageScreen(runner: OutcomePTY(outcome: .trustPrompt)).read(executable: agy, now: Date())
+        #expect(trust.state == .unavailable(.schemaChanged))
+        #expect(trust.stoppedAtTrustPrompt)
+        let other = AntigravityUsageScreen(runner: OutcomePTY(outcome: .promptNotReady)).read(executable: agy, now: Date())
+        #expect(other.state == .unavailable(.schemaChanged))
+        #expect(!other.stoppedAtTrustPrompt)
     }
 
     @Test("cursor movement, overwrite, erase controls, and alternate-screen clearing")
