@@ -653,17 +653,19 @@ public struct AntigravityVTScreenBuffer: Sendable {
 
     var hasUsageInput: Bool {
         guard !untrusted, !hasTrustPrompt else { return false }
-        // The row must carry exactly the `/usage` command: the command ends at whitespace or
-        // end-of-row, so `> /usage-report` and `> /usagex` are not matches, while the real
-        // echo row's trailing hint text still counts (audit B-09).
-        return lines.contains { line in
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            for marker in ["> /usage", "› /usage"] where trimmed.hasPrefix(marker) {
-                let rest = trimmed.dropFirst(marker.count)
-                return rest.isEmpty || rest.first.map(\.isWhitespace) == true
-            }
-            return false
+        return lines.contains(where: Self.isUsageInputRow)
+    }
+
+    /// The row must carry exactly the `/usage` command: the command ends at whitespace or
+    /// end-of-row, so `> /usage-report` and `> /usagex` are not matches, while the real
+    /// echo row's trailing hint text still counts (audit B-09).
+    private static func isUsageInputRow(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        for marker in ["> /usage", "› /usage"] where trimmed.hasPrefix(marker) {
+            let rest = trimmed.dropFirst(marker.count)
+            return rest.isEmpty || rest.first.map(\.isWhitespace) == true
         }
+        return false
     }
 
     /// agy 1.5.9 swaps the "? for shortcuts" hint for a command menu's hint as soon as a slash
@@ -672,6 +674,11 @@ public struct AntigravityVTScreenBuffer: Sendable {
         !untrusted && !hasTrustPrompt && lines.contains {
             $0.localizedCaseInsensitiveContains("enter Select")
         }
+    }
+
+    /// A menu's or dialog's key hint ("↑/↓ Navigate · enter Select · …").
+    private static func isSelectionHint(_ line: String) -> Bool {
+        line.localizedCaseInsensitiveContains("enter Select") || line.contains("↑/↓")
     }
 
     /// The text of a row that carries a one-glyph mark in front of it: the prompt's own "> …" row,
@@ -687,8 +694,11 @@ public struct AntigravityVTScreenBuffer: Sendable {
 
     /// Whether Enter may be sent. At the main prompt, the typed command must be `/usage` and no
     /// other command row may carry the prompt mark. In a command menu Enter runs the selected row,
-    /// not the typed text, so every marked row on screen must read `/usage` and there must be one
-    /// besides the typed row — a selection that can't be read, or a dialog's, withholds Enter.
+    /// not the typed text, so every marked row from the typed row down must read `/usage` and there
+    /// must be one besides the typed row — a selection that can't be read, or a dialog's, withholds
+    /// Enter. Rows above the typed row are the banner and earlier output, not the menu: agy 1.5.27
+    /// puts a notice there ("⚠ Warning", "⎿ …") whose glyphs read like marks. A list up there that
+    /// shows its own navigation hint is one Enter may act on, so it withholds Enter.
     var canSubmitUsage: Bool {
         guard hasUsageInput else { return false }
         if hasMainInputPrompt {
@@ -702,7 +712,10 @@ public struct AntigravityVTScreenBuffer: Sendable {
             }
         }
         guard hasCommandMenu else { return false }
-        let commands = lines.compactMap(Self.markedText).map { $0.prefix { !$0.isWhitespace } }
+        let screen = lines
+        guard let typedRow = screen.firstIndex(where: Self.isUsageInputRow),
+              !screen[..<typedRow].contains(where: Self.isSelectionHint) else { return false }
+        let commands = screen[typedRow...].compactMap(Self.markedText).map { $0.prefix { !$0.isWhitespace } }
         return commands.count >= 2 && commands.allSatisfy { $0 == "/usage" }
     }
 
