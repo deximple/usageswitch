@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.6.2 — Antigravity usage reads again
+
+**Antigravity usage reads again.** Antigravity CLI 1.5.27 can start with a
+notice under its banner, for example that the model you picked is no longer
+available. UsageSwitch took the notice's marks for a menu selection, so it typed
+`/usage` but never pressed Enter, and the Antigravity row could say "this
+Antigravity version may need a UsageSwitch update". It now reads past such a
+notice. It still holds back Enter when the menu's selection isn't `/usage` or
+agy asks whether to trust the folder.
+
 ## 2.6.1 — the menu stays under the menu bar, signing in again from Details, and Grok Build
 
 **The menu stays under the menu bar.** Switching from the Usage tab to a shorter
