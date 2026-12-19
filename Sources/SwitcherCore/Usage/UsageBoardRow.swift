@@ -66,7 +66,8 @@ public struct UsageBoardRow: Equatable, Sendable {
         let role = UsageBarPalette.role(usedPercent: window.usedPercent, warnAt: warnAt,
                                         stale: stale, previous: held)
         // A spent limit is out, not running out: a pace that reaches the end "now" has nothing to add.
-        let runsOutAt = stale || role == .exhausted ? nil
+        // A limit held by a spent longer limit cannot be drawn on either (`UsageLimitHold`).
+        let runsOutAt = stale || role == .exhausted || UsageLimitHold.isHeld(window, among: usage.windows, now: now) ? nil
             : pace.flatMap { UsagePace.runsOutEarly($0, window: window) }
         // The menu shows no remaining share for a reading that is not current — a dash, never a
         // gauge number; a number whose reset has passed is dropped everywhere.

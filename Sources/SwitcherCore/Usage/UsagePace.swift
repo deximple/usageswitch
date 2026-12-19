@@ -108,4 +108,22 @@ public enum UsagePace {
         guard let resetsAt = window.resetsAt else { return at }
         return at < resetsAt ? at : nil
     }
+
+    /// Replaces one provider's entries in `current` from its newly collected rows against the
+    /// prior round's samples, leaving every other provider's entries untouched. A failed row, a
+    /// changed login, or a removed window drops its old entry instead of carrying it over.
+    public static func updating(_ current: [String: Reading], provider: UsageProvider,
+                                usages: [AccountUsage],
+                                previous: [String: Sample]) -> [String: Reading] {
+        let prefix = provider.rawValue + ":"
+        var next = current.filter { !$0.key.hasPrefix(prefix) }
+        for usage in usages where usage.provider == provider && usage.state == .ok {
+            for window in usage.windows {
+                let key = UsagePriority.key(usage, window)
+                next[key] = reading(window, previous: previous[key],
+                                    now: usage.readAt, identityKey: usage.identityKey)
+            }
+        }
+        return next
+    }
 }

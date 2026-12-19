@@ -211,6 +211,51 @@ struct UsagePaceTests {
         // No reset to catch it: depletion still stands on its own.
         #expect(UsagePace.runsOutEarly(depleting, window: window(nil, used: 50)) != nil)
     }
+
+    @Test("partial pace update refreshes one provider without disturbing peers or leaking across logins")
+    func partialPaceUpdate() {
+        let reset = epoch.addingTimeInterval(4 * 3600)
+        let prevAt = epoch.addingTimeInterval(-300)
+        let codexWindow = window(300, used: 50, resetsAt: reset)
+        let codexRow = AccountUsage(id: "codex:work", provider: .codex, accountRef: "work",
+                                    label: "Work", plan: nil, windows: [codexWindow], state: .ok,
+                                    readAt: epoch, toolVersion: nil, identityKey: "login-1")
+        let codexKey = UsagePriority.key(codexRow, codexWindow)
+        let claudeKey = "claude:cli/session/"
+        let claudePace = UsagePace.Reading.depleting(at: epoch.addingTimeInterval(3600))
+        let previous: [String: UsagePace.Sample] = [
+            codexKey: UsagePace.Sample(at: prevAt, usedPercent: 40, identityKey: "login-1",
+                                       resetsAt: reset, durationMinutes: 300),
+        ]
+
+        // Same login climbs fast: codex updates immediately, claude stays untouched.
+        let updated = UsagePace.updating([claudeKey: claudePace, "codex:old/session/": .steady],
+                                         provider: .codex, usages: [codexRow], previous: previous)
+        #expect(updated[claudeKey] == claudePace)
+        #expect(updated["codex:old/session/"] == nil)
+        guard case .depleting(let at) = updated[codexKey] else {
+            Issue.record("expected depleting reading for codex, got \(String(describing: updated[codexKey]))")
+            return
+        }
+        #expect(abs(at.timeIntervalSince(epoch) - 1500) < 1)
+
+        // Different login behind the same row id: never reuses the prior slope.
+        let switched = AccountUsage(id: "codex:work", provider: .codex, accountRef: "work",
+                                    label: "Work", plan: nil, windows: [codexWindow], state: .ok,
+                                    readAt: epoch, toolVersion: nil, identityKey: "login-2")
+        let afterSwitch = UsagePace.updating(updated, provider: .codex, usages: [switched], previous: previous)
+        #expect(afterSwitch[codexKey] == .unknown)
+        #expect(afterSwitch[claudeKey] == claudePace)
+
+        // Failed row drops its provider's pace entries rather than holding stale depletion.
+        let failed = AccountUsage(id: "codex:work", provider: .codex, accountRef: "work",
+                                  label: "Work", plan: nil, windows: [codexWindow],
+                                  state: .failed(.timeout), readAt: epoch, toolVersion: nil,
+                                  identityKey: "login-1")
+        let afterFailure = UsagePace.updating(updated, provider: .codex, usages: [failed], previous: previous)
+        #expect(afterFailure[codexKey] == nil)
+        #expect(afterFailure[claudeKey] == claudePace)
+    }
 }
 
 @Suite("Usage guidance")

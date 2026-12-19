@@ -115,7 +115,8 @@ public enum SuggestionOutlook {
                   (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(usage.readAt))
             else { return nil }
             return usage.windows.compactMap { window -> RunOut? in
-                guard hasRoom(window, warnThreshold: warnThreshold), !window.isStale(now: now)
+                guard hasRoom(window, warnThreshold: warnThreshold), !window.isStale(now: now),
+                      !UsageLimitHold.isHeld(window, among: usage.windows, now: now)
                 else { return nil }
                 let key = UsagePriority.key(usage, window)
                 if let at = UsagePace.runsOutEarly(pace[key] ?? .unknown, window: window) {

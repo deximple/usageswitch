@@ -297,17 +297,22 @@ struct UsageContent: View {
 
     /// What needs attention before any suggestion: one line per account or window, naming the provider.
     private func attention(now: Date) -> [UsageAttention.Line] {
-        UsageAttention.lines(model.usages, label: currentLabel, warnAt: Double(settings.usageWarnPercent),
+        UsageAttention.lines(model.shownUsages, label: currentLabel, warnAt: Double(settings.usageWarnPercent),
                              now: now, held: { model.heldBarRole($0, $1) })
     }
 
     @ViewBuilder
     private func guide(now: Date) -> some View {
-        let suggestion = model.suggestionResult(now: now)
-        let explanation = model.suggestionExplanation(now: now, label: currentLabel)
-        let otherTools = model.suggestionOtherToolLines(now: now, label: currentLabel)
-        let resetTickets = model.suggestionResetTicketLines(now: now, label: currentLabel)
-        let proposals = UsageGuidance.proposals(model.suggestionUsages(now: now), now: now,
+        let eligible = model.suggestionUsages(now: now)
+        let report = model.suggestionReport(eligible: eligible, now: now)
+        let runOuts = model.suggestionRunOuts(now: now)
+        let suggestion = report.result
+        let explanation = model.suggestionExplanation(report: report, now: now, label: currentLabel)
+        let otherTools = model.suggestionOtherToolLines(report: report, eligible: eligible, now: now,
+                                                        label: currentLabel)
+        let resetTickets = model.suggestionResetTicketLines(report: report, eligible: eligible, now: now,
+                                                            label: currentLabel)
+        let proposals = UsageGuidance.proposals(eligible, now: now,
                                                 warnAt: Double(settings.usageWarnPercent))
         let items = attention(now: now)
         VStack(alignment: .leading, spacing: Theme.gapRow) {
@@ -321,8 +326,10 @@ struct UsageContent: View {
                 ForEach(items, id: \.id) { item in
                     UsageNote(text: item.text, tone: item.warn ? .warning : .neutral)
                 }
-                GuideOutlookView(lines: model.suggestionOutlookLines(now: now, label: currentLabel))
-                GuideNoteLines(lines: model.suggestionLighterLines(now: now, label: currentLabel))
+                GuideOutlookView(lines: model.suggestionOutlookLines(runOuts: runOuts, now: now,
+                                                                     label: currentLabel))
+                GuideNoteLines(lines: model.suggestionLighterLines(runOuts: runOuts, now: now,
+                                                                   label: currentLabel))
                 if let headline = explanation?.headline {
                     Text(wrapping: headline).font(.system(size: 13)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -330,11 +337,11 @@ struct UsageContent: View {
                         Text(wrapping: situation).font(.system(size: 12)).foregroundStyle(Theme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let budget = model.suggestionBudgetLine(now: now) {
+                    if let budget = model.suggestionBudgetLine(report: report, now: now) {
                         Text(wrapping: budget).font(.system(size: 12)).foregroundStyle(Theme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let target = model.suggestionSwitchTarget(now: now) {
+                    if let target = model.suggestionSwitchTarget(result: suggestion, now: now) {
                         Button(L10n.t(.uiActionSwitchTo, SwitcherModel.displayLabel(target))) {
                             settings.requestConfirmedSwitch(target)
                         }
@@ -342,7 +349,7 @@ struct UsageContent: View {
                     }
                 } else if SuggestionGuideFallback.shouldShowLegacyProposal(for: suggestion),
                           let proposal = proposals.first,
-                          let usage = model.usages.first(where: { $0.id == proposal.usageID }) {
+                          let usage = eligible.first(where: { $0.id == proposal.usageID }) {
                     proposalBlock(proposal, usage: usage, now: now)
                 }
                 if let explanation {
@@ -471,7 +478,7 @@ struct UsageContent: View {
                         }
                     }
                     Text(L10n.t(.usageGuideCompared, proposal.comparedCount,
-                                model.usages.filter {
+                                model.shownUsages.filter {
                                     $0.provider == proposal.provider
                                     && $0.authentication == .subscription }.count))
                         .font(Theme.caption).foregroundStyle(Theme.inkMuted)
@@ -493,7 +500,8 @@ struct UsageContent: View {
     /// The Claude reading of the current Code CLI sign-in: its limits, never a switch suggestion.
     /// It belongs to a saved account only when the CLI itself said so (`ClaudeDefaultCLI`).
     private var claudeUsage: AccountUsage? {
-        model.usages.first { $0.provider == .claude }
+        let saved = Set((settings.status?.accounts ?? []).map(\.id))
+        return ClaudeDefaultCLI.defaultCLIReading(in: model.usages, savedAccountIDs: saved)
     }
 
     @ViewBuilder

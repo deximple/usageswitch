@@ -78,4 +78,46 @@ public enum ClaudeDefaultCLI {
         }
         return Set(hidden.map(\.id))
     }
+
+    /// The readings the list has a row for: `readings` without `unshown`, keeping their order.
+    public static func shown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> [AccountUsage] {
+        let hidden = unshown(readings, savedAccountIDs: savedAccountIDs)
+        guard !hidden.isEmpty else { return readings }
+        return readings.filter { !hidden.contains($0.id) }
+    }
+
+    /// The reading that stands for the default `claude` CLI sign-in: when it is confirmed as a
+    /// saved account, the reading that account's row shows (`reading(own:cli:)`); otherwise the
+    /// default CLI's own reading, or `nil` when there is no default CLI reading.
+    public static func defaultCLIReading(in readings: [AccountUsage],
+                                         savedAccountIDs: Set<String>) -> AccountUsage? {
+        guard let cli = readings.first(where: { $0.provider == .claude && $0.accountRef == "cli" }) else {
+            return nil
+        }
+        guard let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account) else {
+            return cli
+        }
+        let own = readings.first { $0.id == "claude:app:\(account)" }
+        return reading(own: own, cli: cli)
+    }
+
+    /// The folded default CLI reading that belongs to `usage`, when `usage` is a saved Claude
+    /// account's own profile reading and the default CLI is currently confirmed (freshly read,
+    /// `state == .ok`, same saved account) as that exact sign-in. Returns `nil` when unconfirmed,
+    /// stale, failed, or belonging to another account.
+    public static func foldedDefaultCLI(for usage: AccountUsage,
+                                        in readings: [AccountUsage],
+                                        savedAccountIDs: Set<String>,
+                                        now: Date) -> AccountUsage? {
+        guard usage.provider == .claude, usage.accountRef.hasPrefix("app:") else { return nil }
+        let accountID = String(usage.accountRef.dropFirst("app:".count))
+        guard savedAccountIDs.contains(accountID),
+              let cli = readings.first(where: { $0.provider == .claude && $0.accountRef == "cli" }),
+              cli.state == .ok,
+              cli.defaultCLIAccountID == accountID,
+              (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(cli.readAt)),
+              reading(own: usage, cli: cli)?.id == usage.id
+        else { return nil }
+        return cli
+    }
 }

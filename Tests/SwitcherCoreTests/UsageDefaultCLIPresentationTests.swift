@@ -185,6 +185,77 @@ struct UsageDefaultCLIPresentationTests {
         }
     }
 
+    /// `shown` drops only the duplicate default CLI reading while preserving order and other providers.
+    @Test func shownReadingsDropOnlyTheDuplicateDefaultCLI() {
+        let codex = AccountUsage(id: "codex:work", provider: .codex, accountRef: "work", label: "Work",
+                                 plan: nil, windows: [], state: .ok, readAt: now, toolVersion: nil)
+        let saved: Set<String> = ["a", "b"]
+        let duplicate = [reading("cli", cliAccount: "b"), reading("app:b"), codex]
+        #expect(ClaudeDefaultCLI.shown(duplicate, savedAccountIDs: saved).map(\.id) == ["claude:app:b", "codex:work"])
+
+        let cliFallback = [reading("cli", cliAccount: "b"), reading("app:b", state: .failed(.timeout)), codex]
+        #expect(ClaudeDefaultCLI.shown(cliFallback, savedAccountIDs: saved).map(\.id)
+                == ["claude:cli", "claude:app:b", "codex:work"])
+
+        let separateCLI = [reading("cli"), reading("app:b"), codex]
+        #expect(ClaudeDefaultCLI.shown(separateCLI, savedAccountIDs: saved).map(\.id)
+                == ["claude:cli", "claude:app:b", "codex:work"])
+    }
+
+    /// The Guide's Claude CLI row follows the default CLI's own confirmed account, never an
+    /// earlier saved profile.
+    @Test func defaultCLIReadingFollowsTheConfirmedAccount() {
+        let saved: Set<String> = ["a", "b"]
+        let multi = [reading("cli", cliAccount: "b"), reading("app:a"), reading("app:b")]
+        #expect(ClaudeDefaultCLI.defaultCLIReading(in: multi, savedAccountIDs: saved)?.id == "claude:app:b")
+
+        let bFailed = [reading("cli", cliAccount: "b"), reading("app:a"), reading("app:b", state: .failed(.timeout))]
+        #expect(ClaudeDefaultCLI.defaultCLIReading(in: bFailed, savedAccountIDs: saved)?.id == "claude:cli")
+
+        let unlinked = [reading("cli"), reading("app:a")]
+        #expect(ClaudeDefaultCLI.defaultCLIReading(in: unlinked, savedAccountIDs: saved)?.id == "claude:cli")
+
+        #expect(ClaudeDefaultCLI.defaultCLIReading(in: [reading("app:a")], savedAccountIDs: saved) == nil)
+    }
+
+    /// Filtering eligibility before folding keeps a live default CLI reading when the saved
+    /// Desktop account's own profile reading was excluded for Desktop expiry.
+    @Test func eligibilityBeforeShownKeepsLiveDefaultCLIWhenOwnProfileExcluded() {
+        let saved: Set<String> = ["a", "b"]
+        let expiredOwnExcluded = [reading("cli", cliAccount: "b"), reading("app:a")]
+        #expect(ClaudeDefaultCLI.shown(expiredOwnExcluded, savedAccountIDs: saved).map(\.id)
+                == ["claude:cli", "claude:app:a"])
+    }
+
+    /// A saved account's profile reading can borrow the default CLI's log summary only while the
+    /// default CLI is freshly confirmed as that exact account and folded onto it.
+    @Test func foldedDefaultCLIRequiresFreshConfirmedMatch() {
+        let saved: Set<String> = ["a", "b"]
+        let ownA = reading("app:a")
+        let ownB = reading("app:b")
+        let cliB = reading("cli", cliAccount: "b")
+        let all = [cliB, ownA, ownB]
+
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownB, in: all, savedAccountIDs: saved, now: now)?.id
+                == "claude:cli")
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownA, in: all, savedAccountIDs: saved, now: now) == nil)
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: cliB, in: all, savedAccountIDs: saved, now: now) == nil)
+
+        // Unconfirmed, failed, or aged CLI readings never link logs across accounts.
+        let unconfirmed = [reading("cli"), ownB]
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownB, in: unconfirmed, savedAccountIDs: saved, now: now) == nil)
+
+        let failedCLI = [reading("cli", state: .failed(.timeout), cliAccount: "b"), ownB]
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownB, in: failedCLI, savedAccountIDs: saved, now: now) == nil)
+
+        let staleCLI = AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli",
+                                    label: "CLI sign-in", plan: nil, windows: [], state: .ok,
+                                    readAt: now.addingTimeInterval(-(SuggestionEngine.maximumReadingAge + 1)),
+                                    toolVersion: nil, defaultCLIAccountID: "b")
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownB, in: [staleCLI, ownB],
+                                                  savedAccountIDs: saved, now: now) == nil)
+    }
+
     /// An account that shows the default CLI's usage is linked to a CLI quota: it is not told otherwise.
     @Test func anAccountCarryingTheSignInIsNotCalledUnlinked() throws {
         let accounts = [account("a", name: "Work", email: "work@example.com")]

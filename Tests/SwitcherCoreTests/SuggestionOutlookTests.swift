@@ -52,6 +52,27 @@ struct SuggestionOutlookTests {
                                           now: now).isEmpty)
     }
 
+    @Test("a short limit held by a spent longer limit is not forecast")
+    func heldLimitsAreNotForecast() {
+        let session = Support.window(300, used: 60, resetsIn: 2.5 * 3600)
+        let spentWeek = Support.window(10080, used: 100, resetsIn: 3.5 * day)
+        let blocked = Support.usage("blocked", windows: [session, spentWeek])
+        let measured = [UsagePriority.key(blocked, session): UsagePace.Reading.depleting(at: now.addingTimeInterval(1800))]
+        #expect(SuggestionOutlook.runOuts(usages: [blocked], pace: measured, now: now).isEmpty)
+
+        let scopedSession = Support.window(300, used: 60, resetsIn: 2.5 * 3600, scope: "Sonnet")
+        let otherSpentWeek = Support.window(10080, used: 100, resetsIn: 3.5 * day, scope: "Opus")
+        let sameSpentWeek = Support.window(10080, used: 100, resetsIn: 3.5 * day, scope: "Sonnet")
+        let differentScope = Support.usage("diff", windows: [scopedSession, otherSpentWeek])
+        let sameScope = Support.usage("same", windows: [scopedSession, sameSpentWeek])
+        #expect(SuggestionOutlook.runOuts(usages: [differentScope], pace: [:], now: now).count == 1)
+        #expect(SuggestionOutlook.runOuts(usages: [sameScope], pace: [:], now: now).isEmpty)
+
+        let staleSpentWeek = Support.window(10080, used: 100, resetsIn: -60)
+        let unblocked = Support.usage("stale-week", windows: [session, staleSpentWeek])
+        #expect(SuggestionOutlook.runOuts(usages: [unblocked], pace: [:], now: now).count == 1)
+    }
+
     @Test("failed and aged readings are never forecast")
     func untrustedReadings() {
         let failed = Support.usage("failed", state: .failed(.timeout), windows: [overPace])
