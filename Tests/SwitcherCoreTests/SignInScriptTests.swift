@@ -206,6 +206,28 @@ struct SignInScriptTests {
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
+    /// The default Claude CLI remedy clears an inherited `CLAUDE_CONFIG_DIR` from the terminal
+    /// shell environment so the sign-in still lands in `~/.claude`, where the reading looks.
+    @Test func theDefaultClaudeRemedyClearsInheritedProfileVariable() throws {
+        let (root, env) = try sandbox()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let cli = root.appendingPathComponent("claude")
+        try "#!/bin/zsh\nprint -r -- \"args=$*\"\nprint -r -- \"dir=${CLAUDE_CONFIG_DIR:-unset}\"\n"
+            .write(to: cli, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
+        let usage = AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli", label: "x", plan: nil,
+                                 windows: [], state: .unavailable(.noSignIn),
+                                 readAt: Date(timeIntervalSince1970: 0), toolVersion: nil)
+        let line = try #require(UsageSignInRemedy.of(usage)).runLine(cli: cli, environment: ["CLAUDE_CONFIG_DIR": "/tmp/other"])
+        let url = try SignInScript.write(command: line, provider: .claude, env: env, fs: SafeFS(env: env))
+        let request = UsageProcessRequest(executable: url, arguments: [],
+                                          environment: ["PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": "/tmp/from-shell"],
+                                          workingDirectory: FileManager.default.temporaryDirectory, timeout: 10)
+        let output = SystemUsageProcessRunner().run(request)
+        #expect(output.outcome == .exited(0))
+        #expect(output.lines == ["UsageSwitch: \(line)", "args=auth login", "dir=unset"])
+    }
+
     /// One script per tool, named by the tool: nothing the user or a profile supplies is in the name.
     @Test(arguments: UsageProvider.allCases)
     func theFileIsNamedByTheTool(provider: UsageProvider) throws {

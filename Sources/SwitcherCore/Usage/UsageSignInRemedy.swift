@@ -40,8 +40,12 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         // Cursor signs in two ways, and the one made with an API key runs out in about an hour:
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
+        // The default Claude CLI reading strips CLAUDE_CONFIG_DIR so it always checks ~/.claude;
+        // unset it here too so a shell profile exporting another profile still signs in ~/.claude.
+        let base = UsageText.cliCommand(usage.provider)
+        let command = usage.provider == .claude ? "env -u CLAUDE_CONFIG_DIR \(base)" : base
         return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(body),
-                                 command: UsageText.cliCommand(usage.provider), note: note,
+                                 command: command, note: note,
                                  provider: usage.provider, profilePath: nil)
     }
 
@@ -71,6 +75,8 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         var words: [String] = []
         if let profilePath {
             words.append("CLAUDE_CONFIG_DIR=" + ClaudeProfileSignInHint.shellQuoted(profilePath))
+        } else if provider == .claude {
+            words += ["env", "-u", "CLAUDE_CONFIG_DIR"]
         } else {
             for name in Self.homeVariables[provider] ?? [] {
                 // Absolute paths only, as the readings take them.
