@@ -68,17 +68,17 @@ struct UsageSignInRemedyTests {
         // out, signing in with `claude auth login` (with CLAUDE_CONFIG_DIR unset so it targets
         // ~/.claude even when a shell exports another profile) is the direct remedy.
         #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.signInExpired), ref: "cli"))?.command
-            == "env -u CLAUDE_CONFIG_DIR claude auth login")
+            == "(unset CLAUDE_CONFIG_DIR; claude auth login)")
         let signedOut = try #require(UsageSignInRemedy.of(usage(.claude, .unavailable(.noSignIn), ref: "cli")))
         #expect(signedOut.title == L10n.t(.usageRemedyNoSignIn))
         #expect(signedOut.instruction == L10n.t(.usageRemedyNoSignInBody))
-        #expect(signedOut.command == "env -u CLAUDE_CONFIG_DIR claude auth login")
+        #expect(signedOut.command == "(unset CLAUDE_CONFIG_DIR; claude auth login)")
         #expect(signedOut.note == nil)
         #expect(signedOut.runLine(cli: nil, environment: ["CLAUDE_CONFIG_DIR": "/elsewhere"])
-            == "env -u CLAUDE_CONFIG_DIR claude auth login")
-        #expect(signedOut.runLine(cli: URL(fileURLWithPath: "/opt/homebrew/bin/claude"),
+            == "(unset CLAUDE_CONFIG_DIR; claude auth login)")
+        #expect(signedOut.runLine(cli: URL(fileURLWithPath: "/Volumes/Dev=Tools/bin/claude"),
                                   environment: ["CLAUDE_CONFIG_DIR": "/elsewhere"])
-            == "env -u CLAUDE_CONFIG_DIR '/opt/homebrew/bin/claude' auth login")
+            == "(unset CLAUDE_CONFIG_DIR; '/Volumes/Dev=Tools/bin/claude' auth login)")
     }
 
     /// A saved Claude account whose linked profile is signed out: the same step, with the

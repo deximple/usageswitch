@@ -41,9 +41,10 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
         // The default Claude CLI reading strips CLAUDE_CONFIG_DIR so it always checks ~/.claude;
-        // unset it here too so a shell profile exporting another profile still signs in ~/.claude.
+        // unset it in a subshell here too so a shell profile exporting another profile still
+        // signs in ~/.claude without changing the user's own shell or tripping BSD `env` on `=`.
         let base = UsageText.cliCommand(usage.provider)
-        let command = usage.provider == .claude ? "env -u CLAUDE_CONFIG_DIR \(base)" : base
+        let command = usage.provider == .claude ? "(unset CLAUDE_CONFIG_DIR; \(base))" : base
         return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(body),
                                  command: command, note: note,
                                  provider: usage.provider, profilePath: nil)
@@ -75,9 +76,7 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         var words: [String] = []
         if let profilePath {
             words.append("CLAUDE_CONFIG_DIR=" + ClaudeProfileSignInHint.shellQuoted(profilePath))
-        } else if provider == .claude {
-            words += ["env", "-u", "CLAUDE_CONFIG_DIR"]
-        } else {
+        } else if provider != .claude {
             for name in Self.homeVariables[provider] ?? [] {
                 // Absolute paths only, as the readings take them.
                 if let value = environment[name], value.hasPrefix("/") {
@@ -88,7 +87,11 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         let typed = UsageText.cliCommand(provider).split(separator: " ").map(String.init)
         words.append(cli.map { ClaudeProfileSignInHint.shellQuoted($0.path) } ?? typed.first ?? "")
         words += typed.dropFirst()
-        return words.joined(separator: " ")
+        let line = words.joined(separator: " ")
+        if profilePath == nil, provider == .claude {
+            return "(unset CLAUDE_CONFIG_DIR; \(line))"
+        }
+        return line
     }
 
     /// The PATH the line runs with, around Terminal's own. In front of it, the CLI's own folders —

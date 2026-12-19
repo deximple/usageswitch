@@ -207,11 +207,14 @@ struct SignInScriptTests {
     }
 
     /// The default Claude CLI remedy clears an inherited `CLAUDE_CONFIG_DIR` from the terminal
-    /// shell environment so the sign-in still lands in `~/.claude`, where the reading looks.
+    /// shell environment — even when the found CLI path contains `=` — so the sign-in still lands
+    /// in `~/.claude`, where the reading looks.
     @Test func theDefaultClaudeRemedyClearsInheritedProfileVariable() throws {
         let (root, env) = try sandbox()
         defer { try? FileManager.default.removeItem(at: root) }
-        let cli = root.appendingPathComponent("claude")
+        let folder = root.appendingPathComponent("dev=tools", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let cli = folder.appendingPathComponent("claude")
         try "#!/bin/zsh\nprint -r -- \"args=$*\"\nprint -r -- \"dir=${CLAUDE_CONFIG_DIR:-unset}\"\n"
             .write(to: cli, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
