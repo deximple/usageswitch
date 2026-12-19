@@ -1,5 +1,46 @@
 # Changelog
 
+## 2.6.4 — Antigravity `agy usage --json`, OpenCode 2, Grok CLI 2.x, and honest Claude CLI sign-out
+
+**Antigravity reads through `agy usage --json` with no direct Google API calls.**
+- UsageSwitch now runs the installed `agy usage --json` command (`agy` 1.5.22+)
+  from a temporary folder with auto-update disabled and stdin closed, and no
+  longer reads Antigravity Keychain items or token files or contacts
+  `oauth2.googleapis.com` / `cloudcode-pa.googleapis.com` directly.
+- Older `agy` versions that lack `usage --json` still fall back to reading
+  `/usage` in a hidden terminal from your home folder without answering prompts.
+- Antigravity's connection disclosure was updated (`antigravity.v3`), so
+  existing Antigravity connections stay off until re-enabled under the new
+  wording.
+
+**OpenCode 2 and Grok CLI 2.x compatibility.**
+- **OpenCode Go** now opens OpenCode 2's `opencode.db` strictly read-only to
+  read an active `opencode.ai` Console sign-in (sending its workspace as
+  `x-opencode-org-id`) or stored `opencode-go` / `opencode` key, falling back
+  to OpenCode 1's `auth.json` when no database credential is present. It rejects
+  foreign Console servers and never writes to `opencode.db` or refreshes tokens.
+- **Grok** now detects Grok CLI 2.x Cursor OIDC sign-ins (`cursor::session` /
+  `https://cursor.com`) in `~/.grok/auth.json` (or `$GROK_HOME/auth.json`),
+  never sends those tokens to xAI, and runs `grok usage --json` from a temporary
+  folder with `XAI_API_KEY` unset. Grok 1.x `https://auth.x.ai` sign-ins
+  continue using `cli-chat-proxy.grok.com`.
+- Both OpenCode Go (`opencode.v2`) and Grok (`grok.v2`) updated their connection
+  disclosures so existing grants stay off until re-confirmed.
+
+**Honest Claude CLI sign-out, Copilot zero-use guard, and refreshed model catalog.**
+- When the default `claude` CLI is signed out (`loggedIn: false`), its row now
+  reports a missing sign-in instead of "not reporting", and its **Details**
+  offers **Sign In in Terminal** (`env -u CLAUDE_CONFIG_DIR claude auth login`),
+  **Copy Command**, and **Refresh**. Unlinked saved Claude accounts also show
+  their unlinked status consistently in **Details**.
+- **GitHub Copilot** now skips contradictory quota snapshots that report 100%
+  remaining alongside positive overage (such as token-based billing seats),
+  showing a not-reporting state instead of a fake 0% used bar.
+- Refreshed the bundled `model-tf` catalog snapshot (`2026-12-19`, including
+  recent models such as GPT-6.2 Sol and GPT-6.3 Astra) while preserving
+  historical model pricing so local API spend estimates for older models stay
+  intact.
+
 ## 2.6.3 — quieter held limits, consistent Guide and menu bar, live Details
 
 **Held limits stay quiet.** When a longer limit such as a weekly cap is already
