@@ -44,34 +44,64 @@ public struct ClaudeUsageCollector: Sendable {
         ]
     }
 
+    private func finish(_ state: UsageState, _ windows: [UsageWindow] = [],
+                        toolVersion: String? = nil) -> AccountUsage {
+        AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli", label: "CLI sign-in",
+                     plan: nil, windows: windows, state: state, readAt: now(), toolVersion: toolVersion)
+    }
+
     public func collect() -> AccountUsage {
-        func finish(_ state: UsageState, _ windows: [UsageWindow] = [], toolVersion: String? = nil) -> AccountUsage {
-            AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli", label: "CLI sign-in",
-                         plan: nil, windows: windows, state: state, readAt: now(), toolVersion: toolVersion)
-        }
         guard let binary = binaryPaths.first(where: { UsageInstallations.isTrustworthyExecutable($0) })
         else { return finish(.unavailable(.cliMissing)) }
         let toolVersion = Self.toolVersion(of: binary)
         guard !managed.shuts(claudeFolder: home.appendingPathComponent(".claude", isDirectory: true))
         else { return finish(.unavailable(.managed), toolVersion: toolVersion) }
-        let read = Self.readUsage(runner: runner, binary: binary,
-                                environment: Self.environment(for: binary, home: home),
+        let environment = Self.environment(for: binary, home: home)
+        let read = Self.readUsage(runner: runner, binary: binary, environment: environment,
                                   workingDirectory: workingDirectory, timeout: 60, now: now)
+        if read.state == .notReporting,
+           ClaudeProfileUsageCollector.defaultSignInStatus(
+               runner: runner, binary: binary, environment: environment,
+               workingDirectory: workingDirectory) == .signedOut {
+            return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
+        }
         return finish(read.state, read.windows, toolVersion: toolVersion)
     }
 
     /// The default CLI's reading, saying which of the saved `accounts` the CLI is signed in as when
     /// it is one of them (`ClaudeDefaultCLI`). The CLI is asked who it is before its limits are
     /// read and — when that answer was a saved account — again after, so a sign-in that changed
-    /// in between is no one's. With no saved account it is not asked at all. The reading itself
-    /// is what `collect()` returns either way.
+    /// in between is no one's. With no saved account it is not asked unless `/usage` reports no
+    /// limits (to tell a signed-out CLI from an account with no subscription limits).
     public func collect(among accounts: [ClaudeDefaultCLI.Account]) -> AccountUsage {
         guard !accounts.isEmpty else { return collect() }
-        let before = signedInLogin()
-        let usage = collect()
-        guard ClaudeDefaultCLI.accountID(of: before, among: accounts) != nil,
-              let accountID = ClaudeDefaultCLI.accountID(before: before, after: signedInLogin(), among: accounts)
+        guard let binary = binaryPaths.first(where: { UsageInstallations.isTrustworthyExecutable($0) })
+        else { return finish(.unavailable(.cliMissing)) }
+        let toolVersion = Self.toolVersion(of: binary)
+        guard !managed.shuts(claudeFolder: home.appendingPathComponent(".claude", isDirectory: true))
+        else { return finish(.unavailable(.managed), toolVersion: toolVersion) }
+        let environment = Self.environment(for: binary, home: home)
+        let beforeStatus = ClaudeProfileUsageCollector.defaultSignInStatus(
+            runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
+        if beforeStatus == .signedOut {
+            return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
+        }
+        let read = Self.readUsage(runner: runner, binary: binary, environment: environment,
+                                  workingDirectory: workingDirectory, timeout: 60, now: now)
+        let usage = finish(read.state, read.windows, toolVersion: toolVersion)
+        guard case .signedIn(let before) = beforeStatus,
+              ClaudeDefaultCLI.accountID(of: before, among: accounts) != nil
         else { return usage }
+        let afterStatus = ClaudeProfileUsageCollector.defaultSignInStatus(
+            runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
+        guard case .signedIn(let after) = afterStatus,
+              let accountID = ClaudeDefaultCLI.accountID(before: before, after: after, among: accounts)
+        else {
+            if read.state == .notReporting, afterStatus == .signedOut {
+                return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
+            }
+            return usage
+        }
         return usage.confirmedDefaultCLI(of: accountID)
     }
 

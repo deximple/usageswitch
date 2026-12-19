@@ -540,6 +540,8 @@ extension Strings {
         .usageProfileSignInBody: "このプロファイル用のコマンドでサインインします。ブラウザでは同じアカウントでサインインしてください。ボタンを押すとターミナルを開いて実行し、戻ると読み取り直します。",
         .usageProfileSignInCopy: "コマンドをコピー",
         .usageProfileSignInCopied: "コピーしました",
+        .usageRemedyNoSignIn: "サインインが見つかりません",
+        .usageRemedyNoSignInBody: "このツール自身のコマンドでサインインします。ボタンを押すとターミナルを開いて実行し、戻ると読み取り直します。",
         .usageRemedySignInExpired: "サインインの期限切れ",
         .usageRemedySignInRejected: "サインインが拒否されました",
         .usageRemedySignInBody: "このツール自身のコマンドでもう一度サインインします。ボタンを押すとターミナルを開いて実行し、戻ると読み取り直します。",

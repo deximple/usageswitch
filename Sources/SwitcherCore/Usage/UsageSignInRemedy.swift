@@ -16,22 +16,31 @@ public struct UsageSignInRemedy: Equatable, Sendable {
     let provider: UsageProvider
     let profilePath: String?
 
-    /// The step for a reading whose sign-in ran out or was refused by the service. Nil for every
-    /// other state — nothing else is fixed by signing in again — and nil for an account that
-    /// lives in a home or a profile of its own, which the bare command would not sign in: a Codex
-    /// account is signed in from the Codex tab, a Claude profile with `claudeProfile(path:)`.
+    /// The step for a reading whose sign-in ran out, was refused by the service, or (for the
+    /// default Claude CLI) is signed out. Nil for every other state — nothing else is fixed by
+    /// signing in — and nil for an account that lives in a home or a profile of its own, which
+    /// the bare command would not sign in: a Codex account is signed in from the Codex tab, a
+    /// Claude profile with `claudeProfile(path:)`.
     public static func of(_ usage: AccountUsage) -> UsageSignInRemedy? {
         guard usage.provider != .codex, !usage.pinsAccountIdentity else { return nil }
         let title: L10nKey
+        let body: L10nKey
         switch usage.state {
-        case .unavailable(.signInExpired), .failed(.signInExpired): title = .usageRemedySignInExpired
-        case .unavailable(.signInRejected), .failed(.signInRejected): title = .usageRemedySignInRejected
+        case .unavailable(.signInExpired), .failed(.signInExpired):
+            title = .usageRemedySignInExpired
+            body = .usageRemedySignInBody
+        case .unavailable(.signInRejected), .failed(.signInRejected):
+            title = .usageRemedySignInRejected
+            body = .usageRemedySignInBody
+        case .unavailable(.noSignIn) where usage.provider == .claude:
+            title = .usageRemedyNoSignIn
+            body = .usageRemedyNoSignInBody
         default: return nil
         }
         // Cursor signs in two ways, and the one made with an API key runs out in about an hour:
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
-        return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(.usageRemedySignInBody),
+        return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(body),
                                  command: UsageText.cliCommand(usage.provider), note: note,
                                  provider: usage.provider, profilePath: nil)
     }

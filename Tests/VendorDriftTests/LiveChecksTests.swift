@@ -193,6 +193,21 @@ struct LiveClaudeChecksTests {
         #expect(renamed.finding.details.isEmpty)
     }
 
+    @Test("a signed-out default CLI is skipped and still passes the /usage request onward")
+    func signedOutDefaultCLI() throws {
+        let lines = Sample.claudeStream("You are not signed in", usageReport: nil)
+        let runner = FakeRunner { request in
+            if request.arguments == ClaudeProfileUsageCollector.authStatusArguments {
+                return UsageProcessResult(lines: [#"{"loggedIn":false,"analyticsDisabled":false}"#], outcome: .exited(0))
+            }
+            return UsageProcessResult(lines: lines, outcome: .stopped)
+        }
+        let cli = rig.cli("claude")
+        let read = rig.run(runner).claudeUsage(cli)
+        #expect(read.finding.status == .skipped)
+        #expect(try #require(read.request).arguments == ClaudeUsageCollector.arguments)
+    }
+
     // MARK: - Structured limits the app can't use
 
     /// A limit of a kind the app knows whose percent is no longer a number.

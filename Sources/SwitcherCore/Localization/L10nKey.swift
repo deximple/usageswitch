@@ -561,6 +561,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case usageProfileSignInBody = "usage.profileSignIn.body"
     case usageProfileSignInCopy = "usage.profileSignIn.copy"
     case usageProfileSignInCopied = "usage.profileSignIn.copied"
+    case usageRemedyNoSignIn = "usage.remedy.noSignIn"
+    case usageRemedyNoSignInBody = "usage.remedy.noSignInBody"
     case usageRemedySignInExpired = "usage.remedy.signInExpired"
     case usageRemedySignInRejected = "usage.remedy.signInRejected"
     case usageRemedySignInBody = "usage.remedy.signInBody"

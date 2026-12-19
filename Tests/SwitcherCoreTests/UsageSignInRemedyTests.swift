@@ -60,12 +60,19 @@ struct UsageSignInRemedyTests {
     /// The bare command signs the default sign-in in. An account that lives in a home or a
     /// profile of its own would be sent to the wrong place by it, so it gets no such step: a
     /// Codex account is signed in from the Codex tab, a Claude profile with its own command.
-    @Test func anAccountWithAHomeOfItsOwnHasNoBareCommand() {
+    @Test func anAccountWithAHomeOfItsOwnHasNoBareCommand() throws {
         #expect(UsageSignInRemedy.of(usage(.codex, .failed(.signInRejected), ref: "standard")) == nil)
         #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.signInExpired), ref: "app:a__b")) == nil)
-        // The default Claude CLI is one sign-in, like the other tools'.
+        #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.noSignIn), ref: "app:a__b")) == nil)
+        // The default Claude CLI is one sign-in, like the other tools' — and when it is signed
+        // out, signing in with `claude auth login` is the direct remedy.
         #expect(UsageSignInRemedy.of(usage(.claude, .unavailable(.signInExpired), ref: "cli"))?.command
             == "claude auth login")
+        let signedOut = try #require(UsageSignInRemedy.of(usage(.claude, .unavailable(.noSignIn), ref: "cli")))
+        #expect(signedOut.title == L10n.t(.usageRemedyNoSignIn))
+        #expect(signedOut.instruction == L10n.t(.usageRemedyNoSignInBody))
+        #expect(signedOut.command == "claude auth login")
+        #expect(signedOut.note == nil)
     }
 
     /// A saved Claude account whose linked profile is signed out: the same step, with the
@@ -191,7 +198,8 @@ struct UsageSignInRemedyTests {
     @Test(arguments: AppLanguage.allCases)
     func theTitleIsTheListsOwnWords(language: AppLanguage) {
         let command = "cursor-agent login"
-        let pairs: [(L10nKey, L10nKey)] = [(.usageRemedySignInExpired, .usageReasonSignInExpired),
+        let pairs: [(L10nKey, L10nKey)] = [(.usageRemedyNoSignIn, .usageReasonNoSignIn),
+                                           (.usageRemedySignInExpired, .usageReasonSignInExpired),
                                            (.usageRemedySignInRejected, .usageReasonSignInRejected)]
         for (title, reason) in pairs {
             let words = L10n.string(title, language: language)

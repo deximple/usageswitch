@@ -216,16 +216,35 @@ public struct ClaudeProfileUsageCollector: Sendable {
         return .status(status)
     }
 
+    /// What `claude auth status --json` says for the default sign-in: signed in (with org/email
+    /// when both are present), explicitly signed out, or unknown (command failed or unreadable).
+    enum DefaultSignInStatus: Equatable {
+        case signedIn(ClaudeDefaultCLI.Login?)
+        case signedOut
+        case unknown
+    }
+
+    static func defaultSignInStatus(runner: any UsageProcessRunner, binary: URL,
+                                    environment: [String: String],
+                                    workingDirectory: URL) -> DefaultSignInStatus {
+        guard case .status(let status) = authStatus(runner: runner, binary: binary, environment: environment,
+                                                    workingDirectory: workingDirectory)
+        else { return .unknown }
+        guard status.loggedIn else { return .signedOut }
+        guard let orgID = status.orgId, let email = status.email,
+              !orgID.isEmpty, !email.isEmpty
+        else { return .signedIn(nil) }
+        return .signedIn(ClaudeDefaultCLI.Login(orgID: orgID, email: email))
+    }
+
     /// The organization ID and email of a signed-in status, read with the same command and the
     /// same parser for the default sign-in (`ClaudeUsageCollector.signedInLogin`).
     static func signedInLogin(runner: any UsageProcessRunner, binary: URL,
                               environment: [String: String], workingDirectory: URL) -> ClaudeDefaultCLI.Login? {
-        guard case .status(let status) = authStatus(runner: runner, binary: binary, environment: environment,
-                                                    workingDirectory: workingDirectory),
-              status.loggedIn, let orgID = status.orgId, let email = status.email,
-              !orgID.isEmpty, !email.isEmpty
+        guard case .signedIn(let login) = defaultSignInStatus(
+            runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
         else { return nil }
-        return ClaudeDefaultCLI.Login(orgID: orgID, email: email)
+        return login
     }
 
     /// The sign-in status command this collector runs.
