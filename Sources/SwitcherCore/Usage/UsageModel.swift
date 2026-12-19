@@ -15,6 +15,7 @@ public enum UsageProvider: String, Codable, Sendable, CaseIterable {
         case .cursor: "cursor.v2"
         case .antigravity: "antigravity.v3"
         case .gemini: "gemini.v2"
+        case .opencode: "opencode.v2"
         default: nil
         }
     }

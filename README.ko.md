@@ -205,7 +205,7 @@ UsageSwitch는 프로필의 계정·조직 ID와 CLI가 알려 주는 조직·�
 | Gemini | Gemini CLI 키체인 항목, 없으면 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 액세스 토큰이 만료됐으면 저장된 갱신 토큰과 설치된 Gemini CLI 자체의 로그인 클라이언트로 임시 토큰을 받아 메모리에만 둡니다. 아무것도 다시 쓰지 않습니다. 새로 고침마다 요청은 최대 3회입니다. |
 | Antigravity | agy 자체 로그인을 사용하는 공식 `agy usage --json` CLI (`usage --json`이 없는 구버전 `agy`는 홈 폴더의 숨겨진 터미널 `/usage`로 폴백) | 없음 (`agy`가 처리) | UsageSwitch는 agy의 키체인 항목이나 토큰 파일을 읽지 않고 Google API를 직접 호출하지 않습니다. 구버전 `agy`는 사용자가 설정한 MCP 서버를 포함해 평소 설정으로 시작하며, UsageSwitch는 agy의 프롬프트에 응답하지 않습니다. |
 | Devin | Devin CLI 인증 정보와 버전 | `server.codeium.com` | 지원되는 Devin CLI 버전이 필요합니다. |
-| OpenCode Go | OpenCode `auth.json`의 `opencode-go` 항목 | `opencode.ai` | Go 플랜만 읽습니다. 다른 OpenCode 사용량은 포함하지 않습니다. |
+| OpenCode Go | OpenCode 2의 `opencode.db`(`credential` 테이블, 읽기 전용), 없으면 OpenCode 1의 `auth.json` | `opencode.ai` | Go 플랜만 읽습니다. 다른 OpenCode 사용량은 포함하지 않으며, 쓰기나 토큰 갱신 없이 활성 opencode.ai 콘솔 로그인(워크스페이스 포함) 또는 저장된 키를 읽습니다. |
 | GitHub Copilot | 감지된 `gh` 실행 파일로 실행하는 `gh auth token` — GitHub CLI 자체의 로그인 | `api.github.com` | 새로 고침마다 비공식 `/copilot_internal/user` 엔드포인트에 읽기 전용 요청 1회. 토큰은 메모리에만 두며, `gh`가 API를 호출하게 하지 않습니다. 문서화되지 않은 엔드포인트라 예고 없이 바뀔 수 있습니다. |
 
 이 엔드포인트들은 안정된 공개 API가 아니라 비공개 경로입니다. 제공자가 바꾸면 UsageSwitch가 업데이트될 때까지 값을 읽지 못할 수 있습니다. 그때는 잘못된 숫자 대신 그 사실을 행에 표시합니다.
