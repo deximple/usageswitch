@@ -88,7 +88,7 @@ struct APITests {
 
     @Test func theDailyRateUsesTheDaysCovered() throws {
         let catalog = try SuggestionCatalog.bundled()
-        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-1" })
+        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-2" })
         let key = APIKeyAccountKey(provider: .claude, accountKey: "acct-rate")
         func record(daysAgo: Int, usd: Double) -> SuggestionLogUsage {
             let day = SuggestionRetention.utcDay(
@@ -214,7 +214,7 @@ struct APITests {
     func estimatesUseOnlyPricedAPIKeyUsage() throws {
         let catalog = try SuggestionCatalog.bundled()
         let model = try #require(catalog.models.first {
-            $0.model == "claude-fable-5-1"
+            $0.model == "claude-fable-5-2"
         })
         func price(_ code: String) throws -> Double {
             try #require(model.values.first { $0.code == code }?.number)
@@ -272,7 +272,7 @@ struct APITests {
     // MARK: - Completeness (audit A-08)
 
     private func pricedRecord(_ key: APIKeyAccountKey, catalog: SuggestionCatalog) throws -> SuggestionLogUsage {
-        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-1" })
+        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-2" })
         return SuggestionLogUsage(day: SuggestionRetention.utcDay(now), provider: .claude, accountRef: key.accountKey,
             model: model.model, effort: "high", turns: 1, inputTokens: 1_000_000, cachedInputTokens: 0,
             outputTokens: 0, reasoningTokens: 0, toolVersion: nil)

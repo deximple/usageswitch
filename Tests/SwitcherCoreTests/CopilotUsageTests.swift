@@ -160,6 +160,37 @@ struct CopilotUsageTests {
         }
     }
 
+    @Test("token-based billing overage alongside 100% remaining never publishes fake zero usage")
+    func contradictoryTokenBillingZeroUsage() {
+        let json = #"{"login":"octocat","copilot_plan":"individual","token_based_billing":true,"# +
+            #""quota_reset_date_utc":"2026-12-01T00:00:00Z","quota_snapshots":{"# +
+            #""premium_interactions":{"entitlement":1500,"remaining":1500,"quota_remaining":1500,"# +
+            #""percent_remaining":100,"credits_used":0,"overage_count":100,"# +
+            #""unlimited":false,"token_based_billing":true},"# +
+            #""chat":{"unlimited":true,"credits_used":0}}}"#
+        let runner = tokenRunner(token: "t")
+        let http = SpyTransport()
+        http.queue = [UsageHTTPResponse(status: 200, body: Data(json.utf8))]
+        let row = collector(runner: runner, http: http).collect().first
+        #expect(row?.state == .notReporting)
+        #expect(row?.windows.isEmpty == true)
+    }
+
+    @Test("genuine zero usage on token-based billing without overage remains valid")
+    func genuineTokenBillingZeroUsage() {
+        let json = #"{"login":"octocat","copilot_plan":"individual","token_based_billing":true,"# +
+            #""quota_reset_date_utc":"2026-12-01T00:00:00Z","quota_snapshots":{"# +
+            #""premium_interactions":{"entitlement":1500,"remaining":1500,"# +
+            #""percent_remaining":100,"credits_used":0,"overage_count":0,"unlimited":false}}}"#
+        let runner = tokenRunner(token: "t")
+        let http = SpyTransport()
+        http.queue = [UsageHTTPResponse(status: 200, body: Data(json.utf8))]
+        let row = collector(runner: runner, http: http).collect().first
+        #expect(row?.state == .ok)
+        #expect(row?.windows.count == 1)
+        #expect(row?.windows.first?.usedPercent == 0)
+    }
+
     @Test("malformed quota snapshots are schemaChanged")
     func schemaBreak() {
         for json in [#"{"quota_snapshots":"nope"}"#,
