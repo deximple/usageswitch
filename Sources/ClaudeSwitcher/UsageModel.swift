@@ -172,10 +172,12 @@ final class UsageModel: ObservableObject {
     func suggestionUsages(now: Date = Date()) -> [AccountUsage] {
         let signedOut = Set((AppModel.codex.status?.accounts ?? [])
             .filter { $0.state == .signedOut }.map(\.id))
-        return shownUsages.filter {
-            SuggestionEligibility.usable($0, claudeAccounts: settings.status?.accounts ?? [],
+        let saved = settings.status?.accounts ?? []
+        let eligible = usages.filter {
+            SuggestionEligibility.usable($0, claudeAccounts: saved,
                                          codexSignedOutIDs: signedOut, now: now)
         }
+        return ClaudeDefaultCLI.shown(eligible, savedAccountIDs: Set(saved.map(\.id)))
     }
 
     func suggestionResult(now: Date = Date()) -> SuggestionResult {
@@ -203,8 +205,8 @@ final class UsageModel: ObservableObject {
                                label: (AccountUsage) -> String) -> SuggestionText.Explanation? {
         guard let catalog = Self.suggestionCatalog else { return nil }
         return SuggestionText.explanation(
-            for: report ?? suggestionReport(now: now), usages: shownUsages, catalog: catalog, now: now,
-            label: label, recentEffort: { self.suggestionLogEffort(for: $0) })
+            for: report ?? suggestionReport(now: now), usages: usages, catalog: catalog, now: now,
+            label: label, recentEffort: { self.suggestionLogEffort(for: $0, now: now) })
     }
 
     /// Limits on course to empty before their reset, across the shown readings.
@@ -230,7 +232,7 @@ final class UsageModel: ObservableObject {
         let listed = shownUsages
         let resolvedRunOuts = runOuts ?? suggestionRunOuts(now: now)
         let hints = Dictionary(listed.compactMap { usage in
-            suggestionLogHint(for: usage).map { (usage.id, $0) }
+            suggestionLogHint(for: usage, now: now).map { (usage.id, $0) }
         }, uniquingKeysWith: { first, _ in first })
         return SuggestionText.lighterLines(
             SuggestionOutlook.lighterOptions(runOuts: resolvedRunOuts, hints: hints, catalog: catalog,
@@ -266,7 +268,7 @@ final class UsageModel: ObservableObject {
     /// The pick's weekly or monthly limit as a daily allowance, when it has one.
     func suggestionBudgetLine(report: SuggestionReport? = nil, now: Date = Date()) -> String? {
         SuggestionText.budgetLine(SuggestionOutlook.budget(
-            for: (report ?? suggestionReport(now: now)).options.first, usages: shownUsages, now: now))
+            for: (report ?? suggestionReport(now: now)).options.first, usages: usages, now: now))
     }
 
     func hasSuggestion(now: Date = Date()) -> Bool {
@@ -416,13 +418,25 @@ final class UsageModel: ObservableObject {
         return store
     }
 
-    func suggestionLogEffort(for usage: AccountUsage) -> String? {
-        suggestionLogHint(for: usage)?.effort
+    func suggestionLogEffort(for usage: AccountUsage, now: Date = Date()) -> String? {
+        suggestionLogHint(for: usage, now: now)?.effort
     }
 
-    /// What this account's logs say it mostly ran in the last day. A demo has no logs, only
+    /// What this account's logs say it mostly ran in the last day. When a saved Claude account's
+    /// row folded the currently confirmed default CLI sign-in, recent work in the default CLI
+    /// still counts if the profile itself has no recent log summary. A demo has no logs, only
     /// what its fixture seeded.
-    private func suggestionLogHint(for usage: AccountUsage) -> SuggestionLogSummary.Hint? {
+    private func suggestionLogHint(for usage: AccountUsage, now: Date = Date()) -> SuggestionLogSummary.Hint? {
+        if let own = directSuggestionLogHint(for: usage) { return own }
+        let saved = Set((settings.status?.accounts ?? []).map(\.id))
+        if let foldedCLI = ClaudeDefaultCLI.foldedDefaultCLI(for: usage, in: usages,
+                                                             savedAccountIDs: saved, now: now) {
+            return directSuggestionLogHint(for: foldedCLI)
+        }
+        return nil
+    }
+
+    private func directSuggestionLogHint(for usage: AccountUsage) -> SuggestionLogSummary.Hint? {
         if isDemo { return demoLogHints[usage.id] }
         guard let accountRef = suggestionLogReader?.accountRefKey(for: usage.accountRef) else { return nil }
         return SuggestionLogSummary.matchingHint(for: accountRef, in: suggestionLogHints)

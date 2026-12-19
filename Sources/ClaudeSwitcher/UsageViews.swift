@@ -349,7 +349,7 @@ struct UsageContent: View {
                     }
                 } else if SuggestionGuideFallback.shouldShowLegacyProposal(for: suggestion),
                           let proposal = proposals.first,
-                          let usage = model.shownUsages.first(where: { $0.id == proposal.usageID }) {
+                          let usage = eligible.first(where: { $0.id == proposal.usageID }) {
                     proposalBlock(proposal, usage: usage, now: now)
                 }
                 if let explanation {
@@ -500,7 +500,8 @@ struct UsageContent: View {
     /// The Claude reading of the current Code CLI sign-in: its limits, never a switch suggestion.
     /// It belongs to a saved account only when the CLI itself said so (`ClaudeDefaultCLI`).
     private var claudeUsage: AccountUsage? {
-        model.shownUsages.first { $0.provider == .claude }
+        let saved = Set((settings.status?.accounts ?? []).map(\.id))
+        return ClaudeDefaultCLI.defaultCLIReading(in: model.usages, savedAccountIDs: saved)
     }
 
     @ViewBuilder
