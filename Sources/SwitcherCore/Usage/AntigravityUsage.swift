@@ -35,16 +35,33 @@ public struct AntigravityUsageCollector: Sendable {
         self.now = now
     }
 
-    public func collect() -> [AccountUsage] {
-        func finish(_ state: UsageState, _ windows: [UsageWindow] = [],
-                    readAt: Date? = nil) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .antigravity, accountRef: Self.rowAccountRef,
-                         label: "Antigravity", plan: nil, windows: windows, state: state,
-                         readAt: readAt ?? now(), toolVersion: nil)
+    public struct DiagnosticReading: Sendable {
+        public let reading: AccountUsage
+        public let stoppedAtTrustPrompt: Bool
+
+        public init(reading: AccountUsage, stoppedAtTrustPrompt: Bool = false) {
+            self.reading = reading
+            self.stoppedAtTrustPrompt = stoppedAtTrustPrompt
         }
-        guard enabled else { return [] }
-        guard let agy else { return [finish(.unavailable(.cliMissing))] }
-        guard !Task.isCancelled else { return [finish(.failed(.refused))] }
+    }
+
+    public func collect() -> [AccountUsage] {
+        collectWithDiagnostic().map { [$0.reading] } ?? []
+    }
+
+    public func collectWithDiagnostic() -> DiagnosticReading? {
+        func finish(_ state: UsageState, _ windows: [UsageWindow] = [],
+                    readAt: Date? = nil, stoppedAtTrustPrompt: Bool = false) -> DiagnosticReading {
+            DiagnosticReading(
+                reading: AccountUsage(id: Self.rowID, provider: .antigravity, accountRef: Self.rowAccountRef,
+                                      label: "Antigravity", plan: nil, windows: windows, state: state,
+                                      readAt: readAt ?? now(), toolVersion: nil),
+                stoppedAtTrustPrompt: stoppedAtTrustPrompt
+            )
+        }
+        guard enabled else { return nil }
+        guard let agy else { return finish(.unavailable(.cliMissing)) }
+        guard !Task.isCancelled else { return finish(.failed(.refused)) }
 
         let env = AntigravityUsageCLI.environment(for: agy, home: home)
         let request = UsageProcessRequest(
@@ -58,42 +75,42 @@ public struct AntigravityUsageCollector: Sendable {
         let result = runner.run(request)
         switch result.outcome {
         case .timedOut:
-            return [finish(.failed(.timeout))]
+            return finish(.failed(.timeout))
         case .cancelled:
-            return [finish(.failed(.refused))]
+            return finish(.failed(.refused))
         case .failedToStart:
-            return [finish(UsageProcessResult.startFailure(of: agy))]
+            return finish(UsageProcessResult.startFailure(of: agy))
         case .outputLimit:
-            return [finish(.unavailable(.schemaChanged))]
+            return finish(.unavailable(.schemaChanged))
         case .stopped, .exited(0):
             switch AntigravityUsageCLI.parse(result.lines) {
             case .windows(let windows):
-                return [finish(.ok, windows)]
+                return finish(.ok, windows)
             case .state(let state):
-                return [finish(state)]
+                return finish(state)
             case .unrecognized:
-                return [finish(.unavailable(.schemaChanged))]
+                return finish(.unavailable(.schemaChanged))
             }
         case .exited:
             let parsed = AntigravityUsageCLI.parse(result.lines)
             if case .state(let state) = parsed, state != .unavailable(.schemaChanged) {
-                return [finish(state)]
+                return finish(state)
             }
             if let stderrState = result.stderrState {
-                return [finish(stderrState)]
+                return finish(stderrState)
             }
             if case .state(let state) = parsed {
-                return [finish(state)]
+                return finish(state)
             }
-            return [probeOrFallback(agy: agy, environment: env, finish: finish)]
+            return probeOrFallback(agy: agy, environment: env, finish: finish)
         }
     }
 
     private func probeOrFallback(
         agy: URL,
         environment: [String: String],
-        finish: (UsageState, [UsageWindow], Date?) -> AccountUsage
-    ) -> AccountUsage {
+        finish: (UsageState, [UsageWindow], Date?, Bool) -> DiagnosticReading
+    ) -> DiagnosticReading {
         let help = runner.run(UsageProcessRequest(
             executable: agy,
             arguments: AntigravityUsageCLI.helpArguments,
@@ -104,13 +121,13 @@ public struct AntigravityUsageCollector: Sendable {
         ))
         switch help.outcome {
         case .exited(0), .stopped:
-            return finish(.failed(.refused), [], nil)
+            return finish(.failed(.refused), [], nil, false)
         case .timedOut:
-            return finish(.failed(.timeout), [], nil)
+            return finish(.failed(.timeout), [], nil, false)
         case .cancelled:
-            return finish(.failed(.refused), [], nil)
+            return finish(.failed(.refused), [], nil, false)
         case .failedToStart:
-            return finish(UsageProcessResult.startFailure(of: agy), [], nil)
+            return finish(UsageProcessResult.startFailure(of: agy), [], nil, false)
         case .outputLimit, .exited:
             return readLegacyScreen(agy: agy, finish: finish)
         }
@@ -118,25 +135,20 @@ public struct AntigravityUsageCollector: Sendable {
 
     private func readLegacyScreen(
         agy: URL,
-        finish: (UsageState, [UsageWindow], Date?) -> AccountUsage
-    ) -> AccountUsage {
-        guard !Task.isCancelled else { return finish(.failed(.refused), [], nil) }
-        switch screenCache.acquire(at: now()) {
-        case .read:
-            let startedAt = now()
-            let result = screen.read(executable: agy, now: startedAt)
-            if result.state == .ok, !result.windows.isEmpty {
-                let completedAt = now()
-                screenCache.store(result.windows, readAt: completedAt)
-                return finish(.ok, result.windows, completedAt)
-            }
-            screenCache.recordFailure(at: now())
-            return finish(result.state, [], nil)
-        case .cached(let windows, let readAt):
-            return finish(.ok, windows, readAt)
-        case .throttled:
-            return finish(.failed(.timeout), [], nil)
+        finish: (UsageState, [UsageWindow], Date?, Bool) -> DiagnosticReading
+    ) -> DiagnosticReading {
+        guard !Task.isCancelled else { return finish(.failed(.refused), [], nil, false) }
+        guard screenCache.shouldRead(at: now()) else {
+            return finish(.failed(.timeout), [], nil, false)
         }
+        let startedAt = now()
+        let result = screen.read(executable: agy, now: startedAt)
+        if result.state == .ok, !result.windows.isEmpty {
+            screenCache.recordSuccess()
+            return finish(.ok, result.windows, now(), false)
+        }
+        screenCache.recordFailure(at: now())
+        return finish(result.state, [], nil, result.stoppedAtTrustPrompt)
     }
 }
 
@@ -329,55 +341,40 @@ public enum AntigravityScope {
     }
 }
 
+/// Failure backoff for the legacy `/usage` terminal fallback. Never caches `.ok` windows
+/// across refreshes, because without a credential check the app cannot prove the signed-in
+/// account did not change between reads.
 public final class AntigravityUsageScreenCache: @unchecked Sendable {
-    enum Decision {
-        case read
-        case cached([UsageWindow], Date)
-        case throttled
-    }
-
-    private struct Success: Sendable {
-        let windows: [UsageWindow]
-        let readAt: Date
-    }
-
     static let minimumInterval: TimeInterval = 9 * 60
     private let lock = NSLock()
-    private var lastAttemptAt: Date?
-    private var success: Success?
+    private var lastFailedAt: Date?
 
     public init() {}
 
-    func acquire(at now: Date) -> Decision {
+    func shouldRead(at now: Date) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        if let lastAttemptAt,
-           now.timeIntervalSince(lastAttemptAt) < Self.minimumInterval {
-            if let success, now.timeIntervalSince(success.readAt) < Self.minimumInterval {
-                return .cached(success.windows, success.readAt)
-            }
-            return .throttled
+        if let lastFailedAt, now.timeIntervalSince(lastFailedAt) < Self.minimumInterval {
+            return false
         }
-        lastAttemptAt = now
-        return .read
+        return true
     }
 
-    func store(_ windows: [UsageWindow], readAt: Date) {
+    func recordSuccess() {
         lock.lock()
-        lastAttemptAt = readAt
-        success = Success(windows: windows, readAt: readAt)
+        lastFailedAt = nil
         lock.unlock()
     }
 
     func recordFailure(at date: Date) {
         lock.lock()
-        lastAttemptAt = date
+        lastFailedAt = date
         lock.unlock()
     }
 
     public func clear() {
         lock.lock()
-        success = nil
+        lastFailedAt = nil
         lock.unlock()
     }
 }

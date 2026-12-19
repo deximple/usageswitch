@@ -809,13 +809,17 @@ struct AntigravityUsageTests {
         #expect(row?.state == expected)
     }
 
-    @Test("legacy agy without `usage` subcommand falls back to cached 9-minute `/usage` screen")
-    func legacyScreenFallbackThrottle() {
-        let firstWindow = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
-                                      usedPercent: 10, resetsAt: nil)
-        let secondWindow = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
-                                       usedPercent: 20, resetsAt: nil)
-        let screen = CountingScreen([.success([firstWindow]), .success([secondWindow])])
+    @Test("legacy agy fallback re-reads live so an account switch or sign-out never publishes cached quota")
+    func legacyScreenFallbackAlwaysReadsLive() {
+        let accountA = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
+                                   usedPercent: 10, resetsAt: nil)
+        let accountB = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
+                                   usedPercent: 65, resetsAt: nil)
+        let screen = CountingScreen([
+            .success([accountA]),
+            .success([accountB]),
+            .failure(.unavailable(.noSignIn)),
+        ])
         let clock = MutableUsageClock(now)
         let c = collector(runner: legacyRunner(), screen: screen,
                           screenCache: AntigravityUsageScreenCache(), clock: clock)
@@ -825,55 +829,23 @@ struct AntigravityUsageTests {
         #expect(first?.windows.first?.usedPercent == 10)
         #expect(screen.readCount == 1)
 
-        clock.advance(8 * 60)
-        let cached = c.collect().first
-        #expect(screen.readCount == 1)
-        #expect(cached?.windows.first?.usedPercent == 10)
-        #expect(cached?.readAt == first?.readAt)
-
-        clock.advance(1 * 60)
-        let refreshed = c.collect().first
+        clock.advance(60)
+        let afterSwitch = c.collect().first
         #expect(screen.readCount == 2)
-        #expect(refreshed?.windows.first?.usedPercent == 20)
-        #expect(refreshed?.readAt == now.addingTimeInterval(9 * 60))
+        #expect(afterSwitch?.state == .ok)
+        #expect(afterSwitch?.windows.first?.usedPercent == 65)
+        #expect(afterSwitch?.readAt == now.addingTimeInterval(60))
+
+        clock.advance(60)
+        let afterSignOut = c.collect().first
+        #expect(screen.readCount == 3)
+        #expect(afterSignOut?.state == .unavailable(.noSignIn))
+        #expect(afterSignOut?.windows.isEmpty == true)
     }
 
-    @Test("legacy screen cache interval stays below the verified age limit")
+    @Test("legacy screen failure backoff stays below the verified age limit")
     func screenCacheIntervalBelowVerifiedAge() {
         #expect(AntigravityUsageScreenCache.minimumInterval < UsagePresentations.verifiedAgeLimit)
-    }
-
-    @Test("refresh tick re-reads legacy cached screen before it turns last-known")
-    func ticksKeepTheCachedScreenCurrent() {
-        let window = UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                 usedPercent: 10, resetsAt: nil)
-        let screen = CountingScreen([.success([window])])
-        let clock = MutableUsageClock(now)
-        let c = collector(runner: legacyRunner(), screen: screen,
-                          screenCache: AntigravityUsageScreenCache(), clock: clock)
-        let tick: TimeInterval = 30, refreshDuration: TimeInterval = 20, interval: TimeInterval = 300
-        var readStartedAt = clock.now()
-        var row = c.collect().first
-        var nextRefresh = clock.now().addingTimeInterval(refreshDuration + interval)
-        var refreshes = 1
-        for _ in 0..<60 {
-            clock.advance(tick)
-            let current = clock.now()
-            guard let reading = row, let shown = reading.windows.first else {
-                Issue.record("expected a screen reading at \(current.timeIntervalSince(now)) s")
-                return
-            }
-            #expect(UsagePresentations.windowDisplay(reading, shown, now: current) == .current,
-                    "last-known at \(current.timeIntervalSince(now)) s")
-            guard UsageRefreshPolicy.isDue(now: current, nextRefresh: nextRefresh,
-                                           lastReadStartedAt: readStartedAt, usages: [reading]) else { continue }
-            readStartedAt = current
-            row = c.collect().first
-            nextRefresh = current.addingTimeInterval(refreshDuration + interval)
-            refreshes += 1
-        }
-        #expect(screen.readCount == 4)
-        #expect(refreshes == 7)
     }
 
     @Test("a failed legacy screen read is not retried within nine minutes")

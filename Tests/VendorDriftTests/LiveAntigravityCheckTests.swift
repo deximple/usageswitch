@@ -79,6 +79,20 @@ struct LiveAntigravityCheckTests {
         #expect(screen.executables == [agy])
     }
 
+    @Test("legacy agy folder-trust prompt is look, not drift")
+    func legacyTrustPromptIsLookNotDrift() throws {
+        let (report, screen, agy, _) = report(
+            cliResult: UsageProcessResult(lines: [], outcome: .exited(2)),
+            helpResult: UsageProcessResult(lines: [], outcome: .exited(2)),
+            screenResult: AntigravityScreenResult(state: .unavailable(.schemaChanged),
+                                                  windows: [], stoppedAtTrustPrompt: true)
+        )
+        let live = try #require(report.findings.first { $0.check == check })
+        #expect(live.status == .attention)
+        #expect(!report.hasDrift)
+        #expect(screen.executables == [agy])
+    }
+
     @Test("unsettled runs are marked look, not drift",
           arguments: [UsageProcessResult.Outcome.timedOut, .cancelled, .failedToStart])
     func unsettledRunIsLook(_ outcome: UsageProcessResult.Outcome) throws {

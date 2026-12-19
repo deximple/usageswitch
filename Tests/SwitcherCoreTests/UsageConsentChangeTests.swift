@@ -90,37 +90,34 @@ struct UsageConsentChangeTests {
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
-        let screenWindow = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                        usedPercent: 10, resetsAt: nil)]
-        func hasAntigravityCache() -> Bool {
-            if case .cached = antigravity.acquire(at: now) { return true }
-            return false
+        func hasAntigravityBackoff() -> Bool {
+            !antigravity.shouldRead(at: now)
         }
         func fill() {
-            antigravity.store(screenWindow, readAt: now)
+            antigravity.recordFailure(at: now)
             gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
             cursor.record("expired")
         }
         fill()
         UsageCollection.forgetSignIns(of: [.grok, .devin], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(hasAntigravityCache())
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
 
         UsageCollection.forgetSignIns(of: [.antigravity], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(!hasAntigravityCache())
+        #expect(!hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
 
         fill()
         UsageCollection.forgetSignIns(of: [.gemini], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(hasAntigravityCache())
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) == nil)
         #expect(cursor.contains("expired"))
 
         fill()
         UsageCollection.forgetSignIns(of: [.cursor], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(hasAntigravityCache())
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(!cursor.contains("expired"))
     }
@@ -141,18 +138,14 @@ struct UsageConsentChangeTests {
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
-        let screenWindow = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                        usedPercent: 10, resetsAt: nil)]
         UsageCollection.forgetSignIns(of: UsageCollection.revokedProviders(enabledProviders: []),
                                       antigravity: antigravity, gemini: gemini, cursor: cursor)
-        antigravity.store(screenWindow, readAt: now)
+        antigravity.recordFailure(at: now)
         gemini.store(for: key, accessToken: "late", validUntil: now.addingTimeInterval(600))
         cursor.record("late")
         UsageCollection.readEnded(enabledProviders: [], antigravity: antigravity, gemini: gemini,
                                   cursor: cursor)
-        if case .cached = antigravity.acquire(at: now) {
-            Issue.record("expected Antigravity screen cache to be cleared")
-        }
+        #expect(antigravity.shouldRead(at: now))
         #expect(gemini.value(for: key, at: now) == nil)
         #expect(!cursor.contains("late"))
     }
@@ -163,17 +156,12 @@ struct UsageConsentChangeTests {
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
-        let screenWindow = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                        usedPercent: 10, resetsAt: nil)]
-        antigravity.store(screenWindow, readAt: now)
+        antigravity.recordFailure(at: now)
         gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
         cursor.record("expired")
         UsageCollection.readEnded(enabledProviders: [.antigravity, .gemini, .cursor],
                                   antigravity: antigravity, gemini: gemini, cursor: cursor)
-        guard case .cached = antigravity.acquire(at: now) else {
-            Issue.record("expected Antigravity screen cache to remain")
-            return
-        }
+        #expect(!antigravity.shouldRead(at: now))
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
     }

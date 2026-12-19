@@ -20,9 +20,15 @@ extension DriftRun {
             agy: agy,
             now: now
         )
-        guard let reading = collector.collect().first else {
+        guard let diagnostic = collector.collectWithDiagnostic() else {
             return finding(.attention, "The read ended without an answer the app can use.")
         }
+        if diagnostic.stoppedAtTrustPrompt {
+            let summary = "agy stopped to ask whether to trust the home folder — "
+                + "the quota screen wasn't reached (run agy once interactively to answer it)."
+            return finding(.attention, summary)
+        }
+        let reading = diagnostic.reading
         switch reading.state {
         case .ok where !reading.windows.isEmpty:
             let count: String = Self.count(reading.windows.count, "usage window")
