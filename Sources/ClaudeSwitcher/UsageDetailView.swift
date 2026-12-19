@@ -17,47 +17,51 @@ struct UsageDetailView: View {
     @State private var saveError: String?
     @State private var busy = false
 
-    private var presentation: UsageAccountPresentation? {
-        usage.presentations(claude: model.status, codex: codex.status, now: Date())
+    private func presentation(now: Date) -> UsageAccountPresentation? {
+        usage.presentations(claude: model.status, codex: codex.status, now: now)
             .first { $0.id == id }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let p = presentation { content(for: p) }
-                    else {
-                        Text(L10n.t(.usageUnavailable)).font(.system(size: 13))
-                            .foregroundStyle(.secondary)
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date
+            let current = presentation(now: now)
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let p = current { content(for: p, now: now) }
+                        else {
+                            Text(L10n.t(.usageUnavailable)).font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(16)
+                }
+                Divider()
+                HStack {
+                    if editing, let d = draft, let owner = current?.owner {
+                        Button(L10n.t(.usageDefaultName)) { draft?.restoreDefault() }
+                            .disabled(busy || !d.canRestore)
+                        Spacer()
+                        Button(L10n.t(.uiCancel)) {
+                            editing = false; draft = nil; saveError = nil
+                        }.disabled(busy).keyboardShortcut(.cancelAction)
+                        Button(L10n.t(.uiSave)) { save(owner, d) }
+                            .disabled(busy || model.isBusy || codex.isBusy || !d.canSave)
+                            .keyboardShortcut(.defaultAction)
+                    } else {
+                        Spacer()
+                        Button(L10n.t(.uiClose)) { onClose() }
+                            .keyboardShortcut(.cancelAction)
                     }
                 }
-                .padding(16)
+                .padding(10)
             }
-            Divider()
-            HStack {
-                if editing, let d = draft, let owner = presentation?.owner {
-                    Button(L10n.t(.usageDefaultName)) { draft?.restoreDefault() }
-                        .disabled(busy || !d.canRestore)
-                    Spacer()
-                    Button(L10n.t(.uiCancel)) {
-                        editing = false; draft = nil; saveError = nil
-                    }.disabled(busy).keyboardShortcut(.cancelAction)
-                    Button(L10n.t(.uiSave)) { save(owner, d) }
-                        .disabled(busy || model.isBusy || codex.isBusy || !d.canSave)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Spacer()
-                    Button(L10n.t(.uiClose)) { onClose() }
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
-            .padding(10)
+            .frame(minWidth: 460, minHeight: 360)
         }
-        .frame(minWidth: 460, minHeight: 360)
     }
 
-    @ViewBuilder private func content(for p: UsageAccountPresentation) -> some View {
+    @ViewBuilder private func content(for p: UsageAccountPresentation, now: Date) -> some View {
         // Which provider this is: two accounts can share a name across providers.
         VStack(alignment: .leading, spacing: Theme.gapTight) {
             HStack(spacing: 6) {
@@ -119,7 +123,7 @@ struct UsageDetailView: View {
             Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
         }
         ForEach(UsageRowIdentity.rows(p.usage.windows, among: p.usage.windows)) { row in
-            UsageBarRow(usage: p.usage, window: row.window, settings: model, now: Date(),
+            UsageBarRow(usage: p.usage, window: row.window, settings: model, now: now,
                         stacked: true,
                         pace: usage.pace[UsagePriority.key(p.usage, row.window)],
                         held: usage.heldBarRole(p.usage, row.window))
@@ -130,7 +134,7 @@ struct UsageDetailView: View {
             Text(L10n.t(.usageNoData)).font(.system(size: 11)).foregroundStyle(.secondary)
         }
         // A count kept from an earlier read carries its age, like a last-known bar.
-        if let resets = UsageText.resetCreditsLine(p.usage, now: Date()) {
+        if let resets = UsageText.resetCreditsLine(p.usage, now: now) {
             Label(resets.text, systemImage: "ticket").font(Theme.small).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(resets.lastKnown ? "\(L10n.t(.usageLastKnownA11y)), \(resets.text)" : resets.text)
@@ -179,6 +183,7 @@ struct UsageDetailView: View {
             return p.usage.accountRef.hasPrefix("app:")
                 ? L10n.t(.usageClaudeProfileSource) : "Claude CLI /usage"
         case .codex: return "Codex app-server"
+        case .antigravity: return "agy /usage · HTTPS"
         default: return "HTTPS · \(UsageText.providerName(p.usage.provider))"
         }
     }
