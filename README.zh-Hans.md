@@ -204,7 +204,7 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 | Gemini | Gemini CLI 的钥匙串项，然后 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 若访问令牌过期，UsageSwitch 用已保存的刷新令牌和已安装 Gemini CLI 自带的登录客户端获取仅保存于内存的临时令牌。不回写任何内容。每次刷新最多三次请求。 |
 | Antigravity | 使用 agy 自身登录信息的官方 `agy usage --json` CLI（没有 `usage --json` 的旧版 `agy` 回退到从主目录在隐藏终端中读取 `/usage`） | 无（由 `agy` 处理） | UsageSwitch 不会读取 agy 的钥匙串项或令牌文件，也不会直接调用 Google API。旧版 `agy` 会以其正常设置启动（包括你配置的 MCP 服务器），且 UsageSwitch 从不回答 agy 的提示。 |
 | Devin | Devin CLI 的凭据和版本 | `server.codeium.com` | 需要受支持的 Devin CLI 版本。 |
-| OpenCode Go | OpenCode `auth.json` 中的 `opencode-go` 条目 | `opencode.ai` | 仅 Go 套餐，不含其他 OpenCode 用量。 |
+| OpenCode Go | OpenCode 2 的 `opencode.db`（`credential` 表，只读），不存在时回退到 OpenCode 1 的 `auth.json` | `opencode.ai` | 仅 Go 套餐，不含其他 OpenCode 用量。只读获取有效的 opencode.ai 控制台登录（含工作区）或已保存密钥，不写入也不刷新令牌。 |
 | GitHub Copilot | 在检测到的 `gh` 可执行文件上运行 `gh auth token`——GitHub CLI 自己的登录 | `api.github.com` | 每次刷新向非官方的 `/copilot_internal/user` 端点发送一次只读请求；令牌只保存在内存中，`gh` 从不发起该 API 调用。该端点没有公开文档，可能随时变化。 |
 
 这些都是私有端点，不是稳定的公开 API。服务商的更新可能在 UsageSwitch 更新前导致读取失败——届时该行会说明情况，而不是显示错误数字。

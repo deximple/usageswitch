@@ -66,7 +66,7 @@ struct UsageConnectionTests {
 @Suite("Usage connection disclosure versions")
 struct UsageConnectionDisclosureTests {
     @Test func aGrantFromBeforeTheNewDisclosureIsNotEnough() {
-        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v3"), (.gemini, "gemini.v2")] {
+        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v3"), (.gemini, "gemini.v2"), (.opencode, "opencode.v2")] {
             let old = SwitcherSettings(usageConnections: [provider.rawValue])
             #expect(!old.enabledUsageProviders.contains(provider))
             let current = SwitcherSettings(usageConnections: [provider.rawValue, marker])
@@ -79,7 +79,7 @@ struct UsageConnectionDisclosureTests {
     }
 
     @Test func markersAloneNeverGrant() {
-        #expect(SwitcherSettings(usageConnections: ["antigravity.v3", "gemini.v2"]).enabledUsageProviders.isEmpty)
+        #expect(SwitcherSettings(usageConnections: ["antigravity.v3", "gemini.v2", "opencode.v2"]).enabledUsageProviders.isEmpty)
         #expect(SwitcherSettings(usageConnections: ["gemini.v2", "antigravity"]).enabledUsageProviders.isEmpty)
     }
 
@@ -125,8 +125,8 @@ struct UsageConnectionDisclosureTests {
     }
 
     @Test func providersWhoseBehaviourDidNotChangeKeepTheirGrant() {
-        let settings = SwitcherSettings(usageConnections: ["grok", "devin", "opencode"])
-        #expect(settings.enabledUsageProviders == [.grok, .devin, .opencode])
+        let settings = SwitcherSettings(usageConnections: ["grok", "devin"])
+        #expect(settings.enabledUsageProviders == [.grok, .devin])
     }
 
     @Test func savingAGrantWritesItsMarker() {
@@ -148,7 +148,7 @@ struct UsageConnectionDisclosureTests {
             .gemini: ["cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "~/.gemini/oauth_creds.json"],
             .antigravity: ["agy usage --json", "/usage"],
             .devin: ["server.codeium.com", "devin --version", "credentials.toml"],
-            .opencode: ["opencode.ai", "~/.local/share/opencode/auth.json", "opencode-go"],
+            .opencode: ["opencode.ai", "opencode.db", "auth.json", "opencode-go"],
             .copilot: ["api.github.com", "gh auth token", "copilot_internal"],
         ]
         for provider in UsageProvider.allCases {

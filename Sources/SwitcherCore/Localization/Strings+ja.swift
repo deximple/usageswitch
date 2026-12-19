@@ -176,7 +176,7 @@ extension Strings {
         .uiConnectGeminiBody: "UsageSwitch は macOS キーチェーンから Gemini CLI のサインインを読み取り（macOS が許可を求めることがあります）、キーチェーンにない場合は ~/.gemini/oauth_creds.json から読み取って、cloudcode-pa.googleapis.com に読み取り専用のクォータ照会リクエストを送ります。保存されたアクセストークンの期限が切れている場合は、インストール済みの Gemini CLI のサインインクライアントと保存済みの更新トークンを使い、oauth2.googleapis.com で一時アクセストークンを取得してメモリにのみ保持します。サインイン情報は書き戻さず、タスクの実行やサインインは行いません。",
         .uiConnectGrokBody: "UsageSwitch は Grok CLI のサインインファイル（~/.grok/auth.json）を読み取り、更新のたびに cli-chat-proxy.grok.com へ読み取り専用の使用量リクエストを 1 回送ります。タスク実行・トークン更新・サインインは行いません。",
         .uiConnectDevinBody: "UsageSwitch は Devin CLI の認証情報（~/.local/share/devin または ~/.config/devin の credentials.toml）を読み取り、CLI のバージョンを知るために `devin --version` を実行し、更新のたびにそのバージョンを含めて server.codeium.com へ読み取り専用の使用量リクエストを 1 回送ります。タスク実行・トークン更新・サインインは行いません。",
-        .uiConnectOpenCodeBody: "UsageSwitch は OpenCode の auth.json（~/.local/share/opencode/auth.json）の opencode-go 項目を読み取り、更新のたびに opencode.ai へ読み取り専用の使用量リクエストを 1 回送ります。タスク実行・トークン更新・サインインは行いません。",
+        .uiConnectOpenCodeBody: "UsageSwitch は OpenCode 2 のローカルデータベース（~/.local/share/opencode/opencode.db、読み取り専用）から有効な opencode.ai コンソールサインイン（ワークスペースを含む）または保存済みの opencode-go／opencode キーを読み取り（ない場合は OpenCode 1 の ~/.local/share/opencode/auth.json にフォールバック）、更新のたびに opencode.ai へ読み取り専用の使用量リクエストを 1 回送ります。タスク実行・データベース書き込み・トークン更新・サインインは行いません。",
         .uiConnectCopilotBody: "UsageSwitch は `gh auth token` を実行して GitHub CLI のサインインを借用し、更新のたびに api.github.com の非公式 /copilot_internal/user エンドポイントへ Copilot クォータを問い合わせる読み取り専用リクエストを 1 回送ります。トークンは保存・外部送信されず、このエンドポイントは非公開のため予告なく変更されることがあります。タスク実行・トークン更新・サインインは行いません。",
         .uiConnectUsageEnable: "有効にする",
         .uiClaudeProfileConnect: "CLI プロファイルで使用量を接続…",

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import SwitcherCore
 
@@ -473,6 +474,207 @@ struct OpenCodeAdapterTests {
         creds.files["/tmp/oc-home/.local/share/opencode/auth.json"] = #"{"anthropic":{"type":"api","key":"x"}}"#.data(using: .utf8)
         #expect(collector(http, creds).collect().first?.state == .unavailable(.noSignIn))
         #expect(http.requests.isEmpty)
+    }
+
+    // MARK: - OpenCode 2 SQLite (opencode.db)
+
+    private struct DBLogin {
+        let integration: String
+        let value: String
+        let active: Bool
+        let createdAt: Int64
+
+        static func key(_ key: String, for integration: String = "opencode-go",
+                        active: Bool = true, createdAt: Int64 = 1) -> DBLogin {
+            DBLogin(integration: integration, value: #"{"type":"key","key":"\#(key)"}"#,
+                    active: active, createdAt: createdAt)
+        }
+
+        static func oauth(_ token: String, workspace: String? = "wrk_1",
+                          expires: Int64 = 0, server: String = "https://opencode.ai/console",
+                          active: Bool = true, createdAt: Int64 = 1) -> DBLogin {
+            let orgPart = workspace.map { #","orgID":"\#($0)""# } ?? ""
+            return DBLogin(
+                integration: "opencode",
+                value: #"{"type":"oauth","methodID":"device","refresh":"r1","access":"\#(token)","expires":\#(expires),"metadata":{"server":"\#(server)"\#(orgPart)}}"#,
+                active: active, createdAt: createdAt
+            )
+        }
+    }
+
+    private static let okUsageBody = #"{"usage":{"rolling":{"percent":30,"resetsAt":"2023-11-15T00:00:00Z"},"weekly":{"percent":55,"resetsAt":"2023-11-20T00:00:00Z"},"monthly":{"percent":10,"resetsAt":null}}}"#.data(using: .utf8)!
+
+    private func makeOpenCodeTempHome(logins: [DBLogin]?, dataDirOverride: Bool = false) throws -> (root: URL, env: [String: String]) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("oc-v2-\(UUID().uuidString)")
+        let dataDir = dataDirOverride ? root : root.appendingPathComponent(".local/share/opencode")
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        let dbURL = dataDir.appendingPathComponent("opencode.db")
+        var handle: OpaquePointer?
+        #expect(sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil) == SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        if let logins {
+            let createSQL = """
+            CREATE TABLE credential (
+                id TEXT PRIMARY KEY,
+                integration_id TEXT,
+                label TEXT NOT NULL,
+                value TEXT NOT NULL,
+                connector_id TEXT,
+                method_id TEXT,
+                active INTEGER,
+                time_created INTEGER NOT NULL,
+                time_updated INTEGER NOT NULL
+            );
+            """
+            #expect(sqlite3_exec(handle, createSQL, nil, nil, nil) == SQLITE_OK)
+            for (index, login) in logins.enumerated() {
+                var stmt: OpaquePointer?
+                let insertSQL = "INSERT INTO credential VALUES (?, ?, 'default', ?, NULL, NULL, ?, ?, ?)"
+                #expect(sqlite3_prepare_v2(handle, insertSQL, -1, &stmt, nil) == SQLITE_OK)
+                let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                sqlite3_bind_text(stmt, 1, "cred_\(index)", -1, transient)
+                sqlite3_bind_text(stmt, 2, login.integration, -1, transient)
+                sqlite3_bind_text(stmt, 3, login.value, -1, transient)
+                sqlite3_bind_int64(stmt, 4, login.active ? 1 : 0)
+                sqlite3_bind_int64(stmt, 5, login.createdAt)
+                sqlite3_bind_int64(stmt, 6, login.createdAt)
+                #expect(sqlite3_step(stmt) == SQLITE_DONE)
+                sqlite3_finalize(stmt)
+            }
+        } else {
+            // OpenCode 1 database without a credential table.
+            #expect(sqlite3_exec(handle, "CREATE TABLE message (id TEXT PRIMARY KEY, data TEXT);", nil, nil, nil) == SQLITE_OK)
+        }
+        return (root, dataDirOverride ? ["OPENCODE_DATA_DIR": root.path] : [:])
+    }
+
+    @Test("OpenCode 2 OAuth sign-in in opencode.db takes priority over stored keys and auth.json, sending x-opencode-org-id")
+    func openCode2OAuthPriorityAndWorkspace() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: [
+            .key("db-go-key", for: "opencode-go", createdAt: 10),
+            .oauth("oauth-access", workspace: "wrk_team1", expires: 2_000_000_000_000, createdAt: 1),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files[root.appendingPathComponent(".local/share/opencode/auth.json").path] =
+            #"{"opencode-go":{"type":"api","key":"legacy-file-key"}}"#.data(using: .utf8)
+        http.queue = [UsageHTTPResponse(status: 200, body: Self.okUsageBody)]
+
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds,
+                                          home: root, environment: env,
+                                          now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(rows.count == 1 && rows[0].state == .ok && rows[0].windows.count == 3)
+        #expect(http.requests.first?.headers["Authorization"] == "Bearer oauth-access")
+        #expect(http.requests.first?.headers["x-opencode-org-id"] == "wrk_team1")
+    }
+
+    @Test("OpenCode 2 stored keys prefer active opencode-go over inactive newer or shared opencode keys and legacy auth.json")
+    func openCode2KeyPrecedence() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: [
+            .key("shared-key", for: "opencode", active: true, createdAt: 20),
+            .key("inactive-newer-go", for: "opencode-go", active: false, createdAt: 15),
+            .key("active-go-key", for: "opencode-go", active: true, createdAt: 5),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files[root.appendingPathComponent(".local/share/opencode/auth.json").path] =
+            #"{"opencode-go":{"type":"api","key":"legacy-file-key"}}"#.data(using: .utf8)
+        http.queue = [UsageHTTPResponse(status: 200, body: Self.okUsageBody)]
+
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds,
+                                          home: root, environment: env,
+                                          now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(rows.first?.state == .ok)
+        #expect(http.requests.first?.headers["Authorization"] == "Bearer active-go-key")
+        #expect(http.requests.first?.headers["x-opencode-org-id"] == nil)
+    }
+
+    @Test("OpenCode 2 shared opencode key is used when no opencode-go key or OAuth sign-in exists")
+    func openCode2SharedKeyFallback() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: [
+            .key("other-vendor", for: "openai"),
+            .key("shared-opencode-key", for: "opencode"),
+        ], dataDirOverride: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = SpyTransport(); let creds = SpyCredentials()
+        http.queue = [UsageHTTPResponse(status: 200, body: Self.okUsageBody)]
+
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds,
+                                          home: home, environment: env,
+                                          now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(rows.first?.state == .ok)
+        #expect(http.requests.first?.headers["Authorization"] == "Bearer shared-opencode-key")
+    }
+
+    @Test("OpenCode 1 database without credential table falls back cleanly to auth.json")
+    func openCode1DBFallsBackToAuthJSON() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: nil)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files[root.appendingPathComponent(".local/share/opencode/auth.json").path] =
+            #"{"opencode-go":{"type":"api","key":"v1-file-key"}}"#.data(using: .utf8)
+        http.queue = [UsageHTTPResponse(status: 200, body: Self.okUsageBody)]
+
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds,
+                                          home: root, environment: env,
+                                          now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(rows.first?.state == .ok)
+        #expect(http.requests.first?.headers["Authorization"] == "Bearer v1-file-key")
+    }
+
+    @Test("expired OpenCode 2 OAuth sign-in falls back to stored key, or reports signInExpired with zero requests when alone")
+    func openCode2ExpiredOAuth() throws {
+        // Alone: reports signInExpired without touching the network.
+        let (aloneRoot, aloneEnv) = try makeOpenCodeTempHome(logins: [
+            .oauth("expired-token", workspace: "wrk_1", expires: 1_699_999_000_000),
+        ])
+        defer { try? FileManager.default.removeItem(at: aloneRoot) }
+        let aloneHTTP = SpyTransport(); let aloneCreds = SpyCredentials()
+        let aloneRows = OpenCodeUsageCollector(enabled: true, http: aloneHTTP, credentials: aloneCreds,
+                                               home: aloneRoot, environment: aloneEnv,
+                                               now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(aloneRows.first?.state == .unavailable(.signInExpired))
+        #expect(aloneHTTP.requests.isEmpty)
+
+        // Paired with a stored key: skips expired OAuth and uses the stored key.
+        let (pairedRoot, pairedEnv) = try makeOpenCodeTempHome(logins: [
+            .oauth("expired-token", workspace: "wrk_1", expires: 1_699_999_000_000),
+            .key("fallback-db-key", for: "opencode-go"),
+        ])
+        defer { try? FileManager.default.removeItem(at: pairedRoot) }
+        let pairedHTTP = SpyTransport(); let pairedCreds = SpyCredentials()
+        pairedHTTP.queue = [UsageHTTPResponse(status: 200, body: Self.okUsageBody)]
+        let pairedRows = OpenCodeUsageCollector(enabled: true, http: pairedHTTP, credentials: pairedCreds,
+                                                home: pairedRoot, environment: pairedEnv,
+                                                now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(pairedRows.first?.state == .ok)
+        #expect(pairedHTTP.requests.first?.headers["Authorization"] == "Bearer fallback-db-key")
+    }
+
+    @Test("OpenCode 2 sign-in for another Console server or invalid workspace ID is never sent to opencode.ai")
+    func openCode2RejectsForeignConsoleAndInvalidWorkspace() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: [
+            .oauth("foreign-token", workspace: "wrk_1", server: "https://console.acme.test"),
+            .oauth("bad-org-token", workspace: "bad org\r\nheader", server: "https://opencode.ai/console"),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let http = SpyTransport(); let creds = SpyCredentials()
+
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds,
+                                          home: root, environment: env,
+                                          now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(rows.first?.state == .unavailable(.noSignIn))
+        #expect(http.requests.isEmpty)
+    }
+
+    @Test("OpenCode rate-limited window reports 100% used")
+    func openCodeRateLimitedWindow() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/oc-home/.local/share/opencode/auth.json"] = #"{"opencode-go":{"type":"api","key":"g1"}}"#.data(using: .utf8)
+        http.queue = [UsageHTTPResponse(status: 200, body: #"{"usage":{"rolling":{"percent":95,"status":"rate-limited","resetsAt":"2023-11-15T00:00:00Z"}}}"#.data(using: .utf8)!)]
+        let row = collector(http, creds).collect().first
+        #expect(row?.state == .ok)
+        #expect(row?.windows.first?.usedPercent == 100)
     }
 }
 

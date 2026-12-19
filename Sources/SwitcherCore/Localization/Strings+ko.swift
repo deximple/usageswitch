@@ -176,7 +176,7 @@ extension Strings {
         .uiConnectGeminiBody: "UsageSwitch가 macOS 키체인에서 Gemini CLI 로그인을 읽고(macOS가 허용할지 물을 수 있습니다), 키체인에 없으면 ~/.gemini/oauth_creds.json에서 읽은 뒤, cloudcode-pa.googleapis.com에 할당량을 조회하는 읽기 전용 요청을 보냅니다. 저장된 액세스 토큰이 만료됐으면 설치된 Gemini CLI의 로그인 클라이언트와 저장된 갱신 토큰으로 oauth2.googleapis.com에서 임시 액세스 토큰을 받아 메모리에만 둡니다. 파일이나 키체인에 아무것도 다시 기록하지 않으며, 작업 실행이나 로그인은 수행하지 않습니다.",
         .uiConnectGrokBody: "UsageSwitch가 Grok CLI 로그인 파일(~/.grok/auth.json)을 읽고, 갱신할 때마다 cli-chat-proxy.grok.com에 읽기 전용 사용량 요청을 한 번 보냅니다. 작업 실행, 토큰 갱신, 로그인은 수행하지 않습니다.",
         .uiConnectDevinBody: "UsageSwitch가 Devin CLI 자격증명(~/.local/share/devin 또는 ~/.config/devin의 credentials.toml)을 읽고, CLI 버전을 알기 위해 `devin --version`을 실행한 뒤, 갱신할 때마다 그 버전을 포함해 server.codeium.com에 읽기 전용 사용량 요청을 한 번 보냅니다. 작업 실행, 토큰 갱신, 로그인은 수행하지 않습니다.",
-        .uiConnectOpenCodeBody: "UsageSwitch가 OpenCode auth.json(~/.local/share/opencode/auth.json)의 opencode-go 항목을 읽고, 갱신할 때마다 opencode.ai에 읽기 전용 사용량 요청을 한 번 보냅니다. 작업 실행, 토큰 갱신, 로그인은 수행하지 않습니다.",
+        .uiConnectOpenCodeBody: "UsageSwitch가 OpenCode 2의 로컬 데이터베이스(~/.local/share/opencode/opencode.db, 읽기 전용)에서 활성 opencode.ai 콘솔 로그인(워크스페이스 포함) 또는 저장된 opencode-go·opencode 키를 읽고(없으면 OpenCode 1의 ~/.local/share/opencode/auth.json으로 폴백), 갱신할 때마다 opencode.ai에 읽기 전용 사용량 요청을 한 번 보냅니다. 작업 실행, 데이터베이스 쓰기, 토큰 갱신, 로그인은 수행하지 않습니다.",
         .uiConnectCopilotBody: "UsageSwitch가 `gh auth token`을 실행해 GitHub CLI 로그인을 빌린 뒤, 갱신할 때마다 api.github.com의 비공식 /copilot_internal/user 엔드포인트에 Copilot 할당량을 묻는 읽기 전용 요청을 한 번 보냅니다. 토큰은 저장되거나 다른 곳으로 전송되지 않으며, 이 엔드포인트는 문서화되지 않아 예고 없이 바뀔 수 있습니다. 작업 실행, 토큰 갱신, 로그인은 수행하지 않습니다.",
         .uiConnectUsageEnable: "활성화",
         .uiClaudeProfileConnect: "CLI 프로필로 사용량 연결…",

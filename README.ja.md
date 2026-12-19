@@ -204,7 +204,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 | Gemini | Gemini CLI のキーチェーン項目、続いて `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
 | Antigravity | agy 自身のサインインを使う公式 `agy usage --json` CLI（`usage --json` のない旧版 `agy` はホームフォルダの非表示ターミナル `/usage` にフォールバック） | なし（`agy` が処理） | UsageSwitch は agy のキーチェーン項目やトークンファイルを読み取らず、Google の API へ直接アクセスしません。旧版 `agy` は設定済みの MCP サーバーを含む通常の設定で起動し、UsageSwitch は agy のプロンプトに答えません。 |
 | Devin | Devin CLI の認証情報とバージョン | `server.codeium.com` | 対応する Devin CLI バージョンが必要。 |
-| OpenCode Go | OpenCode の `auth.json` 内の `opencode-go` エントリ | `opencode.ai` | Go プランのみ。他の OpenCode 使用量は対象外。 |
+| OpenCode Go | OpenCode 2 の `opencode.db`（`credential` テーブル、読み取り専用）、ない場合は OpenCode 1 の `auth.json` | `opencode.ai` | Go プランのみ。他の OpenCode 使用量は対象外。書き込みやトークン更新をせず、有効な opencode.ai コンソールサインイン（ワークスペースを含む）または保存済みキーを読み取ります。 |
 | GitHub Copilot | 検出した `gh` バイナリで実行する `gh auth token` — GitHub CLI 自身のサインイン | `api.github.com` | 更新ごとに、非公式の `/copilot_internal/user` エンドポイントへ読み取り専用リクエストを 1 回。トークンはメモリ内にだけ保持し、`gh` が API を呼び出すことはありません。このエンドポイントは文書化されておらず、予告なく変わることがあります。 |
 
 これらは安定した公開 API ではなく、プライベートなエンドポイントです。プロバイダの更新で読み取りが壊れることがあり、その場合は間違った数字を出す代わりに行がその旨を伝えます。

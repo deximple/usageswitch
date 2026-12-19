@@ -176,7 +176,7 @@ extension Strings {
         .uiConnectGeminiBody: "UsageSwitch 会从 macOS 钥匙串读取 Gemini CLI 的登录信息（macOS 可能会请求允许），钥匙串中没有时则从 ~/.gemini/oauth_creds.json 读取，并向 cloudcode-pa.googleapis.com 发送只读配额请求。如果已保存的访问令牌已过期，它会使用已安装 Gemini CLI 的登录客户端和已保存的刷新令牌，在 oauth2.googleapis.com 获取临时访问令牌，并仅保存在内存中。不会写回登录信息，也不会执行任务或登录。",
         .uiConnectGrokBody: "UsageSwitch 会读取 Grok CLI 的登录文件（~/.grok/auth.json），并在每次刷新时向 cli-chat-proxy.grok.com 发送一次只读用量请求。不会执行任务、刷新令牌或登录。",
         .uiConnectDevinBody: "UsageSwitch 会读取 Devin CLI 的凭据（~/.local/share/devin 或 ~/.config/devin 下的 credentials.toml），运行 `devin --version` 以获知 CLI 版本，并在每次刷新时向 server.codeium.com 发送一次包含该版本的只读用量请求。不会执行任务、刷新令牌或登录。",
-        .uiConnectOpenCodeBody: "UsageSwitch 会读取 OpenCode 的 auth.json（~/.local/share/opencode/auth.json）中的 opencode-go 条目，并在每次刷新时向 opencode.ai 发送一次只读用量请求。不会执行任务、刷新令牌或登录。",
+        .uiConnectOpenCodeBody: "UsageSwitch 会以只读方式读取 OpenCode 2 的本地数据库（~/.local/share/opencode/opencode.db）中有效的 opencode.ai 控制台登录（含工作区）或已保存的 opencode-go/opencode 密钥，不存在时回退到 OpenCode 1 的 auth.json（~/.local/share/opencode/auth.json），并在每次刷新时向 opencode.ai 发送一次只读用量请求。不会执行任务、写入数据库、刷新令牌或登录。",
         .uiConnectCopilotBody: "UsageSwitch 会运行 `gh auth token` 借用 GitHub CLI 的登录凭据，并在每次刷新时向 api.github.com 的非官方 /copilot_internal/user 端点发送一次只读的 Copilot 配额请求。令牌不会被存储或发送到其他地方；该端点未公开，可能随时变更。不会执行任务、刷新令牌或登录。",
         .uiConnectUsageEnable: "启用",
         .uiClaudeProfileConnect: "通过 CLI 配置目录连接用量…",
