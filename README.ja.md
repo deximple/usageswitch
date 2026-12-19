@@ -200,7 +200,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 | ツール | 読み取るローカルサインイン | 接続するホスト | 補足 |
 |---|---|---|---|
 | Grok Build (Cursor) | Cursor のキーチェーン項目、続いて `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
-| Grok | Grok CLI のサインインファイル | `cli-chat-proxy.grok.com` | 実験的。 |
+| Grok | Grok CLI のサインインファイル（`~/.grok/auth.json`）。Grok 2.x の Cursor サインインでは `grok usage --json` を実行 | `cli-chat-proxy.grok.com`（1.x のみ、2.x は `grok` が処理） | 実験的。Cursor トークンを xAI へ送らず、`XAI_API_KEY` を解除します。 |
 | Gemini | Gemini CLI のキーチェーン項目、続いて `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
 | Antigravity | agy 自身のサインインを使う公式 `agy usage --json` CLI（`usage --json` のない旧版 `agy` はホームフォルダの非表示ターミナル `/usage` にフォールバック） | なし（`agy` が処理） | UsageSwitch は agy のキーチェーン項目やトークンファイルを読み取らず、Google の API へ直接アクセスしません。旧版 `agy` は設定済みの MCP サーバーを含む通常の設定で起動し、UsageSwitch は agy のプロンプトに答えません。 |
 | Devin | Devin CLI の認証情報とバージョン | `server.codeium.com` | 対応する Devin CLI バージョンが必要。 |

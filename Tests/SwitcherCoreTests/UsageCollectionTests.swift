@@ -245,7 +245,7 @@ struct UsageConsentSettingsTests {
     func defaults() {
         #expect(SwitcherSettings().enabledUsageProviders.isEmpty)
         var s = SwitcherSettings()
-        s.usageConnections = ["grok", "bogus-provider", "claude"]
+        s.usageConnections = ["grok", "grok.v2", "bogus-provider", "claude"]
         #expect(s.enabledUsageProviders == [.grok])
     }
 
@@ -275,10 +275,10 @@ struct UsageConsentSettingsTests {
                                            from: #"{"language":"en"}"#.data(using: .utf8)!)
         #expect(old.usageConnections == nil && old.enabledUsageProviders.isEmpty)
         var s = SwitcherSettings()
-        s.usageConnections = ["grok", "devin"]
+        s.usageConnections = ["grok", "grok.v2", "devin"]
         let back = try JSONDecoder().decode(SwitcherSettings.self,
                                             from: try JSONEncoder().encode(s))
-        #expect(back.usageConnections == ["grok", "devin"])
+        #expect(back.usageConnections == ["grok", "grok.v2", "devin"])
         #expect(back.enabledUsageProviders == [.grok, .devin])
     }
 }

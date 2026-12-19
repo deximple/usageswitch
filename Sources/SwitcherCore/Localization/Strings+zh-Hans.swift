@@ -174,7 +174,7 @@ extension Strings {
         .uiConnectUsageTitle: "连接 %@ 用量",
         .uiConnectAntigravityBody: "UsageSwitch 会从临时文件夹运行已安装的 `agy usage --json` 命令，使用 agy 自身的登录信息读取配额（并禁用自动更新）。在没有 `usage --json` 的旧版 agy 上，会在刷新时回退到从主目录在隐藏终端中读取 `/usage`（读取失败后暂停 9 分钟），并且不会回答任何提示（包括文件夹信任提示）。UsageSwitch 不会读取 agy 的钥匙串项或令牌文件，不会直接访问 Google API，不会更改 agy 配置，也不会发送模型请求或任务。",
         .uiConnectGeminiBody: "UsageSwitch 会从 macOS 钥匙串读取 Gemini CLI 的登录信息（macOS 可能会请求允许），钥匙串中没有时则从 ~/.gemini/oauth_creds.json 读取，并向 cloudcode-pa.googleapis.com 发送只读配额请求。如果已保存的访问令牌已过期，它会使用已安装 Gemini CLI 的登录客户端和已保存的刷新令牌，在 oauth2.googleapis.com 获取临时访问令牌，并仅保存在内存中。不会写回登录信息，也不会执行任务或登录。",
-        .uiConnectGrokBody: "UsageSwitch 会读取 Grok CLI 的登录文件（~/.grok/auth.json），并在每次刷新时向 cli-chat-proxy.grok.com 发送一次只读用量请求。不会执行任务、刷新令牌或登录。",
+        .uiConnectGrokBody: "UsageSwitch 会检查 Grok CLI 的登录文件（~/.grok/auth.json）。对于 Grok 1.x 的 xAI 登录，每次刷新会向 cli-chat-proxy.grok.com 发送一次只读用量请求；对于 Grok 2.x 的 Cursor 登录，不会将该令牌发送到 xAI，而是从临时文件夹运行 `grok usage --json` 使用 grok 自身会话读取用量（并清除 XAI_API_KEY）。不会执行任务或手动登录。",
         .uiConnectDevinBody: "UsageSwitch 会读取 Devin CLI 的凭据（~/.local/share/devin 或 ~/.config/devin 下的 credentials.toml），运行 `devin --version` 以获知 CLI 版本，并在每次刷新时向 server.codeium.com 发送一次包含该版本的只读用量请求。不会执行任务、刷新令牌或登录。",
         .uiConnectOpenCodeBody: "UsageSwitch 会以只读方式读取 OpenCode 2 的本地数据库（~/.local/share/opencode/opencode.db）中有效的 opencode.ai 控制台登录（含工作区）或已保存的 opencode-go/opencode 密钥，不存在时回退到 OpenCode 1 的 auth.json（~/.local/share/opencode/auth.json），并在每次刷新时向 opencode.ai 发送一次只读用量请求。不会执行任务、写入数据库、刷新令牌或登录。",
         .uiConnectCopilotBody: "UsageSwitch 会运行 `gh auth token` 借用 GitHub CLI 的登录凭据，并在每次刷新时向 api.github.com 的非官方 /copilot_internal/user 端点发送一次只读的 Copilot 配额请求。令牌不会被存储或发送到其他地方；该端点未公开，可能随时变更。不会执行任务、刷新令牌或登录。",
