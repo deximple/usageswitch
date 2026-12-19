@@ -12,8 +12,11 @@ final class UsageModel: ObservableObject {
         didSet {
             barMarks = UsageBarMemory.update(barMarks, usages: usages,
                                              warnAt: Double(settings.usageWarnPercent), now: Date())
+            lastMenuBarTitle = menuBarTitle
         }
     }
+    /// Last menu bar usage title observed; compared on each tick so expired readings clear promptly.
+    private var lastMenuBarTitle: String?
     /// What each bar showed at the last reading (`UsageBarMemory`); memory only.
     private var barMarks: [String: UsageBarMemory.Mark] = [:]
     /// Which providers are on this Mac; empty until the first refresh finishes.
@@ -169,7 +172,7 @@ final class UsageModel: ObservableObject {
     func suggestionUsages(now: Date = Date()) -> [AccountUsage] {
         let signedOut = Set((AppModel.codex.status?.accounts ?? [])
             .filter { $0.state == .signedOut }.map(\.id))
-        return usages.filter {
+        return shownUsages.filter {
             SuggestionEligibility.usable($0, claudeAccounts: settings.status?.accounts ?? [],
                                          codexSignedOutIDs: signedOut, now: now)
         }
@@ -180,7 +183,7 @@ final class UsageModel: ObservableObject {
     }
 
     /// The pick together with every account it was weighed against or left out.
-    func suggestionReport(now: Date = Date()) -> SuggestionReport {
+    func suggestionReport(eligible: [AccountUsage]? = nil, now: Date = Date()) -> SuggestionReport {
         guard let catalog = Self.suggestionCatalog else {
             return SuggestionReport(result: .none(.noCatalogMatch))
         }
@@ -189,71 +192,81 @@ final class UsageModel: ObservableObject {
             task: settings.suggestionTask,
             catalog: catalog,
             harnessMap: .standard,
-            usages: suggestionUsages(now: now),
+            usages: eligible ?? suggestionUsages(now: now),
             pace: pace,
             now: now,
             warnThreshold: Double(settings.usageWarnPercent))
     }
 
     /// The Guide's wording for the current report; `label` is the name each row shows.
-    func suggestionExplanation(now: Date = Date(),
+    func suggestionExplanation(report: SuggestionReport? = nil, now: Date = Date(),
                                label: (AccountUsage) -> String) -> SuggestionText.Explanation? {
         guard let catalog = Self.suggestionCatalog else { return nil }
         return SuggestionText.explanation(
-            for: suggestionReport(now: now), usages: usages, catalog: catalog, now: now,
+            for: report ?? suggestionReport(now: now), usages: shownUsages, catalog: catalog, now: now,
             label: label, recentEffort: { self.suggestionLogEffort(for: $0) })
+    }
+
+    /// Limits on course to empty before their reset, across the shown readings.
+    func suggestionRunOuts(now: Date = Date()) -> [SuggestionOutlook.RunOut] {
+        SuggestionOutlook.runOuts(usages: shownUsages, pace: pace, now: now,
+                                  warnThreshold: Double(settings.usageWarnPercent))
     }
 
     /// Limits on course to empty before their reset, worded for the Guide. Readings of every
     /// listed account count here — a forecast is about a limit, not about switching to it.
-    func suggestionOutlookLines(now: Date = Date(),
+    func suggestionOutlookLines(runOuts: [SuggestionOutlook.RunOut]? = nil, now: Date = Date(),
                                 label: (AccountUsage) -> String) -> [SuggestionText.OutlookLine] {
         SuggestionText.outlookLines(
-            SuggestionOutlook.runOuts(usages: usages, pace: pace, now: now,
-                                      warnThreshold: Double(settings.usageWarnPercent)),
-            usages: usages, now: now, label: label)
+            runOuts ?? suggestionRunOuts(now: now),
+            usages: shownUsages, now: now, label: label)
     }
 
     /// For accounts on course to run out: the combination their logs say they mostly ran in
     /// the last day, with a lighter one beside it.
-    func suggestionLighterLines(now: Date = Date(), label: (AccountUsage) -> String) -> [String] {
+    func suggestionLighterLines(runOuts: [SuggestionOutlook.RunOut]? = nil, now: Date = Date(),
+                                label: (AccountUsage) -> String) -> [String] {
         guard let catalog = Self.suggestionCatalog else { return [] }
-        let runOuts = SuggestionOutlook.runOuts(usages: usages, pace: pace, now: now,
-                                                warnThreshold: Double(settings.usageWarnPercent))
-        let hints = Dictionary(usages.compactMap { usage in
+        let listed = shownUsages
+        let resolvedRunOuts = runOuts ?? suggestionRunOuts(now: now)
+        let hints = Dictionary(listed.compactMap { usage in
             suggestionLogHint(for: usage).map { (usage.id, $0) }
         }, uniquingKeysWith: { first, _ in first })
         return SuggestionText.lighterLines(
-            SuggestionOutlook.lighterOptions(runOuts: runOuts, hints: hints, catalog: catalog,
+            SuggestionOutlook.lighterOptions(runOuts: resolvedRunOuts, hints: hints, catalog: catalog,
                                              task: settings.suggestionTask),
-            usages: usages, catalog: catalog, label: label)
+            usages: listed, catalog: catalog, label: label)
     }
 
     /// With no pick: actionable accounts the catalog can't rank that still have room.
-    func suggestionOtherToolLines(now: Date = Date(), label: (AccountUsage) -> String) -> [String] {
+    func suggestionOtherToolLines(report: SuggestionReport? = nil, eligible: [AccountUsage]? = nil,
+                                  now: Date = Date(), label: (AccountUsage) -> String) -> [String] {
         guard let catalog = Self.suggestionCatalog else { return [] }
-        let eligible = suggestionUsages(now: now)
+        let resolvedEligible = eligible ?? suggestionUsages(now: now)
+        let resolvedReport = report ?? suggestionReport(eligible: resolvedEligible, now: now)
         return SuggestionText.otherToolLines(
-            SuggestionOutlook.otherTools(report: suggestionReport(now: now), usages: eligible,
+            SuggestionOutlook.otherTools(report: resolvedReport, usages: resolvedEligible,
                                          catalog: catalog, pace: pace, now: now,
                                          warnThreshold: Double(settings.usageWarnPercent)),
-            usages: eligible, now: now, label: label)
+            usages: resolvedEligible, now: now, label: label)
     }
 
     /// Actionable accounts holding a limit reset worth pointing out: left out with a limit
     /// fully used, or with a reset about to expire. Text only — the app never uses a reset.
-    func suggestionResetTicketLines(now: Date = Date(), label: (AccountUsage) -> String) -> [String] {
-        let eligible = suggestionUsages(now: now)
+    func suggestionResetTicketLines(report: SuggestionReport? = nil, eligible: [AccountUsage]? = nil,
+                                    now: Date = Date(), label: (AccountUsage) -> String) -> [String] {
+        let resolvedEligible = eligible ?? suggestionUsages(now: now)
+        let resolvedReport = report ?? suggestionReport(eligible: resolvedEligible, now: now)
         return SuggestionText.resetTicketLines(
-            SuggestionOutlook.resetTickets(report: suggestionReport(now: now), usages: eligible,
+            SuggestionOutlook.resetTickets(report: resolvedReport, usages: resolvedEligible,
                                            now: now),
-            usages: eligible, now: now, label: label)
+            usages: resolvedEligible, now: now, label: label)
     }
 
     /// The pick's weekly or monthly limit as a daily allowance, when it has one.
-    func suggestionBudgetLine(now: Date = Date()) -> String? {
+    func suggestionBudgetLine(report: SuggestionReport? = nil, now: Date = Date()) -> String? {
         SuggestionText.budgetLine(SuggestionOutlook.budget(
-            for: suggestionReport(now: now).options.first, usages: usages, now: now))
+            for: (report ?? suggestionReport(now: now)).options.first, usages: shownUsages, now: now))
     }
 
     func hasSuggestion(now: Date = Date()) -> Bool {
@@ -323,9 +336,9 @@ final class UsageModel: ObservableObject {
     /// can't be actioned, and the active account is never offered. Eligibility is already
     /// enforced upstream (the engine only sees usable accounts), so a returned target is
     /// guaranteed switchable.
-    func suggestionSwitchTarget(now: Date = Date()) -> AccountStatus? {
+    func suggestionSwitchTarget(result: SuggestionResult? = nil, now: Date = Date()) -> AccountStatus? {
         let accountID: String
-        switch suggestionResult(now: now) {
+        switch result ?? suggestionResult(now: now) {
         case .suggest(let id, _, _, _, _, _), .neutral(let id, _, _, _, _, _):
             accountID = id
         case .none:
@@ -516,6 +529,12 @@ final class UsageModel: ObservableObject {
         ClaudeDefaultCLI.unshown(usages, savedAccountIDs: Set((settings.status?.accounts ?? []).map(\.id)))
     }
 
+    /// Readings that have a row in the list (`ClaudeDefaultCLI.shown`), so one sign-in read twice
+    /// never speaks twice in the Guide.
+    var shownUsages: [AccountUsage] {
+        ClaudeDefaultCLI.shown(usages, savedAccountIDs: Set((settings.status?.accounts ?? []).map(\.id)))
+    }
+
     // MARK: - Refreshing
 
     private func restartStalledRefreshIfAllowed() -> Bool {
@@ -547,6 +566,13 @@ final class UsageModel: ObservableObject {
     /// when a window reset, or a collector's cached reading ran out, since the last read began.
     private func tickNow() {
         guard !isDemo else { return }
+        if settings.menuBarShowsUsage {
+            let currentTitle = menuBarTitle
+            if currentTitle != lastMenuBarTitle {
+                lastMenuBarTitle = currentTitle
+                objectWillChange.send()
+            }
+        }
         if isRefreshing {
             _ = restartStalledRefreshIfAllowed()
             return
@@ -819,9 +845,9 @@ final class UsageModel: ObservableObject {
         guard generation == self.generation else { return }
         // retained-window policy + stable provider order live in the core seam
         usages = UsageCollection.replacing(provider: provider, readings: rows, in: usages, now: Date())
-        // Old pace/ETA may belong to a different login behind the same label —
-        // drop it now; the final finish recomputes pace once.
-        clearPace(provider)
+        // Recompute this provider's pace immediately against the prior round's samples so verdicts
+        // don't vanish while slower peers finish; changed logins and failures still drop cleanly.
+        pace = UsagePace.updating(pace, provider: provider, usages: usages, previous: previousSamples)
     }
 
     /// Pace keys are "<provider>:<accountRef>:<window>" — clearing by prefix is

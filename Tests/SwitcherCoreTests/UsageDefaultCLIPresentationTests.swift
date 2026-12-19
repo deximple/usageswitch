@@ -185,6 +185,23 @@ struct UsageDefaultCLIPresentationTests {
         }
     }
 
+    /// `shown` drops only the duplicate default CLI reading while preserving order and other providers.
+    @Test func shownReadingsDropOnlyTheDuplicateDefaultCLI() {
+        let codex = AccountUsage(id: "codex:work", provider: .codex, accountRef: "work", label: "Work",
+                                 plan: nil, windows: [], state: .ok, readAt: now, toolVersion: nil)
+        let saved: Set<String> = ["a", "b"]
+        let duplicate = [reading("cli", cliAccount: "b"), reading("app:b"), codex]
+        #expect(ClaudeDefaultCLI.shown(duplicate, savedAccountIDs: saved).map(\.id) == ["claude:app:b", "codex:work"])
+
+        let cliFallback = [reading("cli", cliAccount: "b"), reading("app:b", state: .failed(.timeout)), codex]
+        #expect(ClaudeDefaultCLI.shown(cliFallback, savedAccountIDs: saved).map(\.id)
+                == ["claude:cli", "claude:app:b", "codex:work"])
+
+        let separateCLI = [reading("cli"), reading("app:b"), codex]
+        #expect(ClaudeDefaultCLI.shown(separateCLI, savedAccountIDs: saved).map(\.id)
+                == ["claude:cli", "claude:app:b", "codex:work"])
+    }
+
     /// An account that shows the default CLI's usage is linked to a CLI quota: it is not told otherwise.
     @Test func anAccountCarryingTheSignInIsNotCalledUnlinked() throws {
         let accounts = [account("a", name: "Work", email: "work@example.com")]

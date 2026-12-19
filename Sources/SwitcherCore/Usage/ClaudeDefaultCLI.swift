@@ -78,4 +78,11 @@ public enum ClaudeDefaultCLI {
         }
         return Set(hidden.map(\.id))
     }
+
+    /// The readings the list has a row for: `readings` without `unshown`, keeping their order.
+    public static func shown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> [AccountUsage] {
+        let hidden = unshown(readings, savedAccountIDs: savedAccountIDs)
+        guard !hidden.isEmpty else { return readings }
+        return readings.filter { !hidden.contains($0.id) }
+    }
 }
