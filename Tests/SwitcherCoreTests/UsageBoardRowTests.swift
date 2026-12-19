@@ -54,6 +54,25 @@ struct UsageBoardRowTests {
         #expect(!spent.summary.contains(L10n.t(.usageRunsOutSoon)))
     }
 
+    /// A short limit held by a spent longer limit cannot be drawn on: it has no run-out warning
+    /// anywhere, agreeing with its verdict and reset emphasis.
+    @Test func aHeldLimitIsNotSaidToBeRunningOut() {
+        let session = window(used: 40, resetsIn: 7200, minutes: 300)
+        let spentWeek = window(used: 100, resetsIn: 3 * 86400, minutes: 10080)
+        let account = usage([session, spentWeek])
+        let pace = UsagePace.Reading.depleting(at: now.addingTimeInterval(1800))
+
+        for compact in [false, true] {
+            let held = row(session, in: account, compact: compact, pace: pace)
+            #expect(held.runsOutAt == nil)
+            #expect(held.verdict == nil)
+            #expect(held.marker == nil)
+            #expect(held.note == nil)
+            #expect(held.resetEmphasis == .far)
+            #expect(!held.summary.contains(L10n.t(.usageRunsOut, UsageText.countdown(to: now.addingTimeInterval(1800), from: now))))
+        }
+    }
+
     // MARK: - The mark before the number
 
     /// Each level has its own mark, so the level never rides on the bar's colour alone.
