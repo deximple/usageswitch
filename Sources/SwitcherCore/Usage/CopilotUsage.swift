@@ -87,6 +87,7 @@ public struct CopilotUsageCollector: Sendable {
               !snapshots.isEmpty else {
             return finish(.unavailable(.schemaChanged), [])
         }
+        let tokenBasedBilling = (root["token_based_billing"] as? Bool) == true
         var windows: [UsageWindow] = []
         for scope in Self.quotaScopes {
             guard let raw = snapshots[scope] else { continue }
@@ -98,6 +99,12 @@ public struct CopilotUsageCollector: Sendable {
             if (w["has_quota"] as? Bool) == false { continue }
             guard let remaining = UsageJSON.percent(w["percent_remaining"]) else {
                 return finish(.unavailable(.schemaChanged), [])
+            }
+            // Token-based billing seats can retain a full legacy 100%-remaining quota and zero
+            // credits_used even while reporting positive overage_count. Never publish a fake 0% used bar.
+            if Self.isContradictoryZeroUsage(w, percentRemaining: remaining,
+                                             tokenBasedBilling: tokenBasedBilling) {
+                continue
             }
             windows.append(UsageWindow(scope: scope, durationMinutes: 43200,
                                        usedPercent: 100 - remaining, resetsAt: reset))
@@ -120,5 +127,19 @@ public struct CopilotUsageCollector: Sendable {
                             label: row.label, plan: plan, windows: windows, state: .ok,
                             readAt: row.readAt, toolVersion: nil,
                             authentication: .subscription, identityKey: identityKey)
+    }
+
+    private static func isContradictoryZeroUsage(_ snapshot: [String: Any],
+                                                 percentRemaining: Double,
+                                                 tokenBasedBilling: Bool) -> Bool {
+        guard tokenBasedBilling || (snapshot["token_based_billing"] as? Bool) == true,
+              percentRemaining == 100,
+              let overage = UsageJSON.double(snapshot["overage_count"]), overage > 0,
+              let creditsUsed = UsageJSON.double(snapshot["credits_used"]), creditsUsed == 0,
+              let entitlement = UsageJSON.double(snapshot["entitlement"]), entitlement > 0,
+              let remaining = UsageJSON.double(snapshot["remaining"] ?? snapshot["quota_remaining"]),
+              remaining == entitlement
+        else { return false }
+        return true
     }
 }

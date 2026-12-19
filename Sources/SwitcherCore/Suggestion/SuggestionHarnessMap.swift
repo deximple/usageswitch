@@ -35,7 +35,7 @@ public struct SuggestionHarnessMap: Sendable {
         // that isn't listed here limits no candidate, and the vendor drift check reports it.
         "claude": Mapping(selector: .vendors(["anthropic", "claude"]),
                           scopeMapping: .exactModelID,
-                          familyModels: ["fable": ["claude/claude-fable-5-1"],
+                          familyModels: ["fable": ["claude/claude-fable-5-1", "claude/claude-fable-5-2"],
                                          "sonnet only": ["claude/claude-sonnet-5-5"]]),
         "codex": Mapping(selector: .vendors(["openai"]), scopeMapping: .commonOnly,
                          familyModels: [:]),

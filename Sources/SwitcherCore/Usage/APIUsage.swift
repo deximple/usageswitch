@@ -262,6 +262,25 @@ public enum APIUsageEstimator {
         return result
     }
 
+    private struct HistoricalModelPrice {
+        let inputPerMTok: Double
+        let cachedReadPerMTok: Double
+        let outputPerMTok: Double
+    }
+
+    /// Retired model prices from prior bundled `model-tf` snapshots so retained 35-day local API
+    /// usage logs stay priceable after a catalog refresh without re-entering recommendations.
+    private static let historicalPrices: [String: HistoricalModelPrice] = {
+        let fable51 = HistoricalModelPrice(inputPerMTok: 10, cachedReadPerMTok: 0.25, outputPerMTok: 50)
+        let gpt6Astra = HistoricalModelPrice(inputPerMTok: 10, cachedReadPerMTok: 1, outputPerMTok: 50)
+        let gpt61Sol = HistoricalModelPrice(inputPerMTok: 2, cachedReadPerMTok: 0.1, outputPerMTok: 10)
+        return [
+            "claude-fable-5-1": fable51, "claude/claude-fable-5-1": fable51,
+            "gpt-6-astra": gpt6Astra, "openai/gpt-6-astra": gpt6Astra,
+            "gpt-6.1-sol": gpt61Sol, "openai/gpt-6.1-sol": gpt61Sol,
+        ]
+    }()
+
     private static func cost(of record: SuggestionLogUsage, catalog: SuggestionCatalog) -> Double? {
         let model = catalog.models.first { $0.key == record.model || $0.model == record.model }
         let cachedCreation = record.cachedCreationTokens ?? 0
@@ -278,13 +297,23 @@ public enum APIUsageEstimator {
         let (input, overflow) = inputBase.addingReportingOverflow(cachedCreation)
         guard !overflow else { return nil }
         if input == 0 && cached == 0 && output == 0 { return 0 }
-        guard let model else { return nil }
-        func price(_ code: String) -> Double? {
-            model.values.first(where: { $0.code == code })?.number
+        let inputPrice: Double?
+        let cachedReadPrice: Double?
+        let outputPrice: Double?
+        if let model {
+            func price(_ code: String) -> Double? {
+                model.values.first(where: { $0.code == code })?.number
+            }
+            inputPrice = price("inputPricePerMTok")
+            cachedReadPrice = price("cachedReadPricePerMTok")
+            outputPrice = price("outputPricePerMTok")
+        } else if let historical = historicalPrices[record.model] {
+            inputPrice = historical.inputPerMTok
+            cachedReadPrice = historical.cachedReadPerMTok
+            outputPrice = historical.outputPerMTok
+        } else {
+            return nil
         }
-        let inputPrice = price("inputPricePerMTok")
-        let cachedReadPrice = price("cachedReadPricePerMTok")
-        let outputPrice = price("outputPricePerMTok")
         guard (input == 0 || inputPrice != nil),
               (cached == 0 || cachedReadPrice != nil),
               (output == 0 || outputPrice != nil) else { return nil }

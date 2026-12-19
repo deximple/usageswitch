@@ -57,7 +57,7 @@ struct SuggestionCatalogTests {
     @Test("bundled model data validates at its pinned source commit")
     func bundledSnapshot() throws {
         let catalog = try SuggestionCatalog.bundled()
-        #expect(ModelTFSnapshot.commit == "77a387ca5875fe956c01a42f7eadb17902b95f50")
+        #expect(ModelTFSnapshot.commit == "14cd5d35f4406f84bb2a654e4125c813b9dc6ff6")
         #expect(!catalog.models.isEmpty)
         #expect(!catalog.axes.isEmpty)
     }

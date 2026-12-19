@@ -88,7 +88,7 @@ struct APITests {
 
     @Test func theDailyRateUsesTheDaysCovered() throws {
         let catalog = try SuggestionCatalog.bundled()
-        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-1" })
+        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-2" })
         let key = APIKeyAccountKey(provider: .claude, accountKey: "acct-rate")
         func record(daysAgo: Int, usd: Double) -> SuggestionLogUsage {
             let day = SuggestionRetention.utcDay(
@@ -214,7 +214,7 @@ struct APITests {
     func estimatesUseOnlyPricedAPIKeyUsage() throws {
         let catalog = try SuggestionCatalog.bundled()
         let model = try #require(catalog.models.first {
-            $0.model == "claude-fable-5-1"
+            $0.model == "claude-fable-5-2"
         })
         func price(_ code: String) throws -> Double {
             try #require(model.values.first { $0.code == code }?.number)
@@ -269,10 +269,57 @@ struct APITests {
         #expect(unloggedProvider?.spendIsComplete == false)
     }
 
+    @Test("retired models remain priceable alongside current models without re-entering the catalog")
+    func retiredModelsRemainPriceable() throws {
+        let catalog = try SuggestionCatalog.bundled()
+        #expect(!catalog.models.contains { $0.model == "gpt-6.1-sol" })
+        #expect(!catalog.models.contains { $0.model == "gpt-6-astra" })
+        #expect(!catalog.models.contains { $0.model == "claude-fable-5-1" })
+
+        let openaiKey = APIKeyAccountKey(provider: .codex, accountKey: "acct-openai-mixed")
+        let today = SuggestionRetention.utcDay(now)
+        let yesterday = SuggestionRetention.utcDay(now.addingTimeInterval(-86_400))
+        // Retained OpenAI logs combining retired gpt-6.1-sol ($2/1M in, $0.1/1M cached, $10/1M out)
+        // and gpt-6-astra ($10/1M in) with current gpt-6.2-sol.
+        let retiredSol = SuggestionLogUsage(
+            day: yesterday, provider: .codex, accountRef: openaiKey.accountKey,
+            model: "gpt-6.1-sol", effort: "high", turns: 1,
+            inputTokens: 1_100_000, cachedInputTokens: 100_000, outputTokens: 500_000,
+            reasoningTokens: 0, toolVersion: nil)
+        let retiredAstra = SuggestionLogUsage(
+            day: yesterday, provider: .codex, accountRef: openaiKey.accountKey,
+            model: "gpt-6-astra", effort: "high", turns: 1,
+            inputTokens: 100_000, cachedInputTokens: 0, outputTokens: 0,
+            reasoningTokens: 0, toolVersion: nil)
+        let currentSol = try spend(3, daysAgo: 0, key: openaiKey, catalog: catalog)
+
+        let openai = try #require(APIUsageEstimator.estimate(
+            records: [retiredSol, retiredAstra, currentSol],
+            apiKeyAccounts: [openaiKey], catalog: catalog, now: now)[.openai])
+        // retiredSol: 1M * $2 + 0.1M * $0.1 + 0.5M * $10 = $7.01; retiredAstra: 0.1M * $10 = $1.00; currentSol: $3.00
+        #expect(openai.spendIsComplete)
+        #expect(abs(try #require(openai.spendLast7DaysUSD) - 11.01) < 0.01)
+        let balance = APIBudget.balance(amountUSD: 50, asOf: utc.startOfDay(for: now.addingTimeInterval(-86_400)))
+        let remaining = try #require(APIBudgetMath.remaining(balance, spending: openai.dailySpend, now: now))
+        #expect(abs(remaining - 38.99) < 0.01)
+
+        // Retired Claude model also stays priceable alongside current catalog models.
+        let claudeKey = APIKeyAccountKey(provider: .claude, accountKey: "acct-claude-mixed")
+        let retiredFable = SuggestionLogUsage(
+            day: today, provider: .claude, accountRef: claudeKey.accountKey,
+            model: "claude-fable-5-1", effort: "high", turns: 1,
+            inputTokens: 1_000_000, cachedInputTokens: 0, cachedCreationTokens: 0,
+            outputTokens: 0, reasoningTokens: 0, toolVersion: nil)
+        let anthropic = try #require(APIUsageEstimator.estimate(
+            records: [retiredFable], apiKeyAccounts: [claudeKey], catalog: catalog, now: now)[.anthropic])
+        #expect(anthropic.spendIsComplete)
+        #expect(abs(try #require(anthropic.spendLast7DaysUSD) - 10) < 0.001)
+    }
+
     // MARK: - Completeness (audit A-08)
 
     private func pricedRecord(_ key: APIKeyAccountKey, catalog: SuggestionCatalog) throws -> SuggestionLogUsage {
-        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-1" })
+        let model = try #require(catalog.models.first { $0.model == "claude-fable-5-2" })
         return SuggestionLogUsage(day: SuggestionRetention.utcDay(now), provider: .claude, accountRef: key.accountKey,
             model: model.model, effort: "high", turns: 1, inputTokens: 1_000_000, cachedInputTokens: 0,
             outputTokens: 0, reasoningTokens: 0, toolVersion: nil)
