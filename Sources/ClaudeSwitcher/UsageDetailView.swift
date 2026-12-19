@@ -192,7 +192,7 @@ struct UsageDetailView: View {
             return p.usage.accountRef.hasPrefix("app:")
                 ? L10n.t(.usageClaudeProfileSource) : "Claude CLI /usage"
         case .codex: return "Codex app-server"
-        case .antigravity: return "agy /usage · HTTPS"
+        case .antigravity: return "agy usage --json"
         default: return "HTTPS · \(UsageText.providerName(p.usage.provider))"
         }
     }

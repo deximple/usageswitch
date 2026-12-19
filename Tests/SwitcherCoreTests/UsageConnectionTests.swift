@@ -144,7 +144,7 @@ struct UsageConnectionDisclosureTests {
             .cursor: ["api2.cursor.sh", "cursor-agent status"],
             .grok: ["cli-chat-proxy.grok.com", "~/.grok/auth.json"],
             .gemini: ["cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "~/.gemini/oauth_creds.json"],
-            .antigravity: ["cloudcode-pa.googleapis.com", "oauth2.googleapis.com"],
+            .antigravity: ["agy usage --json", "/usage"],
             .devin: ["server.codeium.com", "devin --version", "credentials.toml"],
             .opencode: ["opencode.ai", "~/.local/share/opencode/auth.json", "opencode-go"],
             .copilot: ["api.github.com", "gh auth token", "copilot_internal"],
@@ -165,5 +165,10 @@ struct UsageConnectionDisclosureTests {
             }
         }
         #expect(Set(UsageProvider.allCases.compactMap(\.consentBodyKey)).count == 7)
+        for language in AppLanguage.allCases {
+            let body = L10n.string(.uiConnectAntigravityBody, language: language)
+            #expect(!body.contains("cloudcode-pa.googleapis.com"), "\(language) still names removed quota API")
+            #expect(!body.contains("oauth2.googleapis.com"), "\(language) still names removed OAuth host")
+        }
     }
 }
