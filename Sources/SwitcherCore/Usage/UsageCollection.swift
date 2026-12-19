@@ -131,9 +131,10 @@ public enum UsageCollection {
     }
 
     /// Drops what the collectors of `revoked` providers kept in memory between reads (access
-    /// tokens, Cursor's renewal mark): a withdrawn consent leaves nothing behind to reuse.
+    /// tokens, Cursor's renewal mark, legacy Antigravity screen windows): a withdrawn consent
+    /// leaves nothing behind to reuse.
     public static func forgetSignIns(of revoked: [UsageProvider],
-                                     antigravity: AntigravityAccessTokenCache,
+                                     antigravity: AntigravityUsageScreenCache,
                                      gemini: GeminiAccessTokenCache,
                                      cursor: CursorRenewalAttemptCache) {
         if revoked.contains(.antigravity) { antigravity.clear() }
@@ -142,10 +143,10 @@ public enum UsageCollection {
     }
 
     /// A read has ended, finished or abandoned. A collector already past its cancellation checks
-    /// can still get an answer to a token request after the consent was withdrawn, and keep the
-    /// token: whatever is revoked by now is forgotten again, so nothing obtained then is reused.
+    /// can still get an answer after the consent was withdrawn, and keep it in memory: whatever
+    /// is revoked by now is forgotten again, so nothing obtained then is reused.
     public static func readEnded(enabledProviders: Set<UsageProvider>,
-                                 antigravity: AntigravityAccessTokenCache,
+                                 antigravity: AntigravityUsageScreenCache,
                                  gemini: GeminiAccessTokenCache,
                                  cursor: CursorRenewalAttemptCache) {
         forgetSignIns(of: revokedProviders(enabledProviders: enabledProviders),

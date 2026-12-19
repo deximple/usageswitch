@@ -15,13 +15,19 @@ public struct UsageProcessRequest: Sendable {
     /// Bound on collected stdout bytes; crossing it terminates the run. Default 1 MiB.
     public var maxOutputBytes: Int
     public var timeout: TimeInterval
+    /// Optional in-memory stderr classifier. When nil, stderr is sent to /dev/null.
+    /// When set, up to 16 KiB of stderr is classified into a UsageState enum and immediately discarded;
+    /// raw stderr text is never stored or returned.
+    public var classifyStderr: (@Sendable (String) -> UsageState?)?
 
     public init(executable: URL, arguments: [String], environment: [String: String], workingDirectory: URL,
                 stdinLines: [String]? = nil, stopWhen: (@Sendable (String) -> Bool)? = nil,
-                maxOutputBytes: Int = 1_048_576, timeout: TimeInterval) {
+                maxOutputBytes: Int = 1_048_576, timeout: TimeInterval,
+                classifyStderr: (@Sendable (String) -> UsageState?)? = nil) {
         self.executable = executable; self.arguments = arguments; self.environment = environment
         self.workingDirectory = workingDirectory; self.stdinLines = stdinLines
         self.stopWhen = stopWhen; self.maxOutputBytes = maxOutputBytes; self.timeout = timeout
+        self.classifyStderr = classifyStderr
     }
 }
 
@@ -41,12 +47,14 @@ public struct UsageProcessResult: Sendable {
         case outputLimit
         case cancelled
     }
-    /// The stdout lines read before the run ended. Stderr is never captured (it may carry identity).
+    /// The stdout lines read before the run ended. Raw stderr is never stored or returned.
     public var lines: [String]
     public var outcome: Outcome
+    /// Normalized state classified in memory from stderr when `UsageProcessRequest.classifyStderr` was provided.
+    public var stderrState: UsageState?
 
-    public init(lines: [String], outcome: Outcome) {
-        self.lines = lines; self.outcome = outcome
+    public init(lines: [String], outcome: Outcome, stderrState: UsageState? = nil) {
+        self.lines = lines; self.outcome = outcome; self.stderrState = stderrState
     }
 }
 
@@ -217,6 +225,11 @@ public struct SystemUsageProcessRunner: UsageProcessRunner {
             return UsageProcessResult(lines: [], outcome: .cancelled)
         }
         let stdout = Pipe()
+        var stderrPipe: Pipe?
+        var stderrBox: UsageLineBox?
+        var stderrSplitter: LineSplitter?
+        var stderrGate: PipeReadGate?
+        let stderrLimit = 16_384
         var stdinPipe: Pipe?
         let box = UsageLineBox()
         let splitter = LineSplitter { line in
@@ -237,6 +250,26 @@ public struct SystemUsageProcessRunner: UsageProcessRunner {
                 }
             }
         }
+        if request.classifyStderr != nil {
+            let pipe = Pipe()
+            let errBox = UsageLineBox()
+            let errSplitter = LineSplitter { errBox.append($0) }
+            let errGate = PipeReadGate()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                errGate.ifOpen {
+                    let data = handle.availableData
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                    } else if errBox.accepts(data.count, limit: stderrLimit) {
+                        errSplitter.append(data)
+                    }
+                }
+            }
+            stderrPipe = pipe
+            stderrBox = errBox
+            stderrSplitter = errSplitter
+            stderrGate = errGate
+        }
         if request.stdinLines != nil { stdinPipe = Pipe() }
         guard let child = GroupSpawn.spawn(executable: request.executable,
                                            arguments: request.arguments,
@@ -244,14 +277,25 @@ public struct SystemUsageProcessRunner: UsageProcessRunner {
                                            workingDirectory: request.workingDirectory,
                                            stdinFD: stdinPipe?.fileHandleForReading.fileDescriptor,
                                            stdoutFD: stdout.fileHandleForWriting.fileDescriptor,
-                                           stderrFD: nil)
+                                           stderrFD: stderrPipe?.fileHandleForWriting.fileDescriptor)
         else {
             stdout.fileHandleForReading.readabilityHandler = nil
+            stderrPipe?.fileHandleForReading.readabilityHandler = nil
             return UsageProcessResult(lines: [], outcome: .failedToStart)
         }
-        // The parent only reads stdout / writes stdin; close the ends the child owns.
+        // The parent only reads stdout/stderr and writes stdin; close the ends the child owns.
         try? stdout.fileHandleForWriting.close()
+        if let stderrPipe { try? stderrPipe.fileHandleForWriting.close() }
         if let stdinPipe { try? stdinPipe.fileHandleForReading.close() }
+
+        func finishStderr() -> UsageState? {
+            guard let classifier = request.classifyStderr,
+                  let stderrPipe, let stderrGate, let stderrSplitter, let stderrBox
+            else { return nil }
+            drain(stderrPipe, gate: stderrGate, into: stderrSplitter, budget: stderrBox, limit: stderrLimit)
+            let text = stderrBox.lines.joined(separator: "\n")
+            return text.isEmpty ? nil : classifier(text)
+        }
 
         RunningCommands.shared.add(groupPID: child.pid)
         defer { RunningCommands.shared.remove(groupPID: child.pid) }
@@ -277,16 +321,19 @@ public struct SystemUsageProcessRunner: UsageProcessRunner {
                     child.reap()
                 }
                 drain(stdout, gate: gate, into: splitter, budget: box, limit: request.maxOutputBytes)
+                let stderrState = finishStderr()
                 let outcome: UsageProcessResult.Outcome = cancelled ? .cancelled
                     : box.overflowed ? .outputLimit : box.matched ? .stopped : .timedOut
-                return UsageProcessResult(lines: box.lines, outcome: outcome)
+                return UsageProcessResult(lines: box.lines, outcome: outcome, stderrState: stderrState)
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
         child.reap()
         drain(stdout, gate: gate, into: splitter, budget: box, limit: request.maxOutputBytes)
+        let stderrState = finishStderr()
         return UsageProcessResult(lines: box.lines,
-                                  outcome: box.overflowed ? .outputLimit : .exited(child.exitStatus))
+                                  outcome: box.overflowed ? .outputLimit : .exited(child.exitStatus),
+                                  stderrState: stderrState)
     }
 
     /// After the handler is released, reads whatever is still in the pipe without blocking — a

@@ -253,23 +253,30 @@ struct DriftRunTests {
         #expect(report.findings[0].status == .ok)
     }
 
-    @Test("tools that need a stored sign-in are listed as not checked and never started; agy's screen is read")
+    @Test("tools that need a stored sign-in are listed as not checked and never started; agy runs usage --json")
     func consentedTools() {
         _ = rig.cli("gh")
         _ = rig.cli("cursor-agent")
         _ = rig.cli("agy", containing: StringContracts.antigravity)
-        let runner = runner()
-        let window = UsageWindow(scope: "Gemini Models", durationMinutes: 10_080, usedPercent: 1, resetsAt: nil)
-        let screen = StubAntigravityScreen(AntigravityScreenResult(state: .ok, windows: [window]))
+        let agyJSON = #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.99}]}]}}}"#
+        let base = runner()
+        let runner = FakeRunner { request in
+            if request.arguments == AntigravityUsageCLI.arguments {
+                return UsageProcessResult(lines: [agyJSON], outcome: .exited(0))
+            }
+            return base.run(request)
+        }
+        let screen = StubAntigravityScreen(AntigravityScreenResult(state: .failed(.timeout), windows: []))
         let report = rig.run(runner, antigravity: screen).report()
-        #expect(report.findings.map(\.check) == ["Antigravity CLI text", "Antigravity `/usage` screen (live)",
+        #expect(report.findings.map(\.check) == ["Antigravity CLI text", "Antigravity `usage --json` (live)",
                                                  "Usage reads that need a stored sign-in"])
         #expect(report.findings.map(\.status) == [.ok, .ok, .notChecked])
         #expect(report.findings[0].summary == "All present: 3 pieces of text the app's parsers depend on.")
         #expect(report.findings[2].details == [
-            "Grok Build (Cursor)", "Antigravity — its quota API only; the `/usage` screen is read live", "GitHub Copilot",
+            "Grok Build (Cursor)", "GitHub Copilot",
         ])
-        #expect(runner.requests.isEmpty)
+        #expect(runner.requests.map(\.arguments) == [AntigravityUsageCLI.arguments])
+        #expect(screen.executables.isEmpty)
         #expect(!report.hasDrift)
     }
 

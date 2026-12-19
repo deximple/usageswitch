@@ -77,7 +77,6 @@ final class UsageModel: ObservableObject {
     /// Set when the store write failed; cleared when a later save succeeds.
     private var alertStateNeedsSave = false
     private var alertStateLoaded = false
-    private let antigravityTokenCache = AntigravityAccessTokenCache()
     private let geminiTokenCache = GeminiAccessTokenCache()
     private let geminiClientFinder = GeminiOAuthClientFinder()
     private let antigravityScreenCache = AntigravityUsageScreenCache()
@@ -629,7 +628,6 @@ final class UsageModel: ObservableObject {
         let hidden = settings.hiddenUsageProviders
         let bindings = settings.claudeUsageProfiles
         let geminiRefreshAllowed = settings.geminiTokenRefreshAllowed
-        let antigravityTokenCache = self.antigravityTokenCache
         let geminiTokenCache = self.geminiTokenCache
         let geminiClientFinder = self.geminiClientFinder
         let antigravityScreenCache = self.antigravityScreenCache
@@ -710,10 +708,9 @@ final class UsageModel: ObservableObject {
                             clientFinder: geminiClientFinder,
                             tokenCache: geminiTokenCache).collect()
                     case .antigravity:
-                        return AntigravityUsageCollector(enabled: true, http: transport,
-                            credentials: credentials, runner: runner, tokenCache: antigravityTokenCache,
+                        return AntigravityUsageCollector(enabled: true, runner: runner,
                             screenCache: antigravityScreenCache, home: env.home,
-                            agy: installation.cli, environment: environment).collect()
+                            agy: installation.cli).collect()
                     case .devin:
                         return DevinUsageCollector(enabled: true, http: transport,
                             credentials: credentials, runner: runner,
@@ -784,7 +781,7 @@ final class UsageModel: ObservableObject {
         // `UsageCollection`'s rules: installed ones leave a neutral placeholder, absent or
         // turned-off ones disappear entirely.
         let revoked = UsageCollection.revokedProviders(enabledProviders: enabled)
-        UsageCollection.forgetSignIns(of: revoked, antigravity: antigravityTokenCache,
+        UsageCollection.forgetSignIns(of: revoked, antigravity: antigravityScreenCache,
                                       gemini: geminiTokenCache, cursor: cursorRenewalAttempts)
         usages = UsageCollection.applyingConsent(
             to: usages, enabledProviders: enabled, hiddenProviders: hidden,
@@ -895,7 +892,7 @@ final class UsageModel: ObservableObject {
         // Every read ends here, abandoned ones too: a token one got after a consent was
         // withdrawn is dropped now that nothing of that read is still running (audit D-04).
         UsageCollection.readEnded(enabledProviders: settings.enabledUsageProviders,
-                                  antigravity: antigravityTokenCache, gemini: geminiTokenCache,
+                                  antigravity: antigravityScreenCache, gemini: geminiTokenCache,
                                   cursor: cursorRenewalAttempts)
         guard generation == self.generation else {
             if abandonedRefreshGenerations.remove(generation) != nil {

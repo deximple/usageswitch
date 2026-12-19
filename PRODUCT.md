@@ -38,10 +38,11 @@
 
 ## 확장 제공자 (구현됨, 선택적·실험)
 
-- Cursor / Grok / Gemini / Antigravity / Devin / OpenCode Go — 명시적 동의 후에만 로컬 로그인
-  정보를 읽고, 고정 허용 목록 HTTPS 읽기 전용 요청을 보낸다 (리다이렉트 거부, 응답 바운딩,
+- Cursor / Grok / Gemini / Antigravity / Devin / OpenCode Go — 명시적 동의 후에만 사용량을 조회한다
+  (Antigravity는 공식 `agy usage --json` CLI를 실행하고 키체인·Google API에 직접 접근하지 않으며,
+  HTTPS 수집기는 고정 허용 목록에 읽기 전용 요청만 보낸다 — 리다이렉트 거부, 응답 바운딩,
   작업·로그인·로그아웃·전환·유료 액션 없음). 토큰 교환은 연결 동의 문구에 적힌 메모리 전용
-  경로만 쓴다(Gemini 갱신 토큰, Antigravity 키체인 항목). 비공개 엔드포인트는 **실험**이며
+  경로만 쓴다(Gemini 갱신 토큰). 비공개 엔드포인트는 **실험**이며
   2.1.x 릴리스 전 소유자 계정으로 확인했다. 사용 연결은 제공자별로 켜고 끄고, 끄면 수집·조회를 하지 않는다.
 - Cursor는 별개의 기존 옵트인 플래그를 쓰고 새 동의 목록의 원천이 아니다.
 - GitHub Copilot(2.3.0 출시): 같은 연결 동의를 거친다. `gh auth token`으로 GitHub CLI의 로그인을 빌려

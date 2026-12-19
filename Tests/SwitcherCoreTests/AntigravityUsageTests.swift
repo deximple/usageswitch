@@ -1,5 +1,4 @@
 import Darwin
-import CryptoKit
 import Foundation
 import Testing
 @testable import SwitcherCore
@@ -570,538 +569,287 @@ struct AntigravityScreenTests {
 @Suite("Antigravity adapter", .serialized)
 struct AntigravityUsageTests {
     private let home = URL(fileURLWithPath: "/tmp/antigravity-home")
-    private let tokenPath = "/tmp/antigravity-home/.gemini/jetski-standalone-oauth-token"
+    private let workdir = URL(fileURLWithPath: "/tmp/antigravity-work")
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private static let envelopeJSON = #"""
+    {
+      "conversation_id": "conv-123",
+      "status": "SUCCESS",
+      "response": "",
+      "duration_seconds": 0,
+      "num_turns": 0,
+      "command": {
+        "name": "usage",
+        "data": {
+          "description": "Account quota usage",
+          "groups": [
+            {
+              "name": "Gemini Models",
+              "buckets": [
+                {
+                  "id": "gemini-weekly",
+                  "name": "Weekly Limit Remaining",
+                  "window": "weekly",
+                  "remaining_fraction": 0.958,
+                  "reset_time": "2026-12-26T12:00:00Z"
+                },
+                {
+                  "id": "gemini-5h",
+                  "name": "Five Hour Limit Remaining",
+                  "window": "5h",
+                  "remaining_fraction": 0.75,
+                  "reset_time": "2026-12-20T14:00:00Z"
+                }
+              ]
+            },
+            {
+              "name": "Claude and GPT models",
+              "buckets": [
+                {
+                  "id": "3p-weekly",
+                  "name": "Weekly Limit Remaining",
+                  "window": "weekly",
+                  "remaining_fraction": 0.25,
+                  "reset_time": "2026-12-26T12:00:00Z"
+                },
+                {
+                  "id": "3p-5h",
+                  "name": "Five Hour Limit Remaining",
+                  "window": "5h",
+                  "remaining_fraction": 1
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+    """#
+
+    private static let directCamelJSON = #"{"groups":[{"displayName":"Claude and GPT models","buckets":[{"bucketId":"3p-weekly","displayName":"Weekly Limit Remaining","window":"weekly","resetTime":"2026-11-15T03:13:50Z","remainingFraction":0.75},{"bucketId":"3p-5h","displayName":"Five Hour Limit Remaining","window":"5h","resetTime":"2026-11-08T08:13:50Z","remainingFraction":0.25},{"window":"daily","remainingFraction":0}]}]}"#
 
     private func screen(_ state: UsageState = .failed(.timeout),
                         windows: [UsageWindow] = []) -> FixedScreen {
         FixedScreen(result: AntigravityScreenResult(state: state, windows: windows))
     }
 
-    private func collector(_ http: SpyTransport, _ creds: SpyCredentials,
-                           runner: FakeUsageRunner = FakeUsageRunner(),
+    private func collector(runner: FakeUsageRunner = FakeUsageRunner(),
                            screen: (any AntigravityUsageScreenReading)? = nil,
-                           cache: AntigravityAccessTokenCache = AntigravityAccessTokenCache(),
                            screenCache: AntigravityUsageScreenCache = AntigravityUsageScreenCache(),
                            clock: MutableUsageClock? = nil,
                            agy: URL? = URL(fileURLWithPath: "/tmp/agy")) -> AntigravityUsageCollector {
         let fixedNow = self.now
         return AntigravityUsageCollector(
-            enabled: true, http: http, credentials: creds, runner: runner,
-            screen: screen ?? self.screen(), tokenCache: cache, screenCache: screenCache, home: home,
-            agy: agy,
+            enabled: true, runner: runner,
+            screen: screen ?? self.screen(), screenCache: screenCache, home: home,
+            agy: agy, workingDirectory: workdir,
             now: { clock?.now() ?? fixedNow })
     }
 
-    private func legacyToken(_ credentials: SpyCredentials, expiry: String = "2999-01-01T00:00:00Z") {
-        credentials.files[tokenPath] =
-            #"{"token":{"access_token":"access-only","expiry":"\#(expiry)"}}"#.data(using: .utf8)
+    private func legacyRunner() -> FakeUsageRunner {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .exited(2)) }
+        return runner
     }
 
-    private func project(_ id: String = "project-1") -> UsageHTTPResponse {
-        UsageHTTPResponse(status: 200,
-                          body: #"{"cloudaicompanionProject":"\#(id)"}"#.data(using: .utf8)!)
-    }
-
-    private func quota(_ body: String? = nil) -> UsageHTTPResponse {
-        UsageHTTPResponse(status: 200, body: Data((body ?? Self.summary).utf8))
-    }
-
-    private static let summary = #"{"groups":[{"displayName":"Claude And Gpt Models","buckets":[{"bucketId":"3p-weekly","displayName":"Weekly Limit Remaining","window":"weekly","resetTime":"2026-11-15T03:13:50Z","remainingFraction":0.75},{"bucketId":"3p-5h","displayName":"Five Hour Limit Remaining","window":"5h","resetTime":"2026-11-08T08:13:50Z","remainingFraction":0.25},{"window":"daily","remainingFraction":0}] }]}"#
-
-    @Test("disabled does no subprocess, file, or network access")
+    @Test("disabled does no subprocess or screen access")
     func disabled() {
-        let http = SpyTransport(); let credentials = SpyCredentials(); let runner = FakeUsageRunner()
-        let disabled = AntigravityUsageCollector(enabled: false, http: http,
-            credentials: credentials, runner: runner, home: home)
+        let runner = FakeUsageRunner()
+        let screen = CountingScreen([])
+        let disabled = AntigravityUsageCollector(enabled: false, runner: runner, screen: screen, home: home,
+                                                 agy: URL(fileURLWithPath: "/tmp/agy"))
         #expect(disabled.collect().isEmpty)
-        #expect(runner.requests.isEmpty && credentials.reads == 0 && http.requests.isEmpty)
+        #expect(runner.requests.isEmpty && screen.readCount == 0)
     }
 
-    @Test("maps real quota summary, skips unknown windows, and sends required headers")
-    func mapsSummary() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota()]
-        let row = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(row?.state == .ok)
-        // An unrecognized bucket kind becomes an `.other` window (nil duration), not a skip.
-        #expect(row?.windows.map(\.scope) == ["Claude And Gpt Models", "Claude And Gpt Models",
-                                             "Claude And Gpt Models"])
-        #expect(row?.windows.map(\.durationMinutes) == [10_080, 300, nil])
-        #expect(row?.windows.map(\.usedPercent) == [25, 75, 100])
-        #expect(row?.windows[0].resetsAt == UsageJSON.resetDateISO("2026-11-15T03:13:50Z"))
-        #expect(http.requests.map(\.url.lastPathComponent)
-                == ["v1internal:loadCodeAssist", "v1internal:retrieveUserQuotaSummary"])
-        #expect(http.requests.allSatisfy { $0.headers["User-Agent"] == "antigravity" })
-        #expect(http.requests.allSatisfy { $0.headers["Authorization"] == "Bearer access-only" })
+    @Test("missing agy binary reports cliMissing without running anything")
+    func missingCLI() {
+        let runner = FakeUsageRunner()
+        let screen = CountingScreen([])
+        let row = collector(runner: runner, screen: screen, agy: nil).collect().first
+        #expect(row?.state == .unavailable(.cliMissing))
+        #expect(runner.requests.isEmpty && screen.readCount == 0)
     }
 
-    @Test("no valid summary buckets is schema changed")
-    func noValidBuckets() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"daily","remainingFraction":1}]}]}"#)]
-        let row = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(row?.state == .ok)
-        #expect(row?.windows.map(\.kind) == [.other])
-    }
-
-    @Test("only fresh legacy access tokens are used when Keychain is absent")
-    func expiredLegacyToken() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        credentials.files[tokenPath] =
-            #"{"token":{"access_token":"old-access","expiry":"2020-01-01T00:00:00Z"}}"#.data(using: .utf8)
-        let result = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(result?.state == .unavailable(.signInExpired))
-        #expect(http.requests.isEmpty)
-    }
-
-    @Test("quota transport failure is a network failure")
-    func transportFailure() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), nil]
-        let result = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(result?.state == .failed(.network))
-    }
-
-    @Test("quota API status mapping", arguments: [401, 403, 429])
-    func quotaStatus(_ status: Int) {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), UsageHTTPResponse(status: status, body: Data())]
-        let result = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(result?.state == (status == 429 ? .failed(.rateLimited) : .failed(.signInRejected)))
-    }
-
-    @Test("quota API sign-in rejection wins over the screen result")
-    func quotaRejectionPreferred() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), UsageHTTPResponse(status: 403, body: Data())]
-        let result = collector(http, credentials, runner: missingKeychain()).collect().first
-        #expect(result?.state == .failed(.signInRejected))
-    }
-
-    @Test("token-exchange authorization failures outrank a screen timeout", arguments: [400, 401])
-    func tokenExchangeFailure(_ status: Int) {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        let runner = keychainRunner()
-        http.queue = [UsageHTTPResponse(status: status, body: Data())]
-        let result = collector(http, credentials, runner: runner).collect().first
-        #expect(result?.state == .unavailable(.noSignIn))
-        #expect(http.requests.first?.url.host == "oauth2.googleapis.com")
-    }
-
-    @Test("uses Keychain project id when loadCodeAssist fails")
-    func projectFallback() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        let runner = keychainRunner()
-        http.queue = [
-            tokenResponse("access-from-grant"),
-            UsageHTTPResponse(status: 500, body: Data()),
-            quota(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":1,"resetTime":"2026-11-15T03:13:50Z"}]}]}"#),
-        ]
-        let row = collector(http, credentials, runner: runner).collect().first
-        #expect(row?.state == .ok)
-        #expect(String(data: http.requests.last?.body ?? Data(), encoding: .utf8) == #"{"project":"project-fallback"}"#)
-    }
-
-    @Test("refresh access token is cached until its safety expiry and response refresh token is ignored")
-    func tokenCache() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        let runner = keychainRunner()
-        let clock = MutableUsageClock(now)
-        http.queue = [
-            tokenResponse("access-one"),
-            project(), quota(#"{"groups":[{"displayName":"Claude And Gpt Models","buckets":[{"window":"weekly","remainingFraction":1,"resetTime":"2026-11-15T03:13:50Z"}]}]}"#),
-            project(), quota(#"{"groups":[{"displayName":"Claude And Gpt Models","buckets":[{"window":"weekly","remainingFraction":1,"resetTime":"2026-11-15T03:13:50Z"}]}]}"#),
-            tokenResponse("access-two"),
-            project(), quota(#"{"groups":[{"displayName":"Claude And Gpt Models","buckets":[{"window":"weekly","remainingFraction":1,"resetTime":"2026-11-15T03:13:50Z"}]}]}"#),
-        ]
-        let c = collector(http, credentials, runner: runner, cache: AntigravityAccessTokenCache(), clock: clock)
-        #expect(c.collect().first?.state == .ok)
-        #expect(c.collect().first?.state == .ok)
-        clock.advance(3_541)
-        #expect(c.collect().first?.state == .ok)
-        let tokenRequests = http.requests.filter { $0.url.host == "oauth2.googleapis.com" }
-        #expect(tokenRequests.count == 2)
-        #expect(runner.requests.count == 3)
-        let quotaRequests = http.requests.filter { $0.url.host == "cloudcode-pa.googleapis.com" }
-        #expect(quotaRequests.count == 6)
-        #expect(quotaRequests[0].headers["Authorization"] == "Bearer access-one")
-        #expect(quotaRequests[2].headers["Authorization"] == "Bearer access-one")
-        #expect(quotaRequests[4].headers["Authorization"] == "Bearer access-two")
-        #expect(quotaRequests.allSatisfy { $0.headers["User-Agent"] == "antigravity" })
-        #expect(!quotaRequests.contains { ($0.headers["Authorization"] ?? "").contains("response-refresh") })
-    }
-
-    @Test("account changes clear cached screen data but preserve the recent read throttle")
-    func changedKeychainAccountClearsCaches() {
-        let http = SpyTransport()
-        http.queue = [
-            tokenResponse("fresh-access"),
-            project(),
-            quota(#"{"groups":[{"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0.45,"resetTime":"2026-11-15T03:13:50Z"}]}]}"#),
-        ]
-        let credentials = SpyCredentials()
-        let runner = keychainRunner(refreshToken: "new-refresh")
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        tokenCache.updateAccountFingerprint(refreshFingerprint("old-refresh"), screenCache: screenCache)
-        tokenCache.store(accessToken: "old-access", validUntil: now.addingTimeInterval(3600),
-                         projectID: "old-project")
-        screenCache.store([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                       usedPercent: 5, resetsAt: nil)],
-                          readAt: now.addingTimeInterval(-60))
-        let screen = CountingScreen([
-            .success([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                 usedPercent: 55, resetsAt: nil)])
-        ])
-
-        let row = collector(http, credentials, runner: runner, screen: screen,
-                            cache: tokenCache, screenCache: screenCache).collect().first
-
-        #expect(abs((row?.windows.first?.usedPercent ?? 0) - 55) < 0.0001)
+    @Test("parses agy 1.6.1 usage --json envelope including omitted reset_time on untouched bucket")
+    func parsesEnvelopeJSON() throws {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [Self.envelopeJSON], outcome: .exited(0)) }
+        let screen = CountingScreen([])
+        let row = try #require(collector(runner: runner, screen: screen).collect().first)
+        #expect(row.state == .ok)
         #expect(screen.readCount == 0)
-        guard case .throttled = screenCache.acquire(at: now) else {
-            Issue.record("expected screen data to be cleared while retaining the throttle")
-            return
+        #expect(row.windows.count == 4)
+        #expect(row.windows.map(\.scope) == [
+            "Gemini Models", "Gemini Models",
+            "Claude And Gpt Models", "Claude And Gpt Models",
+        ])
+        #expect(row.windows.map(\.durationMinutes) == [10_080, 300, 10_080, 300])
+        #expect(abs(row.windows[0].usedPercent - 4.2) < 0.001)
+        #expect(abs(row.windows[1].usedPercent - 25.0) < 0.001)
+        #expect(abs(row.windows[2].usedPercent - 75.0) < 0.001)
+        #expect(abs(row.windows[3].usedPercent - 0.0) < 0.001)
+        #expect(row.windows[0].resetsAt == UsageJSON.resetDateISO("2026-12-26T12:00:00Z"))
+        #expect(row.windows[3].resetsAt == nil)
+
+        let req = try #require(runner.requests.first)
+        #expect(req.arguments == ["usage", "--json"])
+        #expect(req.workingDirectory == workdir)
+        #expect(req.stdinLines == nil)
+        #expect(req.environment["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true")
+        #expect(req.environment["BROWSER"] == "/usr/bin/false")
+        #expect(req.classifyStderr != nil)
+    }
+
+    @Test("parses direct camelCase groups payload and maps unknown window to .other")
+    func parsesDirectCamelJSON() throws {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [Self.directCamelJSON], outcome: .exited(0)) }
+        let row = try #require(collector(runner: runner).collect().first)
+        #expect(row.state == .ok)
+        #expect(row.windows.map(\.scope) == ["Claude And Gpt Models", "Claude And Gpt Models", "Claude And Gpt Models"])
+        #expect(row.windows.map(\.durationMinutes) == [10_080, 300, nil])
+        #expect(row.windows.map(\.usedPercent) == [25, 75, 100])
+        #expect(row.windows[0].resetsAt == UsageJSON.resetDateISO("2026-11-15T03:13:50Z"))
+        #expect(row.windows[2].kind == .other)
+    }
+
+    @Test("malformed, out-of-range, or empty JSON payloads fail closed as schemaChanged",
+          arguments: [
+            "",
+            "not json at all",
+            #"{"status":"SUCCESS","command":{"name":"models","data":{"groups":[]}}}"#,
+            #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#,
+            #"{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":1.5}]}]}"#,
+            #"{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":-0.1}]}]}"#,
+            #"{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.5,"reset_time":"not-a-date"}]}]}"#,
+          ])
+    func invalidJSONIsSchemaChanged(_ payload: String) {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [payload], outcome: .exited(0)) }
+        let row = collector(runner: runner).collect().first
+        #expect(row?.state == .unavailable(.schemaChanged))
+    }
+
+    @Test("non-SUCCESS JSON status classifies sign-in, API-key, rate-limit, and unknown errors")
+    func jsonErrorStatus() {
+        let cases: [(String, UsageState)] = [
+            (#"{"status":"ERROR","error":"Please sign in to view account usage."}"#, .unavailable(.noSignIn)),
+            (#"{"status":"ERROR","message":"Quota is not available for API key auth"}"#, .notReporting),
+            (#"{"status":"FAILED","error":"429 rate limit exceeded"}"#, .failed(.rateLimited)),
+            (#"{"status":"ERROR","error":"something brand new"}"#, .unavailable(.schemaChanged)),
+        ]
+        for (payload, expected) in cases {
+            let runner = FakeUsageRunner()
+            runner.respond = { _ in UsageProcessResult(lines: [payload], outcome: .exited(1)) }
+            let row = collector(runner: runner).collect().first
+            #expect(row?.state == expected)
         }
+    }
+
+    @Test("stderr classifier maps real agy 1.6.1 signed-out and error messages cleanly")
+    func stderrClassification() {
+        #expect(AntigravityUsageCLI.classifyStderr(
+            "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in."
+        ) == .unavailable(.noSignIn))
+        #expect(AntigravityUsageCLI.classifyStderr("Error: token expired, please re-authenticate")
+                == .unavailable(.signInExpired))
+        #expect(AntigravityUsageCLI.classifyStderr("Quota is not available for API key accounts")
+                == .notReporting)
+        #expect(AntigravityUsageCLI.classifyStderr("Error: 429 Too Many Requests")
+                == .failed(.rateLimited))
+        #expect(AntigravityUsageCLI.classifyStderr("Error: dial tcp: no such host")
+                == .failed(.network))
+        // Older agy rejecting unknown subcommand returns nil so collector probes --help and falls back to PTY.
+        #expect(AntigravityUsageCLI.classifyStderr(#"Error: unexpected argument "usage"."#) == nil)
+        #expect(AntigravityUsageCLI.classifyStderr(#"unknown command "usage""#) == nil)
+    }
+
+    @Test("signed-out agy 1.6.1 reports noSignIn immediately without spawning PTY fallback")
+    func signedOutDoesNotSpawnPTY() {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in
+            UsageProcessResult(lines: [], outcome: .exited(1), stderrState: .unavailable(.noSignIn))
+        }
+        let screen = CountingScreen([.success([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
+                                                           usedPercent: 10, resetsAt: nil)])])
+        let row = collector(runner: runner, screen: screen).collect().first
+        #expect(row?.state == .unavailable(.noSignIn))
         #expect(runner.requests.count == 1)
-        let tokenRequest = try? #require(http.requests.first { $0.url.host == "oauth2.googleapis.com" })
-        #expect(String(data: tokenRequest?.body ?? Data(), encoding: .utf8)?.contains("new-refresh") == true)
-        let quotaRequest = http.requests.last
-        #expect(quotaRequest?.headers["Authorization"] == "Bearer fresh-access")
-    }
-
-    @Test("unchanged refresh-token identity retains both caches")
-    func unchangedKeychainAccountKeepsCaches() {
-        let http = SpyTransport()
-        http.queue = [project(), quota()]
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        tokenCache.updateAccountFingerprint(refreshFingerprint("old-refresh"), screenCache: screenCache)
-        tokenCache.store(accessToken: "cached-access", validUntil: now.addingTimeInterval(3600),
-                         projectID: "cached-project")
-        screenCache.store([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                       usedPercent: 15, resetsAt: nil)], readAt: now)
-        let screen = CountingScreen([
-            .success([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                 usedPercent: 65, resetsAt: nil)])
-        ])
-
-        let row = collector(http, SpyCredentials(), runner: keychainRunner(refreshToken: "old-refresh"),
-                            screen: screen, cache: tokenCache, screenCache: screenCache).collect().first
-
-        #expect(row?.windows.first?.usedPercent == 15)
         #expect(screen.readCount == 0)
-        #expect(http.requests.count == 2)
-        #expect(http.requests.allSatisfy { $0.headers["Authorization"] == "Bearer cached-access" })
     }
 
-    @Test("a Keychain failure does not publish the cached account (audit B-09)")
-    func aKeychainFailureDoesNotPublishTheCachedAccount() {
-        // An unverified keychain read returns .failed(.timeout): cached token and screen
-        // values are not published — the screen cache itself is kept.
-        let http = SpyTransport()
-        http.queue = [tokenResponse("cached-access"), project(), quota(), project(), quota()]
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        let cachedWindows = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                         usedPercent: 35, resetsAt: nil)]
-        let screen = CountingScreen([.success(cachedWindows)])
-
-        let first = collector(http, SpyCredentials(), runner: keychainRunner(),
-                              screen: screen, cache: tokenCache, screenCache: screenCache)
-            .collect().first
-        let second = collector(http, SpyCredentials(), runner: timeoutKeychain(),
-                               screen: screen, cache: tokenCache, screenCache: screenCache)
-            .collect().first
-
-        #expect(first?.windows == cachedWindows)
-        #expect(second?.state != .ok)
-        #expect(second?.state == .failed(.timeout))
-        #expect(screen.readCount == 1) // the screen cache was not re-read or cleared
-        let quotaRequests = http.requests.filter { $0.url.host == "cloudcode-pa.googleapis.com" }
-        #expect(quotaRequests.count == 2) // no quota call on the unverified read
+    @Test("non-zero exit on agy supporting `usage --help` reports refused without spawning PTY")
+    func supportedCLIFailureDoesNotSpawnPTY() {
+        let runner = FakeUsageRunner()
+        runner.respond = { req in
+            if req.arguments == AntigravityUsageCLI.helpArguments {
+                return UsageProcessResult(lines: [], outcome: .exited(0))
+            }
+            return UsageProcessResult(lines: [], outcome: .exited(1))
+        }
+        let screen = CountingScreen([])
+        let row = collector(runner: runner, screen: screen).collect().first
+        #expect(row?.state == .failed(.refused))
+        #expect(runner.requests.map(\.arguments) == [AntigravityUsageCLI.arguments, AntigravityUsageCLI.helpArguments])
+        #expect(screen.readCount == 0)
     }
 
-    @Test("the same window has one scope on both read paths (audit B-09)")
-    func theSameWindowHasOneScopeOnBothPaths() {
-        // canonical keeps the screen spelling so pins stay valid; API-case variants fold in.
-        #expect(AntigravityScope.canonical("Gemini Models") == "Gemini Models")
-        #expect(AntigravityScope.canonical("gemini models") == "Gemini Models")
-        #expect(AntigravityScope.canonical("GEMINI MODELS") == "Gemini Models")
-        #expect(AntigravityScope.canonical("claude and gpt models") == "Claude And Gpt Models")
+    @Test("process runner outcomes map cleanly",
+          arguments: [
+            (UsageProcessResult.Outcome.timedOut, UsageState.failed(.timeout)),
+            (.cancelled, .failed(.refused)),
+            (.outputLimit, .unavailable(.schemaChanged)),
+          ])
+    func runnerOutcomes(_ outcome: UsageProcessResult.Outcome, _ expected: UsageState) {
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [], outcome: outcome) }
+        let row = collector(runner: runner).collect().first
+        #expect(row?.state == expected)
     }
 
-    @Test func pinsSavedUnderTheAPISpellingKeepMatching() {
-        let settings = SwitcherSettings(usagePins: [
-            "antigravity:current/weekly/Claude and GPT models",
-            "antigravity:current/weekly/Claude And Gpt Models",
-            "codex:a/weekly/",
-        ])
-        #expect(settings.effectiveUsagePins == ["antigravity:current/weekly/Claude And Gpt Models", "codex:a/weekly/"])
-        #expect(AntigravityScope.canonicalKey("antigravity:current/weekly/gemini models")
-            == "antigravity:current/weekly/Gemini Models")
-        #expect(AntigravityScope.canonicalKey("antigravity:current/weekly/") == "antigravity:current/weekly/")
-        #expect(AntigravityScope.canonicalKey("cursor:cursor/monthly/Other Models") == "cursor:cursor/monthly/Other Models")
-    }
-
-    @Test("an expired cache on a transient Keychain failure does not use the legacy file")
-    func expiredCacheDoesNotUseLegacyFileOnKeychainTimeout() {
-        let http = SpyTransport()
-        http.queue = [tokenResponse("cached-access"), project(), quota()]
-        let credentials = SpyCredentials()
-        legacyToken(credentials)
-        let clock = MutableUsageClock(now)
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        let screen = CountingScreen([.failure(.failed(.timeout))])
-
-        let first = collector(http, credentials, runner: keychainRunner(), screen: screen,
-                              cache: tokenCache, screenCache: screenCache, clock: clock)
-            .collect().first
-        let requestsAfterRecord = http.requests.count
-        clock.advance(3_541)
-        let second = collector(http, credentials, runner: timeoutKeychain(), screen: screen,
-                               cache: tokenCache, screenCache: screenCache, clock: clock)
-            .collect().first
-
-        #expect(first?.state == .ok)
-        #expect(second?.state == .failed(.timeout))
-        #expect(http.requests.count == requestsAfterRecord)
-        #expect(credentials.reads == 0)
-        #expect(tokenCache.value(at: clock.now())?.accessToken == nil)
-        #expect(screen.readCount == 1) // the unverified read returns before the screen runs
-    }
-
-    @Test("Keychain item not found clears old account caches when no file token exists")
-    func keychainSignOutClearsCaches() {
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
+    @Test("legacy agy fallback re-reads live so an account switch or sign-out never publishes cached quota")
+    func legacyScreenFallbackAlwaysReadsLive() {
+        let accountA = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
+                                   usedPercent: 10, resetsAt: nil)
+        let accountB = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
+                                   usedPercent: 65, resetsAt: nil)
         let screen = CountingScreen([
-            .success([UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                  usedPercent: 35, resetsAt: nil)])
+            .success([accountA]),
+            .success([accountB]),
+            .failure(.unavailable(.noSignIn)),
         ])
-        let firstHTTP = SpyTransport()
-        firstHTTP.queue = [tokenResponse("old-access"), project(), quota()]
+        let clock = MutableUsageClock(now)
+        let c = collector(runner: legacyRunner(), screen: screen,
+                          screenCache: AntigravityUsageScreenCache(), clock: clock)
 
-        let first = collector(firstHTTP, SpyCredentials(),
-                              runner: keychainRunner(refreshToken: "old-refresh"),
-                              screen: screen, cache: tokenCache, screenCache: screenCache)
-            .collect().first
-
+        let first = c.collect().first
         #expect(first?.state == .ok)
-        #expect(tokenCache.value(at: now)?.accessToken == "old-access")
-        #expect(first?.windows.first?.usedPercent == 35)
-
-        let secondHTTP = SpyTransport()
-        let noFileCredentials = SpyCredentials()
-        let second = collector(secondHTTP, noFileCredentials, runner: missingKeychain(),
-                                screen: screen, cache: tokenCache, screenCache: screenCache)
-            .collect().first
-
-        #expect(second?.state == .unavailable(.noSignIn))
-        #expect(second?.windows.isEmpty == true)
-        #expect(noFileCredentials.reads == 1)
-        #expect(secondHTTP.requests.isEmpty)
-        #expect(tokenCache.value(at: now)?.accessToken == nil)
-        guard case .throttled = screenCache.acquire(at: now) else {
-            Issue.record("expected the old screen windows to be cleared while preserving the throttle")
-            return
-        }
-    }
-
-    @Test("legacy file token changes clear screen windows and use the new token")
-    func changedLegacyFileTokenIsUsed() {
-        let credentials = SpyCredentials()
-        credentials.files[tokenPath] =
-            #"{"token":{"access_token":"file-access-a","expiry":"2999-01-01T00:00:00Z"}}"#.data(using: .utf8)
-        let http = SpyTransport()
-        http.queue = [project(), quota(), project(), quota()]
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        let cachedWindows = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                         usedPercent: 88, resetsAt: nil)]
-        let screen = CountingScreen([.success(cachedWindows)])
-
-        let first = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                              cache: tokenCache, screenCache: screenCache).collect().first
-        credentials.files[tokenPath] =
-            #"{"token":{"access_token":"file-access-b","expiry":"2999-01-01T00:00:00Z"}}"#.data(using: .utf8)
-        let second = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                               cache: tokenCache, screenCache: screenCache).collect().first
-
-        #expect(first?.windows == cachedWindows)
-        #expect(second?.windows.first?.scope == "Claude And Gpt Models")
-        #expect(second?.windows.first?.usedPercent == 25)
-        #expect(http.requests.map { $0.headers["Authorization"] } == [
-            "Bearer file-access-a", "Bearer file-access-a",
-            "Bearer file-access-b", "Bearer file-access-b",
-        ])
-        #expect(credentials.reads == 2)
+        #expect(first?.windows.first?.usedPercent == 10)
         #expect(screen.readCount == 1)
-        #expect(tokenCache.value(at: now)?.accessToken == nil)
-        guard case .throttled = screenCache.acquire(at: now) else {
-            Issue.record("expected changed legacy credentials to clear screen windows without resetting throttle")
-            return
-        }
+
+        clock.advance(60)
+        let afterSwitch = c.collect().first
+        #expect(screen.readCount == 2)
+        #expect(afterSwitch?.state == .ok)
+        #expect(afterSwitch?.windows.first?.usedPercent == 65)
+        #expect(afterSwitch?.readAt == now.addingTimeInterval(60))
+
+        clock.advance(60)
+        let afterSignOut = c.collect().first
+        #expect(screen.readCount == 3)
+        #expect(afterSignOut?.state == .unavailable(.noSignIn))
+        #expect(afterSignOut?.windows.isEmpty == true)
     }
 
-    @Test("the same legacy file token retains screen windows across reads")
-    func sameLegacyFileIdentityKeepsScreenCache() {
-        let credentials = SpyCredentials()
-        legacyToken(credentials)
-        let http = SpyTransport()
-        http.queue = [project(), quota(), project(), quota()]
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        let cachedWindows = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                         usedPercent: 88, resetsAt: nil)]
-        let screen = CountingScreen([.success(cachedWindows)])
-
-        let first = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                              cache: tokenCache, screenCache: screenCache).collect().first
-        let second = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                               cache: tokenCache, screenCache: screenCache).collect().first
-
-        #expect(first?.windows == cachedWindows)
-        #expect(second?.windows == cachedWindows)
-        #expect(credentials.reads == 2)
-        #expect(screen.readCount == 1)
-        #expect(http.requests.allSatisfy {
-            $0.headers["Authorization"] == "Bearer access-only"
-        })
-    }
-
-    @Test("Keychain refusal leaves both caches intact")
-    func refusedKeychainReadKeepsCaches() {
-        let http = SpyTransport()
-        let tokenCache = AntigravityAccessTokenCache()
-        let screenCache = AntigravityUsageScreenCache()
-        let cachedWindows = [UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                         usedPercent: 25, resetsAt: nil)]
-        tokenCache.updateAccountFingerprint(refreshFingerprint("old-refresh"), screenCache: screenCache)
-        tokenCache.store(accessToken: "cached-access", validUntil: now.addingTimeInterval(3600),
-                         projectID: "cached-project")
-        screenCache.store(cachedWindows, readAt: now)
-
-        let row = collector(http, SpyCredentials(), runner: refusedKeychain(),
-                            screen: CountingScreen([]), cache: tokenCache,
-                            screenCache: screenCache).collect().first
-
-        #expect(row?.windows == cachedWindows)
-        #expect(http.requests.isEmpty)
-        #expect(tokenCache.value(at: now)?.accessToken == "cached-access")
-        guard case .cached(let windows, _) = screenCache.acquire(at: now) else {
-            Issue.record("expected cached screen windows to remain after Keychain refusal")
-            return
-        }
-        #expect(windows == cachedWindows)
-    }
-
-    @Test("screen windows remain primary and receive matching API reset times")
-    func merge() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota()]
-        let screenWindow = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
-                                       usedPercent: 10, resetsAt: nil)
-        let result = collector(http, credentials, runner: missingKeychain(),
-                               screen: screen(.ok, windows: [screenWindow])).collect().first
-        #expect(result?.state == .ok)
-        #expect(result?.windows.count == 1)
-        #expect(result?.windows[0].usedPercent == 10)
-        #expect(result?.windows[0].resetsAt == UsageJSON.resetDateISO("2026-11-15T03:13:50Z"))
-    }
-
-    @Test("screen cache interval is below the verified age limit")
+    @Test("legacy screen failure backoff stays below the verified age limit")
     func screenCacheIntervalBelowVerifiedAge() {
         #expect(AntigravityUsageScreenCache.minimumInterval < UsagePresentations.verifiedAgeLimit)
     }
 
-    @Test("successful screen reads are reused for nine minutes with fresh API enrichment")
-    func screenReadThrottle() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        let secondQuota = Self.summary.replacingOccurrences(
-            of: "2026-11-15T03:13:50Z", with: "2026-11-16T03:13:50Z")
-        let thirdQuota = Self.summary.replacingOccurrences(
-            of: "2026-11-15T03:13:50Z", with: "2026-11-17T03:13:50Z")
-        http.queue = [project(), quota(), project(), quota(secondQuota),
-                      project(), quota(thirdQuota)]
-        let firstWindow = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
-                                      usedPercent: 10, resetsAt: nil)
-        let secondWindow = UsageWindow(scope: "Claude And Gpt Models", durationMinutes: 10_080,
-                                       usedPercent: 20, resetsAt: nil)
-        let screen = CountingScreen([.success([firstWindow]), .success([secondWindow])])
-        let clock = MutableUsageClock(now)
-        let collector = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                                  screenCache: AntigravityUsageScreenCache(), clock: clock)
-
-        let first = collector.collect().first
-        clock.advance(8 * 60)
-        let cached = collector.collect().first
-        #expect(screen.readCount == 1)
-        #expect(cached?.windows.first?.usedPercent == 10)
-        #expect(cached?.readAt == first?.readAt)
-        #expect(cached?.windows.first?.resetsAt == UsageJSON.resetDateISO("2026-11-16T03:13:50Z"))
-
-        clock.advance(1 * 60)
-        let refreshed = collector.collect().first
-        #expect(screen.readCount == 2)
-        #expect(refreshed?.windows.first?.usedPercent == 20)
-        #expect(refreshed?.readAt == now.addingTimeInterval(9 * 60))
-        #expect(refreshed?.windows.first?.resetsAt == UsageJSON.resetDateISO("2026-11-17T03:13:50Z"))
-        #expect(http.requests.count == 6)
-    }
-
-    @Test("the refresh tick re-reads the screen before its cached value turns last-known")
-    func ticksKeepTheCachedScreenCurrent() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        let window = UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
-                                 usedPercent: 10, resetsAt: nil)
-        let screen = CountingScreen([.success([window])])
-        let clock = MutableUsageClock(now)
-        let collector = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                                  screenCache: AntigravityUsageScreenCache(), clock: clock)
-        // The app's loop: a 30 s tick asks the policy, a refresh takes 20 s, and the next one
-        // is due 300 s after it ends — so two intervals pass the 600 s freshness limit.
-        let tick: TimeInterval = 30, refreshDuration: TimeInterval = 20, interval: TimeInterval = 300
-        var readStartedAt = clock.now()
-        var row = collector.collect().first
-        var nextRefresh = clock.now().addingTimeInterval(refreshDuration + interval)
-        var refreshes = 1
-        for _ in 0..<60 {
-            clock.advance(tick)
-            let current = clock.now()
-            guard let reading = row, let shown = reading.windows.first else {
-                Issue.record("expected a screen reading at \(current.timeIntervalSince(now)) s")
-                return
-            }
-            #expect(UsagePresentations.windowDisplay(reading, shown, now: current) == .current,
-                    "last-known at \(current.timeIntervalSince(now)) s")
-            guard UsageRefreshPolicy.isDue(now: current, nextRefresh: nextRefresh,
-                                           lastReadStartedAt: readStartedAt, usages: [reading]) else { continue }
-            readStartedAt = current
-            row = collector.collect().first
-            nextRefresh = current.addingTimeInterval(refreshDuration + interval)
-            refreshes += 1
-        }
-        // Half an hour: agy still runs about once in nine minutes, and one refresh is added.
-        #expect(screen.readCount == 4)
-        #expect(refreshes == 7)
-    }
-
-    @Test("a failed screen read is not retried within nine minutes")
+    @Test("a failed legacy screen read is not retried within nine minutes")
     func failedScreenReadThrottle() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota(), project(), quota(), project(), quota()]
         let window = UsageWindow(scope: "Gemini Models", durationMinutes: 10_080,
                                  usedPercent: 5, resetsAt: nil)
         let screen = CountingScreen([
@@ -1109,33 +857,22 @@ struct AntigravityUsageTests {
             .success([window]),
         ])
         let clock = MutableUsageClock(now)
-        let collector = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                                  screenCache: AntigravityUsageScreenCache(), clock: clock)
+        let c = collector(runner: legacyRunner(), screen: screen,
+                          screenCache: AntigravityUsageScreenCache(), clock: clock)
 
-        #expect(collector.collect().first?.state == .ok)
+        #expect(c.collect().first?.state == .failed(.timeout))
         clock.advance(8 * 60 + 59)
-        let fallback = collector.collect().first
-        #expect(fallback?.state == .ok)
+        #expect(c.collect().first?.state == .failed(.timeout))
         #expect(screen.readCount == 1)
         clock.advance(2)
-        let retried = collector.collect().first
+        let retried = c.collect().first
         #expect(retried?.state == .ok)
         #expect(screen.readCount == 2)
         #expect(retried?.windows.first?.usedPercent == 5)
     }
 
-    @Test("missing screen marker falls back to the quota API")
-    func screenFallback() {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota()]
-        let screen = AntigravityUsageScreen(runner: FixedPTY(data: Data("startup only".utf8)))
-        let result = collector(http, credentials, runner: missingKeychain(), screen: screen).collect().first
-        #expect(result?.state == .ok && result?.windows.count == 3)
-    }
-
-    @Test("trust dialog receives no input and falls back to the quota API")
-    func trustPromptFallback() async throws {
+    @Test("legacy trust dialog receives no input and reports schemaChanged")
+    func trustPromptReceivesNoInput() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("agy-trust-test-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -1162,17 +899,13 @@ struct AntigravityUsageTests {
         try Data(script.utf8).write(to: executable)
         #expect(chmod(executable.path, mode_t(0o700)) == 0)
 
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota()]
         let ptyTiming = AntigravityPTYTiming(
             promptQuiet: 0.05, promptTimeout: 15, commandPause: 0.05,
             screenQuiet: 0.05, screenTimeout: 1.5, totalTimeout: 24,
             interruptInterval: 0.01, terminateGrace: 0.1, killGrace: 0.1)
         let screen = AntigravityUsageScreen(runner: SystemAntigravityPTYRunner(timing: ptyTiming))
-        let collector = collector(http, credentials, runner: missingKeychain(), screen: screen,
-                                  agy: executable)
-        let task = Task.detached { collector.collect().first }
+        let c = collector(runner: legacyRunner(), screen: screen, agy: executable)
+        let task = Task.detached { c.collect().first }
         let deadline = Date().addingTimeInterval(6)
         while !FileManager.default.fileExists(atPath: readyFile.path) && Date() < deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -1181,65 +914,43 @@ struct AntigravityUsageTests {
         try Data().write(to: goFile)
 
         let row = try #require(await task.value)
-        #expect(row.state == .ok)
-        #expect(row.windows.count == 3)
-        #expect(http.requests.count == 2)
+        #expect(row.state == .unavailable(.schemaChanged))
+        #expect(row.windows.isEmpty)
         #expect(try Data(contentsOf: inputFile).isEmpty)
     }
 
-    @Test("snapshot never contains the fixture email or any token")
+    @Test("the same window has one scope on both read paths (audit B-09)")
+    func theSameWindowHasOneScopeOnBothPaths() {
+        #expect(AntigravityScope.canonical("Gemini Models") == "Gemini Models")
+        #expect(AntigravityScope.canonical("gemini models") == "Gemini Models")
+        #expect(AntigravityScope.canonical("GEMINI MODELS") == "Gemini Models")
+        #expect(AntigravityScope.canonical("claude and gpt models") == "Claude And Gpt Models")
+    }
+
+    @Test func pinsSavedUnderTheAPISpellingKeepMatching() {
+        let settings = SwitcherSettings(usagePins: [
+            "antigravity:current/weekly/Claude and GPT models",
+            "antigravity:current/weekly/Claude And Gpt Models",
+            "codex:a/weekly/",
+        ])
+        #expect(settings.effectiveUsagePins == ["antigravity:current/weekly/Claude And Gpt Models", "codex:a/weekly/"])
+        #expect(AntigravityScope.canonicalKey("antigravity:current/weekly/gemini models")
+            == "antigravity:current/weekly/Gemini Models")
+        #expect(AntigravityScope.canonicalKey("antigravity:current/weekly/") == "antigravity:current/weekly/")
+        #expect(AntigravityScope.canonicalKey("cursor:cursor/monthly/Other Models") == "cursor:cursor/monthly/Other Models")
+    }
+
+    @Test("snapshot never contains conversation_id or stderr text")
     func snapshotPrivacy() throws {
-        let http = SpyTransport(); let credentials = SpyCredentials()
-        legacyToken(credentials)
-        http.queue = [project(), quota()]
-        let bytes = try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Antigravity/agy-usage-raw.bin"))
-        let screen = AntigravityUsageScreen(runner: FixedPTY(data: bytes))
-        let row = try #require(collector(http, credentials, runner: missingKeychain(),
-                                         screen: screen).collect().first)
+        let runner = FakeUsageRunner()
+        runner.respond = { _ in UsageProcessResult(lines: [Self.envelopeJSON], outcome: .exited(0)) }
+        let row = try #require(collector(runner: runner).collect().first)
         let data = try JSONEncoder().encode(UsageSnapshot(usages: [row], generatedAt: now, showEmails: true))
         let json = String(decoding: data, as: UTF8.self)
-        for value in ["user@example.com", "access-only", "unused-refresh", "response-refresh"] {
+        for value in ["conv-123", "user@example.com"] {
             #expect(!json.contains(value))
         }
     }
-
-    private func missingKeychain() -> FakeUsageRunner {
-        let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .exited(44)) }
-        return runner
-    }
-
-    private func refusedKeychain() -> FakeUsageRunner {
-        let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .cancelled) }
-        return runner
-    }
-
-    private func timeoutKeychain() -> FakeUsageRunner {
-        let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .timedOut) }
-        return runner
-    }
-
-    private func keychainRunner(refreshToken: String = "old-refresh") -> FakeUsageRunner {
-        let runner = FakeUsageRunner()
-        let keychainJSON = Self.keychainJSON.replacingOccurrences(of: "old-refresh", with: refreshToken)
-        runner.respond = { _ in UsageProcessResult(lines: [keychainJSON], outcome: .exited(0)) }
-        return runner
-    }
-
-    private func refreshFingerprint(_ refreshToken: String) -> Data {
-        Data(SHA256.hash(data: Data(refreshToken.utf8)))
-    }
-
-    private func tokenResponse(_ accessToken: String) -> UsageHTTPResponse {
-        UsageHTTPResponse(status: 200, body: Data(
-            #"{"access_token":"\#(accessToken)","expires_in":3600,"refresh_token":"response-refresh"}"#.utf8))
-    }
-
-    private static let keychainJSON =
-        #"{"client_id":"client-id","client_secret":"client-secret","refresh_token":"old-refresh","token_uri":"https://oauth2.googleapis.com/token","scopes":["https://www.googleapis.com/auth/cloudcode"],"project_id":"project-fallback"}"#
 }
 
 @Suite("Antigravity PTY cleanup", .serialized)

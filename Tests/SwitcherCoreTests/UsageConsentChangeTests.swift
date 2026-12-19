@@ -86,35 +86,38 @@ struct UsageConsentChangeTests {
 
     @Test("a revoked provider's sign-in kept in memory is dropped; a granted one's stays")
     func memory() {
-        let antigravity = AntigravityAccessTokenCache()
+        let antigravity = AntigravityUsageScreenCache()
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
+        func hasAntigravityBackoff() -> Bool {
+            !antigravity.shouldRead(at: now)
+        }
         func fill() {
-            antigravity.store(accessToken: "a", validUntil: now.addingTimeInterval(600), projectID: nil)
+            antigravity.recordFailure(at: now)
             gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
             cursor.record("expired")
         }
         fill()
         UsageCollection.forgetSignIns(of: [.grok, .devin], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(antigravity.value(at: now) != nil)
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
 
         UsageCollection.forgetSignIns(of: [.antigravity], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(antigravity.value(at: now) == nil)
+        #expect(!hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
 
         fill()
         UsageCollection.forgetSignIns(of: [.gemini], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(antigravity.value(at: now) != nil)
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) == nil)
         #expect(cursor.contains("expired"))
 
         fill()
         UsageCollection.forgetSignIns(of: [.cursor], antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(antigravity.value(at: now) != nil)
+        #expect(hasAntigravityBackoff())
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(!cursor.contains("expired"))
     }
@@ -131,34 +134,34 @@ struct UsageConsentChangeTests {
     func tokenKeptAfterWithdrawal() {
         // Audit D-04: the read is abandoned at once, but a token request already on its way still
         // answers, and the collector keeps the token after the consent change forgot the old one.
-        let antigravity = AntigravityAccessTokenCache()
+        let antigravity = AntigravityUsageScreenCache()
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
         UsageCollection.forgetSignIns(of: UsageCollection.revokedProviders(enabledProviders: []),
                                       antigravity: antigravity, gemini: gemini, cursor: cursor)
-        antigravity.store(accessToken: "late", validUntil: now.addingTimeInterval(600), projectID: nil)
+        antigravity.recordFailure(at: now)
         gemini.store(for: key, accessToken: "late", validUntil: now.addingTimeInterval(600))
         cursor.record("late")
         UsageCollection.readEnded(enabledProviders: [], antigravity: antigravity, gemini: gemini,
                                   cursor: cursor)
-        #expect(antigravity.value(at: now) == nil)
+        #expect(antigravity.shouldRead(at: now))
         #expect(gemini.value(for: key, at: now) == nil)
         #expect(!cursor.contains("late"))
     }
 
     @Test("a read ending leaves a granted provider's sign-in in place")
     func readEndedKeepsGrantedSignIns() {
-        let antigravity = AntigravityAccessTokenCache()
+        let antigravity = AntigravityUsageScreenCache()
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
-        antigravity.store(accessToken: "a", validUntil: now.addingTimeInterval(600), projectID: nil)
+        antigravity.recordFailure(at: now)
         gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
         cursor.record("expired")
         UsageCollection.readEnded(enabledProviders: [.antigravity, .gemini, .cursor],
                                   antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(antigravity.value(at: now) != nil)
+        #expect(!antigravity.shouldRead(at: now))
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
     }

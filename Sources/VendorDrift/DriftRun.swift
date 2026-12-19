@@ -83,7 +83,7 @@ public struct DriftRun: Sendable {
             findings.append(codexRateLimits(app))
         }
         if let antigravity = Self.cli(.antigravity, in: installations) {
-            findings.append(antigravityUsageScreen(antigravity))
+            findings.append(antigravityUsage(antigravity))
         }
         if let notChecked = Self.notCheckedFinding(installations) {
             findings.append(notChecked)
@@ -119,14 +119,11 @@ public struct DriftRun: Sendable {
 
     private static func notCheckedFinding(_ installations: [UsageInstallation]) -> DriftFinding? {
         let consented: [UsageInstallation] = installations.filter { (installation: UsageInstallation) -> Bool in
-            installation.provider.requiresConsent
+            installation.provider.requiresConsent && installation.provider != .antigravity
         }
         guard !consented.isEmpty else { return nil }
         let names: [String] = consented.map { (installation: UsageInstallation) -> String in
-            let name: String = UsageText.providerName(installation.provider)
-            // With agy installed its `/usage` screen is read live; only the API it falls back to is not.
-            guard installation.provider == .antigravity, installation.cli != nil else { return name }
-            return "\(name) — its quota API only; the `/usage` screen is read live"
+            UsageText.providerName(installation.provider)
         }
         let summary = "These read a stored sign-in token and call the vendor's API. "
             + "This tool never opens a credential, so their answers are not checked here."

@@ -202,7 +202,7 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 | Grok Build (Cursor) | Cursor のキーチェーン項目、続いて `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
 | Grok | Grok CLI のサインインファイル | `cli-chat-proxy.grok.com` | 実験的。 |
 | Gemini | Gemini CLI のキーチェーン項目、続いて `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
-| Antigravity | ホームフォルダから隠しターミナルで実行される `agy` 自体（最大 9 分ごと）。agy のキーチェーン項目（キーチェーンにない場合は `~/.gemini/jetski-standalone-oauth-token`）を更新のたびに読み取ります | `oauth2.googleapis.com`, `cloudcode-pa.googleapis.com` | `agy` は通常の設定で起動し、設定済みの MCP サーバーも含みます。UsageSwitch は agy のプロンプトに答えません。macOS がキーチェーンアクセスを一度尋ねることがあります。 |
+| Antigravity | agy 自身のサインインを使う公式 `agy usage --json` CLI（`usage --json` のない旧版 `agy` はホームフォルダの非表示ターミナル `/usage` にフォールバック） | なし（`agy` が処理） | UsageSwitch は agy のキーチェーン項目やトークンファイルを読み取らず、Google の API へ直接アクセスしません。旧版 `agy` は設定済みの MCP サーバーを含む通常の設定で起動し、UsageSwitch は agy のプロンプトに答えません。 |
 | Devin | Devin CLI の認証情報とバージョン | `server.codeium.com` | 対応する Devin CLI バージョンが必要。 |
 | OpenCode Go | OpenCode の `auth.json` 内の `opencode-go` エントリ | `opencode.ai` | Go プランのみ。他の OpenCode 使用量は対象外。 |
 | GitHub Copilot | 検出した `gh` バイナリで実行する `gh auth token` — GitHub CLI 自身のサインイン | `api.github.com` | 更新ごとに、非公式の `/copilot_internal/user` エンドポイントへ読み取り専用リクエストを 1 回。トークンはメモリ内にだけ保持し、`gh` が API を呼び出すことはありません。このエンドポイントは文書化されておらず、予告なく変わることがあります。 |

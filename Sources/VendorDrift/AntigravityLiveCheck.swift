@@ -4,36 +4,49 @@ import SwitcherCore
 extension DriftRun {
     // MARK: - Antigravity
 
-    /// Reads agy's `/usage` screen with the app's own reader, as the app does before it touches the
-    /// quota API. agy answers from its own sign-in; this tool opens no credential. Group names and
-    /// numbers stay out of the report.
-    func antigravityUsageScreen(_ agy: URL) -> DriftFinding {
-        let check = "Antigravity `/usage` screen (live)"
-        let result: AntigravityScreenResult = antigravityScreen.read(executable: agy, now: now())
+    /// Reads Antigravity quota with the app's own collector (`agy usage --json`, falling back to
+    /// the `/usage` screen on older `agy` binaries). `agy` answers from its own sign-in; this tool
+    /// opens no credential. Group names and numbers stay out of the report.
+    func antigravityUsage(_ agy: URL) -> DriftFinding {
+        let check = "Antigravity `usage --json` (live)"
         func finding(_ status: DriftStatus, _ summary: String, details: [String] = []) -> DriftFinding {
             DriftFinding(.live, check, status, summary, details: details)
         }
-        if result.stoppedAtTrustPrompt {
-            let summary = "agy is asking whether to trust your home folder, so `/usage` was not typed. "
-                + "UsageSwitch never answers it; answering it once in agy lets the screen be read."
+        let collector = AntigravityUsageCollector(
+            enabled: true,
+            runner: runner,
+            screen: antigravityScreen,
+            home: home,
+            agy: agy,
+            now: now
+        )
+        guard let diagnostic = collector.collectWithDiagnostic() else {
+            return finding(.attention, "The read ended without an answer the app can use.")
+        }
+        if diagnostic.stoppedAtTrustPrompt {
+            let summary = "agy stopped to ask whether to trust the home folder — "
+                + "the quota screen wasn't reached (run agy once interactively to answer it)."
             return finding(.attention, summary)
         }
-        switch result.state {
-        case .ok where !result.windows.isEmpty:
-            let count: String = Self.count(result.windows.count, "usage window")
-            return finding(.ok, "The app read \(count).", details: result.windows.map(Self.described))
+        let reading = diagnostic.reading
+        switch reading.state {
+        case .ok where !reading.windows.isEmpty:
+            let count: String = Self.count(reading.windows.count, "usage window")
+            return finding(.ok, "The app read \(count).", details: reading.windows.map(Self.described))
         case .ok, .unavailable(.schemaChanged):
-            let summary = "The app could not get through the screen: the prompt, the command menu or the "
-                + "`Models & Quota` screen is not what it reads, or agy stopped at a screen of its own, "
-                + "such as a sign-in. The app shows the row as changed too, and falls back to the quota "
-                + "API, which this tool does not check."
+            let summary = "The app could not parse `agy usage --json` (or the legacy `/usage` screen): "
+                + "the JSON shape or bucket fields are not what the app reads."
             return finding(.drift, summary)
+        case .unavailable(.noSignIn), .unavailable(.signInExpired), .notReporting:
+            return finding(.skipped, "agy is not signed in to an account that reports quota.")
         case .failed(.timeout):
-            return finding(.attention, "The quota screen did not settle within the app's limits.")
-        case .failed(.network):
-            return finding(.attention, "The CLI was found but could not be started.")
+            return finding(.attention, "agy did not answer within the app's limits.")
+        case .failed(.network), .failed(.cliFailedToStart):
+            return finding(.attention, "The CLI could not reach the service or could not be started.")
+        case .failed(.rateLimited):
+            return finding(.attention, "agy reported rate limiting.")
         case .failed(.refused):
-            return finding(.attention, "The read was cancelled.")
+            return finding(.attention, "The read was refused or cancelled.")
         default:
             return finding(.attention, "The read ended without an answer the app can use.")
         }

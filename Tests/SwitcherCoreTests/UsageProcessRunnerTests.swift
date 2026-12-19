@@ -191,6 +191,31 @@ struct UsageProcessRunnerTests {
             #expect(result.lines == ["a", "b", "last"])
         }
     }
+
+    @Test("stderr classifier maps stderr in memory without returning raw stderr in lines")
+    func stderrClassifiedWithoutReturningRawText() {
+        let req = UsageProcessRequest(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", #"printf 'Error: Please sign in (secret@example.com)\n' >&2; exit 1"#],
+            environment: environment,
+            workingDirectory: FileManager.default.temporaryDirectory,
+            timeout: 10,
+            classifyStderr: AntigravityUsageCLI.classifyStderr
+        )
+        let result = runner.run(req)
+        #expect(result.outcome == .exited(1))
+        #expect(result.lines.isEmpty)
+        #expect(result.stderrState == .unavailable(.noSignIn))
+    }
+
+    @Test("without a stderr classifier stderr is discarded and stderrState stays nil")
+    func stderrDiscardedByDefault() {
+        let result = runner.run(request(executable: "/bin/sh",
+                                        ["-c", #"printf 'Error: Please sign in\n' >&2; exit 1"#]))
+        #expect(result.outcome == .exited(1))
+        #expect(result.lines.isEmpty)
+        #expect(result.stderrState == nil)
+    }
 }
 
 /// Holds the first chunk the read handler sees long enough for the run to notice the exit.
