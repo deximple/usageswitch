@@ -172,7 +172,7 @@ extension Strings {
         .uiCursorDashboard: "打开 Cursor 控制台",
         .uiUsageConnections: "用量连接",
         .uiConnectUsageTitle: "连接 %@ 用量",
-        .uiConnectAntigravityBody: "UsageSwitch 会从临时文件夹运行已安装的 `agy usage --json` 命令，使用 agy 自身的登录信息读取配额（并禁用自动更新）。在没有 `usage --json` 的旧版 agy 上，会回退到从主目录在隐藏终端中读取 `/usage`，最多每 9 分钟一次，并且不会回答任何提示（包括文件夹信任提示）。UsageSwitch 不会读取 agy 的钥匙串项或令牌文件，不会直接访问 Google API，不会更改 agy 配置，也不会发送模型请求或任务。",
+        .uiConnectAntigravityBody: "UsageSwitch 会从临时文件夹运行已安装的 `agy usage --json` 命令，使用 agy 自身的登录信息读取配额（并禁用自动更新）。在没有 `usage --json` 的旧版 agy 上，会在刷新时回退到从主目录在隐藏终端中读取 `/usage`（读取失败后暂停 9 分钟），并且不会回答任何提示（包括文件夹信任提示）。UsageSwitch 不会读取 agy 的钥匙串项或令牌文件，不会直接访问 Google API，不会更改 agy 配置，也不会发送模型请求或任务。",
         .uiConnectGeminiBody: "UsageSwitch 会从 macOS 钥匙串读取 Gemini CLI 的登录信息（macOS 可能会请求允许），钥匙串中没有时则从 ~/.gemini/oauth_creds.json 读取，并向 cloudcode-pa.googleapis.com 发送只读配额请求。如果已保存的访问令牌已过期，它会使用已安装 Gemini CLI 的登录客户端和已保存的刷新令牌，在 oauth2.googleapis.com 获取临时访问令牌，并仅保存在内存中。不会写回登录信息，也不会执行任务或登录。",
         .uiConnectGrokBody: "UsageSwitch 会读取 Grok CLI 的登录文件（~/.grok/auth.json），并在每次刷新时向 cli-chat-proxy.grok.com 发送一次只读用量请求。不会执行任务、刷新令牌或登录。",
         .uiConnectDevinBody: "UsageSwitch 会读取 Devin CLI 的凭据（~/.local/share/devin 或 ~/.config/devin 下的 credentials.toml），运行 `devin --version` 以获知 CLI 版本，并在每次刷新时向 server.codeium.com 发送一次包含该版本的只读用量请求。不会执行任务、刷新令牌或登录。",

@@ -66,18 +66,20 @@ struct UsageConnectionTests {
 @Suite("Usage connection disclosure versions")
 struct UsageConnectionDisclosureTests {
     @Test func aGrantFromBeforeTheNewDisclosureIsNotEnough() {
-        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v2"), (.gemini, "gemini.v2")] {
+        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v3"), (.gemini, "gemini.v2")] {
             let old = SwitcherSettings(usageConnections: [provider.rawValue])
             #expect(!old.enabledUsageProviders.contains(provider))
             let current = SwitcherSettings(usageConnections: [provider.rawValue, marker])
             #expect(current.enabledUsageProviders.contains(provider))
         }
+        // Prior Antigravity v2 consent (before direct OAuth/API removal) does not carry over.
+        #expect(SwitcherSettings(usageConnections: ["antigravity", "antigravity.v2"]).enabledUsageProviders.isEmpty)
         // The Gemini refresh entry is not the disclosure marker.
         #expect(SwitcherSettings(usageConnections: ["gemini", "gemini.tokenRefresh"]).enabledUsageProviders.isEmpty)
     }
 
     @Test func markersAloneNeverGrant() {
-        #expect(SwitcherSettings(usageConnections: ["antigravity.v2", "gemini.v2"]).enabledUsageProviders.isEmpty)
+        #expect(SwitcherSettings(usageConnections: ["antigravity.v3", "gemini.v2"]).enabledUsageProviders.isEmpty)
         #expect(SwitcherSettings(usageConnections: ["gemini.v2", "antigravity"]).enabledUsageProviders.isEmpty)
     }
 
@@ -129,7 +131,7 @@ struct UsageConnectionDisclosureTests {
 
     @Test func savingAGrantWritesItsMarker() {
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.antigravity, .grok], geminiTokenRefresh: false)
-                == ["antigravity", "antigravity.v2", "grok"])
+                == ["antigravity", "antigravity.v3", "grok"])
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.gemini], geminiTokenRefresh: true)
                 == ["gemini", "gemini.tokenRefresh", "gemini.v2"])
         // What is saved is granted when read back.
