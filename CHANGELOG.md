@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.6.3 — quieter held limits, consistent Guide and menu bar, live Details
+
+**Held limits stay quiet.** When a longer limit such as a weekly cap is already
+at 0% left, shorter limits it blocks (such as a session limit) can no longer be
+drawn on. Those blocked rows and the Guide's run-out forecasts now stop warning
+that the shorter limit may run out before its reset, matching their verdict and
+accessibility summary.
+
+**The Guide folds duplicate Claude CLI readings and reads one snapshot.** When
+the default `claude` CLI is confirmed as a saved Claude account that already has
+its own linked profile reading, the Guide now follows the same folded list as
+the main usage list, alerts, and menu bar choices — without dropping a live
+default CLI login from suggestions if the saved Desktop session has expired, and
+still showing the confirmed CLI account's limits in the Guide's Claude CLI row.
+Each Guide render evaluates eligibility, suggestions, and run-out forecasts from
+one shared pass.
+
+**Steadier pace and fresher menu bar and Details.**
+- While a refresh is in progress, each provider's measured pace updates as soon
+  as that provider finishes instead of disappearing until slower providers
+  complete; failed reads and login changes still clear prior pace.
+- When menu bar usage is on, the menu bar re-checks its shown reading every 30
+  seconds so expired readings clear promptly even between completed refreshes.
+- **Details** now refreshes on a 30-second clock so reset countdowns and
+  last-known ages stay current while the window stays open, and Antigravity's
+  collection method now reads `agy /usage · HTTPS`.
+
 ## 2.6.2 — Antigravity usage reads again
 
 **Antigravity usage reads again.** Antigravity CLI 1.5.27 can start with a
