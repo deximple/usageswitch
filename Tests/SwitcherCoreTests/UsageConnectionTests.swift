@@ -20,7 +20,7 @@ struct UsageConnectionTests {
 
     @Test("only connections turned off and still off are hidden; unknown and consent-free values never hide")
     func hiddenConnections() {
-        let settings = SwitcherSettings(cursorUsageEnabled: false, usageConnections: ["grok"],
+        let settings = SwitcherSettings(cursorUsageEnabled: false, usageConnections: ["grok", "grok.v2"],
                                         turnedOffUsageConnections: ["grok", "devin", "cursor", "claude", "bogus"])
         #expect(settings.hiddenUsageProviders == [.devin, .cursor])
     }
@@ -66,7 +66,7 @@ struct UsageConnectionTests {
 @Suite("Usage connection disclosure versions")
 struct UsageConnectionDisclosureTests {
     @Test func aGrantFromBeforeTheNewDisclosureIsNotEnough() {
-        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v3"), (.gemini, "gemini.v2"), (.opencode, "opencode.v2")] {
+        for (provider, marker) in [(UsageProvider.antigravity, "antigravity.v3"), (.gemini, "gemini.v2"), (.grok, "grok.v2"), (.opencode, "opencode.v2")] {
             let old = SwitcherSettings(usageConnections: [provider.rawValue])
             #expect(!old.enabledUsageProviders.contains(provider))
             let current = SwitcherSettings(usageConnections: [provider.rawValue, marker])
@@ -79,7 +79,7 @@ struct UsageConnectionDisclosureTests {
     }
 
     @Test func markersAloneNeverGrant() {
-        #expect(SwitcherSettings(usageConnections: ["antigravity.v3", "gemini.v2", "opencode.v2"]).enabledUsageProviders.isEmpty)
+        #expect(SwitcherSettings(usageConnections: ["antigravity.v3", "gemini.v2", "grok.v2", "opencode.v2"]).enabledUsageProviders.isEmpty)
         #expect(SwitcherSettings(usageConnections: ["gemini.v2", "antigravity"]).enabledUsageProviders.isEmpty)
     }
 
@@ -104,11 +104,11 @@ struct UsageConnectionDisclosureTests {
 
     @Test func savingACursorGrantWritesItsMarker() {
         let saved = SwitcherSettings.usageConnectionsValue(providers: [.cursor, .grok], geminiTokenRefresh: false)
-        #expect(saved == ["cursor", "cursor.v2", "grok"])
+        #expect(saved == ["cursor", "cursor.v2", "grok", "grok.v2"])
         // What is saved is granted when read back, and turning Cursor off drops the marker with it.
         #expect(SwitcherSettings(cursorUsageEnabled: true, usageConnections: saved).enabledUsageProviders
             == [.cursor, .grok])
-        #expect(SwitcherSettings.usageConnectionsValue(providers: [.grok], geminiTokenRefresh: false) == ["grok"])
+        #expect(SwitcherSettings.usageConnectionsValue(providers: [.grok], geminiTokenRefresh: false) == ["grok", "grok.v2"])
     }
 
     /// `cursor-agent status` runs once for an expired token, not on each refresh.
@@ -125,17 +125,17 @@ struct UsageConnectionDisclosureTests {
     }
 
     @Test func providersWhoseBehaviourDidNotChangeKeepTheirGrant() {
-        let settings = SwitcherSettings(usageConnections: ["grok", "devin"])
-        #expect(settings.enabledUsageProviders == [.grok, .devin])
+        let settings = SwitcherSettings(usageConnections: ["devin", "copilot"])
+        #expect(settings.enabledUsageProviders == [.devin, .copilot])
     }
 
     @Test func savingAGrantWritesItsMarker() {
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.antigravity, .grok], geminiTokenRefresh: false)
-                == ["antigravity", "antigravity.v3", "grok"])
+                == ["antigravity", "antigravity.v3", "grok", "grok.v2"])
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.gemini], geminiTokenRefresh: true)
                 == ["gemini", "gemini.tokenRefresh", "gemini.v2"])
         // What is saved is granted when read back.
-        for providers in [Set<UsageProvider>([.antigravity]), [.gemini, .antigravity, .devin]] {
+        for providers in [Set<UsageProvider>([.antigravity]), [.gemini, .antigravity, .devin, .grok]] {
             let saved = SwitcherSettings.usageConnectionsValue(providers: providers, geminiTokenRefresh: true)
             #expect(SwitcherSettings(usageConnections: saved).enabledUsageProviders == providers)
         }
@@ -144,7 +144,7 @@ struct UsageConnectionDisclosureTests {
     @Test func everyConsentProviderHasItsOwnDisclosureNamingWhereRequestsGo() {
         let hosts: [UsageProvider: [String]] = [
             .cursor: ["api2.cursor.sh", "cursor-agent status"],
-            .grok: ["cli-chat-proxy.grok.com", "~/.grok/auth.json"],
+            .grok: ["cli-chat-proxy.grok.com", "~/.grok/auth.json", "grok usage --json"],
             .gemini: ["cloudcode-pa.googleapis.com", "oauth2.googleapis.com", "~/.gemini/oauth_creds.json"],
             .antigravity: ["agy usage --json", "/usage"],
             .devin: ["server.codeium.com", "devin --version", "credentials.toml"],

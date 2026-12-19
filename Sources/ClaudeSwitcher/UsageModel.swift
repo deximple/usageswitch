@@ -697,7 +697,8 @@ final class UsageModel: ObservableObject {
                             renewalAttempts: cursorRenewalAttempts).collect()
                     case .grok:
                         return GrokUsageCollector(enabled: true, http: transport,
-                            credentials: credentials, home: env.home,
+                            credentials: credentials, runner: runner,
+                            cli: installation.cli, home: env.home,
                             environment: environment).collect()
                     case .gemini:
                         return GeminiUsageCollector(enabled: true, http: transport,

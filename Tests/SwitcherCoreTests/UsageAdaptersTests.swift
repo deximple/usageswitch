@@ -1116,6 +1116,195 @@ extension GrokAdapterTests {
         #expect(http.requests.count == 1)
         #expect(http.requests.first?.headers["Authorization"] == "Bearer k1")
     }
+
+    private final class SpyGrokRunner: UsageProcessRunner, @unchecked Sendable {
+        var requests: [UsageProcessRequest] = []
+        var reply: UsageProcessResult
+        init(reply: UsageProcessResult = UsageProcessResult(lines: [], outcome: .exited(0))) {
+            self.reply = reply
+        }
+        func run(_ request: UsageProcessRequest) -> UsageProcessResult {
+            requests.append(request)
+            return reply
+        }
+    }
+
+    private static let cursorSessionAuth = #"{"cursor::session":{"key":"cursor-token","refresh_token":"cursor-refresh","auth_mode":"oidc","oidc_issuer":"https://cursor.com","expires_at":"2099-01-01T00:00:00Z","email":null}}"#
+    private static let grok2WeeklyJSON = #"{"status":"ok","plan":"Premium","period":"weekly","usedPercent":26.11,"resetsAt":"2026-12-06T14:10:02Z","payAsYouGo":{"mode":"unlimited","usedCents":4200},"partialFailure":null}"#
+    private static let grokCLI = URL(fileURLWithPath: "/usr/local/bin/grok")
+
+    @Test("Grok 2.x Cursor OIDC sign-in runs `grok usage --json`, never hits xAI, and parses plan + window")
+    func grok2CursorSessionHappy() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-custom/auth.json"] = Self.cursorSessionAuth.data(using: .utf8)
+        let runner = SpyGrokRunner(reply: UsageProcessResult(
+            lines: ["Checking account...", Self.grok2WeeklyJSON, "Done"], outcome: .exited(0)
+        ))
+        let rows = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner, cli: Self.grokCLI,
+            home: home, environment: ["GROK_HOME": "/tmp/grok-custom", "XAI_API_KEY": "should-be-stripped"],
+            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+
+        #expect(http.requests.isEmpty)
+        #expect(runner.requests.count == 1)
+        #expect(runner.requests[0].executable == Self.grokCLI)
+        #expect(runner.requests[0].arguments == ["usage", "--json"])
+        #expect(runner.requests[0].environment["GROK_HOME"] == "/tmp/grok-custom")
+        #expect(runner.requests[0].environment["XAI_API_KEY"] == nil)
+        #expect(runner.requests[0].environment["BROWSER"] == "/usr/bin/false")
+
+        let row = rows.first
+        #expect(row?.state == .ok)
+        #expect(row?.plan == "Premium")
+        #expect(row?.windows.count == 1)
+        #expect(row?.windows.first?.durationMinutes == 10_080)
+        #expect(row?.windows.first?.usedPercent == 26.11)
+        #expect(row?.windows.first?.resetsAt != nil)
+    }
+
+    @Test("Grok 2.x Cursor sign-in with missing CLI reports cliMissing and never hits xAI")
+    func grok2MissingCLI() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-home/.grok/auth.json"] = Self.cursorSessionAuth.data(using: .utf8)
+        let runner = SpyGrokRunner()
+        let rows = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner, cli: nil,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(rows.first?.state == .unavailable(.cliMissing))
+        #expect(http.requests.isEmpty && runner.requests.isEmpty)
+    }
+
+    @Test("Grok CLI is never spawned when no Cursor sign-in exists or issuer is a lookalike")
+    func grok2NoSpawnWithoutCursorLogin() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-home/.grok/auth.json"] =
+            #"{"cursor::session":{"key":"k","oidc_issuer":"https://cursor.com.evil","expires_at":"2099-01-01T00:00:00Z"}}"#.data(using: .utf8)
+        let runner = SpyGrokRunner(reply: UsageProcessResult(lines: [Self.grok2WeeklyJSON], outcome: .exited(0)))
+        let rows = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner, cli: Self.grokCLI,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(rows.first?.state == .unavailable(.noSignIn))
+        #expect(http.requests.isEmpty && runner.requests.isEmpty)
+    }
+
+    @Test("expired Cursor sign-in delegates to CLI when refresh_token exists, fails closed as signInExpired without one")
+    func grok2ExpiredCursorToken() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-home/.grok/auth.json"] =
+            #"{"cursor::session":{"key":"k","refresh_token":"r","oidc_issuer":"https://cursor.com","expires_at":"2020-01-01T00:00:00Z"}}"#.data(using: .utf8)
+        let runner = SpyGrokRunner(reply: UsageProcessResult(lines: [Self.grok2WeeklyJSON], outcome: .exited(0)))
+        let refreshed = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner, cli: Self.grokCLI,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(refreshed.first?.state == .ok && runner.requests.count == 1 && http.requests.isEmpty)
+
+        // Without a refresh_token, an expired Cursor entry does not spawn the CLI.
+        creds.files["/tmp/grok-home/.grok/auth.json"] =
+            #"{"cursor::session":{"key":"k","oidc_issuer":"https://cursor.com","expires_at":"2020-01-01T00:00:00Z"}}"#.data(using: .utf8)
+        let noSpawnRunner = SpyGrokRunner(reply: UsageProcessResult(lines: [Self.grok2WeeklyJSON], outcome: .exited(0)))
+        let expired = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: noSpawnRunner, cli: Self.grokCLI,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(expired.first?.state == .unavailable(.signInExpired))
+        #expect(noSpawnRunner.requests.isEmpty && http.requests.isEmpty)
+    }
+
+    @Test("Grok 2.x CLI takes over over expired 1.x xAI login, while a strictly newer valid 1.x login wins over an older Cursor entry")
+    func grok2MixedWithLegacyXAI() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-home/.grok/auth.json"] =
+            #"{"https://auth.x.ai":{"key":"old-xai","expires_at":"2020-01-01T00:00:00Z"},"cursor::session":{"key":"c","refresh_token":"r","oidc_issuer":"https://cursor.com","expires_at":"2099-01-01T00:00:00Z"}}"#.data(using: .utf8)
+        let runner = SpyGrokRunner(reply: UsageProcessResult(lines: [Self.grok2WeeklyJSON], outcome: .exited(0)))
+        let upgraded = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner, cli: Self.grokCLI,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(upgraded.first?.state == .ok && runner.requests.count == 1 && http.requests.isEmpty)
+
+        // Strictly newer unexpired xAI login wins over an older Cursor entry.
+        creds.files["/tmp/grok-home/.grok/auth.json"] =
+            #"{"https://auth.x.ai":{"key":"newer-xai","expires_at":"2100-01-01T00:00:00Z"},"cursor::session":{"key":"c","refresh_token":"r","oidc_issuer":"https://cursor.com","expires_at":"2099-01-01T00:00:00Z"}}"#.data(using: .utf8)
+        http.queue = [UsageHTTPResponse(status: 200, body: #"{"config":{"creditUsagePercent":12,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_MONTHLY","end":"2023-12-01T00:00:00Z"}}}"#.data(using: .utf8)!)]
+        let runner2 = SpyGrokRunner()
+        let rolledBack = GrokUsageCollector(
+            enabled: true, http: http, credentials: creds, runner: runner2, cli: Self.grokCLI,
+            home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+        ).collect()
+        #expect(rolledBack.first?.state == .ok && rolledBack.first?.windows.first?.usedPercent == 12)
+        #expect(http.requests.count == 1 && runner2.requests.isEmpty)
+    }
+
+    @Test("Grok 2.x CLI parser handles daily/monthly periods and fails closed on missing/invalid fields")
+    func grok2ParserContract() {
+        if case .reading(let plan, let window) = GrokUsageCLI.parse([
+            #"{"status":"ok","plan":"Pro","period":"monthly","usedPercent":0,"resetsAt":null}"#
+        ]) {
+            #expect(plan == "Pro" && window.durationMinutes == 43_200 && window.usedPercent == 0 && window.resetsAt == nil)
+        } else {
+            Issue.record("expected monthly reading")
+        }
+        if case .reading(_, let daily) = GrokUsageCLI.parse([
+            #"{"status":"ok","period":"daily","usedPercent":100}"#
+        ]) {
+            #expect(daily.durationMinutes == 1_440 && daily.usedPercent == 100)
+        } else {
+            Issue.record("expected daily reading")
+        }
+
+        // Absent usedPercent is notReporting (never 0% used); partialFailure without usedPercent is network error.
+        #expect(GrokUsageCLI.parse([#"{"status":"ok","period":"weekly","payAsYouGo":{"mode":"unlimited","usedCents":500}}"#])
+                == .state(.notReporting))
+        #expect(GrokUsageCLI.parse([#"{"status":"ok","period":"weekly","partialFailure":"upstream timeout"}"#])
+                == .state(.failed(.network)))
+
+        // Malformed percent, unknown period, malformed reset date, non-JSON garbage fail closed as schemaChanged.
+        for bad in [
+            "",
+            "not json",
+            #"{"status":"ok","period":"weekly","usedPercent":105}"#,
+            #"{"status":"ok","period":"weekly","usedPercent":-1}"#,
+            #"{"status":"ok","period":"quarterly","usedPercent":20}"#,
+            #"{"status":"ok","usedPercent":20}"#,
+            #"{"status":"ok","period":"weekly","usedPercent":20,"resetsAt":"soon"}"#,
+        ] {
+            #expect(GrokUsageCLI.parse([bad]) == .state(.unavailable(.schemaChanged)), "input: \(bad)")
+        }
+
+        // Sign-in and rate-limit text/status map cleanly without retaining raw message text.
+        #expect(GrokUsageCLI.parse(["Not signed in. Run `grok login`."]) == .state(.unavailable(.noSignIn)))
+        #expect(GrokUsageCLI.parse([#"{"status":"error","message":"Session expired"}"#]) == .state(.unavailable(.signInExpired)))
+        #expect(GrokUsageCLI.parse([#"{"status":"error","error":"HTTP 401 unauthorized"}"#]) == .state(.failed(.signInRejected)))
+        #expect(GrokUsageCLI.parse([#"{"status":"error","error":"429 too many requests"}"#]) == .state(.failed(.rateLimited)))
+    }
+
+    @Test("Grok 2.x CLI process failure outcomes map cleanly")
+    func grok2ProcessFailures() {
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files["/tmp/grok-home/.grok/auth.json"] = Self.cursorSessionAuth.data(using: .utf8)
+
+        let cases: [(UsageProcessResult, UsageState)] = [
+            (UsageProcessResult(lines: [], outcome: .timedOut), .failed(.timeout)),
+            (UsageProcessResult(lines: [], outcome: .cancelled), .failed(.refused)),
+            (UsageProcessResult(lines: [], outcome: .outputLimit), .unavailable(.schemaChanged)),
+            (UsageProcessResult(lines: [], outcome: .exited(1), stderrState: .unavailable(.noSignIn)), .unavailable(.noSignIn)),
+            (UsageProcessResult(lines: ["Not signed in"], outcome: .exited(1)), .unavailable(.noSignIn)),
+            (UsageProcessResult(lines: [], outcome: .exited(1)), .failed(.refused)),
+        ]
+        for (reply, expected) in cases {
+            let runner = SpyGrokRunner(reply: reply)
+            let row = GrokUsageCollector(
+                enabled: true, http: http, credentials: creds, runner: runner, cli: Self.grokCLI,
+                home: home, now: { Date(timeIntervalSince1970: 1_700_000_000) }
+            ).collect().first
+            #expect(row?.state == expected)
+        }
+        #expect(http.requests.isEmpty)
+    }
 }
 
 @Suite("Sign-in reason text")
@@ -1345,10 +1534,10 @@ struct UsageConnectionsValueTests {
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.gemini], geminiTokenRefresh: true)
                 == ["gemini", "gemini.tokenRefresh", "gemini.v2"])
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.gemini, .grok], geminiTokenRefresh: true)
-                == ["gemini", "gemini.tokenRefresh", "gemini.v2", "grok"])
+                == ["gemini", "gemini.tokenRefresh", "gemini.v2", "grok", "grok.v2"])
         #expect(SwitcherSettings.usageConnectionsValue(providers: [], geminiTokenRefresh: false) == nil)
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.grok], geminiTokenRefresh: true)
-                == ["grok"])
+                == ["grok", "grok.v2"])
         #expect(SwitcherSettings.usageConnectionsValue(providers: [.gemini], geminiTokenRefresh: false)
                 == ["gemini", "gemini.v2"])
     }

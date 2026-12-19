@@ -13,6 +13,7 @@ public enum UsageProvider: String, Codable, Sendable, CaseIterable {
     public var disclosureMarker: String? {
         switch self {
         case .cursor: "cursor.v2"
+        case .grok: "grok.v2"
         case .antigravity: "antigravity.v3"
         case .gemini: "gemini.v2"
         case .opencode: "opencode.v2"
