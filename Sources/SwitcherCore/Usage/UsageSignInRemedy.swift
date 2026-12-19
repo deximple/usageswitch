@@ -41,10 +41,10 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
         // The default Claude CLI reading strips CLAUDE_CONFIG_DIR so it always checks ~/.claude;
-        // unset it in a subshell here too so a shell profile exporting another profile still
-        // signs in ~/.claude without changing the user's own shell or tripping BSD `env` on `=`.
+        // unset it here too so a shell profile exporting another profile still signs in ~/.claude.
+        // The displayed/copied command uses `env -u` (works in zsh, bash, and fish; `claude` has no `=`).
         let base = UsageText.cliCommand(usage.provider)
-        let command = usage.provider == .claude ? "(unset CLAUDE_CONFIG_DIR; \(base))" : base
+        let command = usage.provider == .claude ? "env -u CLAUDE_CONFIG_DIR \(base)" : base
         return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(body),
                                  command: command, note: note,
                                  provider: usage.provider, profilePath: nil)
