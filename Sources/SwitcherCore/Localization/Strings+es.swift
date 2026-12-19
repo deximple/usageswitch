@@ -540,6 +540,8 @@ extension Strings {
         .usageProfileSignInBody: "Inicia sesión en este perfil con su propio comando, usando la misma cuenta en el navegador. El botón abre Terminal y lo ejecuta allí; al volver, UsageSwitch lee de nuevo.",
         .usageProfileSignInCopy: "Copiar comando",
         .usageProfileSignInCopied: "Copiado",
+        .usageRemedyNoSignIn: "No se encontró sesión",
+        .usageRemedyNoSignInBody: "Inicia sesión con el comando de la propia herramienta. El botón abre Terminal y lo ejecuta allí; al volver, UsageSwitch lee de nuevo.",
         .usageRemedySignInExpired: "Sesión caducada",
         .usageRemedySignInRejected: "Sesión rechazada",
         .usageRemedySignInBody: "Vuelve a iniciar sesión con el comando de la propia herramienta. El botón abre Terminal y lo ejecuta allí; al volver, UsageSwitch lee de nuevo.",

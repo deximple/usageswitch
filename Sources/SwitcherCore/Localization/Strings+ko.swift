@@ -540,6 +540,8 @@ extension Strings {
         .usageProfileSignInBody: "이 프로필의 명령으로 로그인합니다. 브라우저에서는 같은 계정으로 로그인하세요. 버튼을 누르면 터미널을 열어 실행하고, 돌아오면 다시 읽습니다.",
         .usageProfileSignInCopy: "명령 복사",
         .usageProfileSignInCopied: "복사됨",
+        .usageRemedyNoSignIn: "로그인 정보 없음",
+        .usageRemedyNoSignInBody: "이 도구의 명령으로 로그인합니다. 버튼을 누르면 터미널을 열어 실행하고, 돌아오면 다시 읽습니다.",
         .usageRemedySignInExpired: "로그인 만료",
         .usageRemedySignInRejected: "로그인 거부",
         .usageRemedySignInBody: "이 도구의 명령으로 다시 로그인합니다. 버튼을 누르면 터미널을 열어 실행하고, 돌아오면 다시 읽습니다.",

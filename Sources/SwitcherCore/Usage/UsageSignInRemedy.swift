@@ -16,23 +16,37 @@ public struct UsageSignInRemedy: Equatable, Sendable {
     let provider: UsageProvider
     let profilePath: String?
 
-    /// The step for a reading whose sign-in ran out or was refused by the service. Nil for every
-    /// other state — nothing else is fixed by signing in again — and nil for an account that
-    /// lives in a home or a profile of its own, which the bare command would not sign in: a Codex
-    /// account is signed in from the Codex tab, a Claude profile with `claudeProfile(path:)`.
+    /// The step for a reading whose sign-in ran out, was refused by the service, or (for the
+    /// default Claude CLI) is signed out. Nil for every other state — nothing else is fixed by
+    /// signing in — and nil for an account that lives in a home or a profile of its own, which
+    /// the bare command would not sign in: a Codex account is signed in from the Codex tab, a
+    /// Claude profile with `claudeProfile(path:)`.
     public static func of(_ usage: AccountUsage) -> UsageSignInRemedy? {
         guard usage.provider != .codex, !usage.pinsAccountIdentity else { return nil }
         let title: L10nKey
+        let body: L10nKey
         switch usage.state {
-        case .unavailable(.signInExpired), .failed(.signInExpired): title = .usageRemedySignInExpired
-        case .unavailable(.signInRejected), .failed(.signInRejected): title = .usageRemedySignInRejected
+        case .unavailable(.signInExpired), .failed(.signInExpired):
+            title = .usageRemedySignInExpired
+            body = .usageRemedySignInBody
+        case .unavailable(.signInRejected), .failed(.signInRejected):
+            title = .usageRemedySignInRejected
+            body = .usageRemedySignInBody
+        case .unavailable(.noSignIn) where usage.provider == .claude:
+            title = .usageRemedyNoSignIn
+            body = .usageRemedyNoSignInBody
         default: return nil
         }
         // Cursor signs in two ways, and the one made with an API key runs out in about an hour:
         // said here, where the choice is made, it keeps the step from coming back every hour.
         let note = usage.provider == .cursor ? L10n.t(.usageRemedyCursorBrowser) : nil
-        return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(.usageRemedySignInBody),
-                                 command: UsageText.cliCommand(usage.provider), note: note,
+        // The default Claude CLI reading strips CLAUDE_CONFIG_DIR so it always checks ~/.claude;
+        // unset it here too so a shell profile exporting another profile still signs in ~/.claude.
+        // The displayed/copied command uses `env -u` (works in zsh, bash, and fish; `claude` has no `=`).
+        let base = UsageText.cliCommand(usage.provider)
+        let command = usage.provider == .claude ? "env -u CLAUDE_CONFIG_DIR \(base)" : base
+        return UsageSignInRemedy(title: L10n.t(title), instruction: L10n.t(body),
+                                 command: command, note: note,
                                  provider: usage.provider, profilePath: nil)
     }
 
@@ -62,7 +76,7 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         var words: [String] = []
         if let profilePath {
             words.append("CLAUDE_CONFIG_DIR=" + ClaudeProfileSignInHint.shellQuoted(profilePath))
-        } else {
+        } else if provider != .claude {
             for name in Self.homeVariables[provider] ?? [] {
                 // Absolute paths only, as the readings take them.
                 if let value = environment[name], value.hasPrefix("/") {
@@ -73,7 +87,11 @@ public struct UsageSignInRemedy: Equatable, Sendable {
         let typed = UsageText.cliCommand(provider).split(separator: " ").map(String.init)
         words.append(cli.map { ClaudeProfileSignInHint.shellQuoted($0.path) } ?? typed.first ?? "")
         words += typed.dropFirst()
-        return words.joined(separator: " ")
+        let line = words.joined(separator: " ")
+        if profilePath == nil, provider == .claude {
+            return "(unset CLAUDE_CONFIG_DIR; \(line))"
+        }
+        return line
     }
 
     /// The PATH the line runs with, around Terminal's own. In front of it, the CLI's own folders —

@@ -42,7 +42,7 @@ extension DriftRun {
         let collector = ClaudeUsageCollector(runner: recorder, home: home, managed: claudeManaged,
                                              binaryPaths: [cli], workingDirectory: workDirectory, now: now)
         let usage: AccountUsage = collector.collect()
-        let run: RecordingRunner.Run? = recorder.runs.last
+        let run: RecordingRunner.Run? = recorder.runs.first { $0.request.arguments == ClaudeUsageCollector.arguments }
 
         // What the app's output reader made of the stream: the panel text, or why it was discarded.
         var panel: String?
@@ -146,6 +146,8 @@ extension DriftRun {
             }
             return read(.drift, "A `Current ` line no longer matches the pattern the app reads.",
                         details: limitsWereLost ? lines + limitShape : lines)
+        case .unavailable(.noSignIn):
+            return read(.skipped, "The default CLI is signed out, so there is no usage to read.")
         case .unavailable(.managed):
             return read(.skipped, "Managed Claude Code settings are present, so the app doesn't run it either.")
         case .unavailable(.cliMissing):

@@ -17,19 +17,23 @@ struct UsageDetailView: View {
     @State private var saveError: String?
     @State private var busy = false
 
-    private func presentation(now: Date) -> UsageAccountPresentation? {
-        usage.presentations(claude: model.status, codex: codex.status, now: now)
-            .first { $0.id == id }
+    private func resolve(now: Date) -> (presentation: UsageAccountPresentation, unlinked: Bool)? {
+        guard let presentation = usage.presentations(claude: model.status, codex: codex.status, now: now)
+            .first(where: { $0.id == id }) else { return nil }
+        let unlinked = usage.board(claude: model.status, codex: codex.status, now: now)
+            .providers.flatMap(\.accounts).first { $0.id == id }?.unlinked ?? false
+        return (presentation, unlinked)
     }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
-            let current = presentation(now: now)
+            let resolved = resolve(now: now)
+            let current = resolved?.presentation
             VStack(alignment: .leading, spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let p = current { content(for: p, now: now) }
+                        if let resolved { content(for: resolved.presentation, unlinked: resolved.unlinked, now: now) }
                         else {
                             Text(L10n.t(.usageUnavailable)).font(.system(size: 13))
                                 .foregroundStyle(.secondary)
@@ -61,7 +65,7 @@ struct UsageDetailView: View {
         }
     }
 
-    @ViewBuilder private func content(for p: UsageAccountPresentation, now: Date) -> some View {
+    @ViewBuilder private func content(for p: UsageAccountPresentation, unlinked: Bool, now: Date) -> some View {
         // Which provider this is: two accounts can share a name across providers.
         VStack(alignment: .leading, spacing: Theme.gapTight) {
             HStack(spacing: 6) {
@@ -93,16 +97,21 @@ struct UsageDetailView: View {
                                               provider: p.usage.provider, subject: displayedName(p), usage: usage)
                     }
                 } else {
+                    if unlinked {
+                        Text(L10n.t(.usageNotLinked)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
                     Button(L10n.t(.uiClaudeProfileConnect)) { connectProfile(for: account) }
                         .font(.system(size: 12)).foregroundStyle(Theme.quietAccent)
                         .accessibilityLabel(Text("\(displayedName(p)), \(L10n.t(.uiClaudeProfileConnect))"))
                 }
-            } else if p.usage.defaultCLIAccountID == nil {
+            } else if unlinked {
                 Text(L10n.t(.usageNotLinked)).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             // The step above has said why and what to do; the list's sentence would say it again
-            // and send the reader to the page they are on.
-            if !showsProfileRemedy(p), let reason = UsageText.reason(for: p.usage) {
+            // and send the reader to the page they are on. An unlinked placeholder row has no
+            // reading of its own — "Not linked to CLI quota" above is its reason.
+            if !(unlinked && p.usage.state == .notReporting),
+               !showsProfileRemedy(p), let reason = UsageText.reason(for: p.usage) {
                 Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
             }
         } else if UsageCollection.canConnect(p.usage, enabledProviders: model.enabledUsageProviders) {

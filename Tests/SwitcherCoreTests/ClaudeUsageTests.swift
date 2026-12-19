@@ -26,7 +26,8 @@ struct ClaudeUsageTests {
 
     // MARK: - Working directory (audit A-03)
 
-    static let okAnswer = #"{"type":"result","subtype":"success","is_error":false,"result":"You are currently using your subscription to power your Claude Code usage"}"#
+    static let okAnswer = UsageFixture.claude_2_1_317
+    static let notReportingAnswer = #"{"type":"result","subtype":"success","is_error":false,"result":"You are currently using your subscription to power your Claude Code usage"}"#
 
     func temporaryUsageSwitchItems() -> Int {
         ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? [])
@@ -380,14 +381,15 @@ struct ClaudeUsageTests {
     ]
 
     /// Answers `auth status` with `statuses` in turn (the last one again after that) and the usage
-    /// read with the 2.1.317 screen.
+    /// read with `usageAnswer` (the 2.1.317 screen by default).
     private func signInRunner(statuses: [String],
+                              usageAnswer: String = UsageFixture.claude_2_1_317,
                               usageOutcome: UsageProcessResult.Outcome = .stopped) -> FakeUsageRunner {
         let runner = FakeUsageRunner()
         let asked = LockedBox(0)
         runner.respond = { request in
             guard request.arguments == ClaudeProfileUsageCollector.authStatusArguments else {
-                return UsageProcessResult(lines: Self.lines(UsageFixture.claude_2_1_317), outcome: usageOutcome)
+                return UsageProcessResult(lines: Self.lines(usageAnswer), outcome: usageOutcome)
             }
             let index = asked.get()
             asked.set(index + 1)
@@ -463,6 +465,66 @@ struct ClaudeUsageTests {
                               workingDirectory: home).collect(among: saved)
         #expect(usage.state == .failed(.timeout))
         #expect(usage.defaultCLIAccountID == "u1__org-1")
+    }
+
+    /// When `auth status` explicitly says the default CLI is signed out, `collect(among:)` reports
+    /// `.noSignIn` straight away without launching `/usage`.
+    @Test func aSignedOutDefaultCLIIsReportedAsNoSignInWithoutRunningUsage() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home, versioned: true)
+        let runner = signInRunner(statuses: [statusJSON(loggedIn: false)])
+        let usage = collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home)
+            .collect(among: saved)
+        #expect(usage.state == .unavailable(.noSignIn))
+        #expect(usage.defaultCLIAccountID == nil)
+        #expect(usage.toolVersion == "2.1.317")
+        #expect(runner.requests.map(isAuthStatus) == [true])
+    }
+
+    /// Without saved accounts, `/usage` runs first; only when it reports no limits does `collect()`
+    /// ask `auth status` to tell a signed-out CLI from a signed-in account with no subscription limits.
+    @Test func plainCollectDistinguishesSignedOutFromNotReporting() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+
+        let signedOut = signInRunner(statuses: [statusJSON(loggedIn: false)], usageAnswer: Self.notReportingAnswer)
+        let outUsage = collector(home: home, binaryPaths: [binary], runner: signedOut, workingDirectory: home)
+            .collect()
+        #expect(outUsage.state == .unavailable(.noSignIn))
+        #expect(signedOut.requests.map(isAuthStatus) == [false, true])
+
+        for status in [statusJSON(), statusJSON(org: nil, email: nil), "not json"] {
+            let signedInOrUnknown = signInRunner(statuses: [status], usageAnswer: Self.notReportingAnswer)
+            let usage = collector(home: home, binaryPaths: [binary], runner: signedInOrUnknown, workingDirectory: home)
+                .collect()
+            #expect(usage.state == .notReporting, "\(status.prefix(30))")
+            #expect(signedInOrUnknown.requests.map(isAuthStatus) == [false, true])
+        }
+    }
+
+    /// If the default CLI signed out between the pre-check and the post-check and `/usage`
+    /// reported no limits, the reading is `.noSignIn` and belongs to no saved account.
+    @Test func signingOutMidReadWithNoLimitsReportsNoSignIn() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let runner = signInRunner(statuses: [statusJSON(), statusJSON(loggedIn: false)],
+                                  usageAnswer: Self.notReportingAnswer)
+        let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                              workingDirectory: home).collect(among: saved)
+        #expect(runner.requests.map(isAuthStatus) == [true, false, true])
+        #expect(usage.state == .unavailable(.noSignIn))
+        #expect(usage.defaultCLIAccountID == nil)
+    }
+
+    /// If `auth status` fails or is unreadable before `/usage`, `collect(among:)` falls back to
+    /// running `/usage` once and returns whatever `/usage` produced without a second status check.
+    @Test func anUnreadablePreCheckStillRunsUsageOnce() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let runner = signInRunner(statuses: ["not json"], usageAnswer: Self.notReportingAnswer)
+        let usage = collector(home: home, binaryPaths: [try makeBinary(home: home)], runner: runner,
+                              workingDirectory: home).collect(among: saved)
+        #expect(runner.requests.map(isAuthStatus) == [true, false])
+        #expect(usage.state == .notReporting)
+        #expect(usage.defaultCLIAccountID == nil)
     }
 }
 

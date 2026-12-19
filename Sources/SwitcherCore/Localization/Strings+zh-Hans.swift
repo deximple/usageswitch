@@ -540,6 +540,8 @@ extension Strings {
         .usageProfileSignInBody: "用此配置目录自己的命令登录，并在浏览器中使用同一账户。点击按钮会打开终端并运行它；回来后会重新读取。",
         .usageProfileSignInCopy: "拷贝命令",
         .usageProfileSignInCopied: "已拷贝",
+        .usageRemedyNoSignIn: "未找到登录信息",
+        .usageRemedyNoSignInBody: "用该工具自己的命令登录。点击按钮会打开终端并运行它；回来后会重新读取。",
         .usageRemedySignInExpired: "登录已过期",
         .usageRemedySignInRejected: "登录被拒绝",
         .usageRemedySignInBody: "用该工具自己的命令重新登录。点击按钮会打开终端并运行它；回来后会重新读取。",

@@ -348,6 +348,10 @@ enum Fixtures {
                 account(.cursor, "cursor", "Cursor sign-in", .unavailable(.signInExpired), readAgo: 60),
                 account(.grok, "current", "Grok", .failed(.signInRejected), readAgo: 60),
             ], segment: .all)
+        case "usage-claude-signed-out":
+            return demo([
+                account(.claude, "cli", "CLI sign-in", .unavailable(.noSignIn), readAgo: 60),
+            ], segment: .all)
         case "usage-last-known":
             let personalID = "a1a1a1a1-0000-4000-8000-000000000001__a1a1a1a1-0000-4000-8000-0000000000f1"
             settings.seedDemoClaudeBindings([

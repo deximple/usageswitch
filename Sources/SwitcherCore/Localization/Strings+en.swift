@@ -540,6 +540,8 @@ extension Strings {
         .usageProfileSignInBody: "Sign this profile in with its own command, using the same account in your browser. The button opens Terminal and runs it there; UsageSwitch reads again when you come back.",
         .usageProfileSignInCopy: "Copy Command",
         .usageProfileSignInCopied: "Copied",
+        .usageRemedyNoSignIn: "No sign-in found",
+        .usageRemedyNoSignInBody: "Sign in with the tool's own command. The button opens Terminal and runs it there; UsageSwitch reads again when you come back.",
         .usageRemedySignInExpired: "Sign-in expired",
         .usageRemedySignInRejected: "Sign-in not accepted",
         .usageRemedySignInBody: "Sign in again with the tool's own command. The button opens Terminal and runs it there; UsageSwitch reads again when you come back.",
