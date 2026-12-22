@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "SwitcherCore", targets: ["SwitcherCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0"),
     ],
     targets: [
         .target(
