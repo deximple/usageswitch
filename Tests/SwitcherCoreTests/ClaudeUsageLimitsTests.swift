@@ -304,6 +304,25 @@ struct ClaudeUsageLimitsTests {
                                              resetsAt: Self.hour.addingTimeInterval(-60))])
     }
 
+    @Test("a panel reset this build can't read is taken from the row; without a row there is none")
+    func rowFillsAnUnreadableReset() throws {
+        let panel = "Current week (all models): 51% used · resets next Friday (Asia/Seoul)"
+        let filled = try state(Self.stream(limits: [Self.limit()], panel: panel))
+        #expect(filled.state == .ok)
+        #expect(filled.windows == [UsageWindow(durationMinutes: 10080, usedPercent: 51, resetsAt: Self.hour)])
+        let alone = try state(Self.stream(report: nil, panel: panel))
+        #expect(alone.state == .ok)
+        #expect(alone.windows == [UsageWindow(durationMinutes: 10080, usedPercent: 51, resetsAt: nil)])
+    }
+
+    @Test("when the panel and the row name different days, the row's moment counts")
+    func rowWinsOverAnotherDay() throws {
+        let read = try state(Self.stream(
+            limits: [Self.limit()],
+            panel: "Current week (all models): 51% used · resets Nov 14, 2026 at 12:59pm (Asia/Seoul)"))
+        #expect(read.windows.map(\.resetsAt) == [Self.hour])
+    }
+
     @Test("rows alone are read only when the panel prints no limit and every row is known")
     func collectorWithoutThePanel() throws {
         let read = try state(Self.stream(limits: [Self.limit()], panel: "Nothing to report here"))

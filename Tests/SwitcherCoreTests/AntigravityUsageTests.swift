@@ -732,6 +732,26 @@ struct AntigravityUsageTests {
         #expect(row?.state == .unavailable(.schemaChanged))
     }
 
+    @Test("a share a little over the whole is an untouched limit; well over it is a changed format")
+    func shareOverTheWhole() {
+        func parse(_ share: String) -> AntigravityUsageCLI.ParseResult {
+            AntigravityUsageCLI.parse([
+                #"{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":\#(share)},"#,
+                #"{"window":"5h","remaining_fraction":0.75}]}]}"#,
+            ])
+        }
+        let untouched = AntigravityUsageCLI.ParseResult.windows([
+            UsageWindow(scope: "Gemini Models", durationMinutes: 10_080, usedPercent: 0, resetsAt: nil),
+            UsageWindow(scope: "Gemini Models", durationMinutes: 300, usedPercent: 25, resetsAt: nil),
+        ])
+        #expect(parse("1") == untouched)
+        #expect(parse("1.0085951089859009") == untouched)
+        #expect(parse("1.1") == untouched)
+        #expect(parse("1.11") == .state(.unavailable(.schemaChanged)))
+        // Percent instead of a share: 5% left must not read as untouched.
+        #expect(parse("5") == .state(.unavailable(.schemaChanged)))
+    }
+
     @Test("non-SUCCESS JSON status classifies sign-in, API-key, rate-limit, and unknown errors")
     func jsonErrorStatus() {
         let cases: [(String, UsageState)] = [

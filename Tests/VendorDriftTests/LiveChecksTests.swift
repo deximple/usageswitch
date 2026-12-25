@@ -185,6 +185,34 @@ struct LiveClaudeChecksTests {
         #expect(read.finding.details == ["`Current week: N% used, resets …`"])
     }
 
+    @Test("a reset the app can't read is drift with or without rows: the limit is shown, so nothing else says so")
+    func unreadableReset() {
+        let panel = """
+            Current session: 40% used
+            Current week (all models): 75% used · resets next Friday (Asia/Seoul)
+            Current week (Fable): 3% used · resets Jan 1, 2027 at 3pm (Asia/Seoul)
+            """
+        for report in [Sample.usageReport(), nil] {
+            let finding = read(Sample.claudeStream(panel, usageReport: report)).finding
+            #expect(finding.status == .drift)
+            #expect(finding.summary.hasPrefix("The app read 3 usage windows, but it can no longer read a reset"))
+            // Neither the line that prints no reset nor the one with a year.
+            #expect(finding.details == ["`Current week (all models): N% used · resets … … (Zone)`"])
+        }
+    }
+
+    @Test("a reset with its year and a limit that prints none are read in full")
+    func resetWithAYear() {
+        let panel = """
+            Current session: 0% used
+            Current week (all models): 75% used · resets Jan 1, 2027 at 3pm (Asia/Seoul)
+            """
+        let finding = read(Sample.claudeStream(panel, usageReport: nil)).finding
+        #expect(finding.status == .ok)
+        #expect(finding.details == ["`Current session: N% used`",
+                                    "`Current week (all models): N% used · resets Mon N, N at Npm (Zone)`"])
+    }
+
     @Test("no Current line is only drift when the panel still reports usage elsewhere")
     func noCurrentLine() {
         #expect(read(Sample.claudeStream("You are not signed in", usageReport: nil)).finding.status == .attention)

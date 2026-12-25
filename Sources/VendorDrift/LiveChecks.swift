@@ -58,7 +58,14 @@ extension DriftRun {
         let windowLines: [String] = shape?.windowLines ?? []
         let lines: [String] = windowLines.map { (line: String) -> String in "`\(line)`" }
         var panelWasRead = false
-        if let panel, case .success = ClaudeUsageText.windows(panel, readAt: now()) { panelWasRead = true }
+        // Lines that print a reset the app can't read. The limit is still shown, so nothing else says so.
+        var unreadResets: [String] = []
+        if let panel, case .success(let windows) = ClaudeUsageText.windows(panel, readAt: now()) {
+            panelWasRead = true
+            unreadResets = zip(lines, windows).compactMap { (line: String, window: UsageWindow) -> String? in
+                window.resetsAt == nil && line.contains(" resets ") ? line : nil
+            }
+        }
         // What the app's reader made of the structured limits, whose numbers it uses ahead of the panel's.
         let answer: [String] = run?.result.lines ?? []
         let limits: ClaudeUsageLimits.Reading = ClaudeUsageLimits.reading(in: answer)
@@ -93,6 +100,11 @@ extension DriftRun {
                     + "back to the panel text (\(count)). Reset times there move by a minute from run to "
                     + "run, which breaks the run-out forecast. Shape seen:"
                 return read(.drift, summary, details: limitShape)
+            }
+            guard unreadResets.isEmpty else {
+                let summary = "The app read \(count), but it can no longer read a reset time the panel "
+                    + "prints. A limit without a structured row is shown without its reset. Lines affected:"
+                return read(.drift, summary, details: unreadResets)
             }
             // One line per window, in the app's order: the panel's, or the rows when there is no panel line.
             let shown: [String] = panelWasRead ? lines : usage.windows.map(Self.described)

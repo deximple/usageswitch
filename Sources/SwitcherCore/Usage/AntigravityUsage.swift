@@ -214,8 +214,7 @@ public enum AntigravityUsageCLI {
             let scope = AntigravityScope.canonical(rawScope)
             for rawBucket in buckets {
                 guard let bucket = rawBucket as? [String: Any],
-                      let remaining = UsageJSON.double(bucket["remaining_fraction"] ?? bucket["remainingFraction"]),
-                      remaining >= 0, remaining <= 1
+                      let remaining = remainingShare(bucket["remaining_fraction"] ?? bucket["remainingFraction"])
                 else {
                     return .state(.unavailable(.schemaChanged))
                 }
@@ -244,6 +243,15 @@ public enum AntigravityUsageCLI {
         }
         guard !windows.isEmpty else { return .state(.unavailable(.schemaChanged)) }
         return .windows(windows)
+    }
+
+    /// agy can report a little more than the whole of an untouched limit (1.0086 left was seen). Up to
+    /// this much is the whole limit; anything further is another unit or a changed format.
+    private static let largestShare = 1.1
+
+    /// The share of a limit that is left, 0...1; nil for a value that can't be one.
+    private static func remainingShare(_ value: Any?) -> Double? {
+        UsageJSON.percent(value, in: 0...largestShare).map { min($0, 1) }
     }
 
     /// Classifies `agy usage --json` stderr into a safe UsageState without retaining text.
