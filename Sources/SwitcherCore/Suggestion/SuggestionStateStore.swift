@@ -158,9 +158,12 @@ public final class SuggestionStateStore: @unchecked Sendable {
         accountReferences.key(for: accountRef)
     }
 
+    /// Nothing read before `generation` is recorded any more, nor continued: whose readings those were
+    /// is forgotten, so a tool that was turned off leaves no mark of its sign-in in memory.
     public func invalidateBefore(_ generation: Int) {
         lock.lock()
         minimumGeneration = max(minimumGeneration, generation)
+        identityKeys.removeAll()
         lock.unlock()
     }
 

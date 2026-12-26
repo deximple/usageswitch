@@ -97,8 +97,8 @@ extension DriftRun {
             let count: String = Self.count(usage.windows.count, "usage window")
             guard !limitsWereLost else {
                 let summary = "The answer carries structured limits the app can no longer read, so it fell "
-                    + "back to the panel text (\(count)). Reset times there move by a minute from run to "
-                    + "run, which breaks the run-out forecast. Shape seen:"
+                    + "back to the panel text (\(count)). Reset times there move by a minute from run to run. "
+                    + "Shape seen:"
                 return read(.drift, summary, details: limitShape)
             }
             guard unreadResets.isEmpty else {

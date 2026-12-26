@@ -5,12 +5,12 @@ import Foundation
 /// and after a restart the first read simply reports `unknown`.
 public enum UsagePace {
     /// A previous (readAt, usedPercent) of one window, plus what ties it to that login and period.
-    /// Two samples only prove a slope when the login, reset and window length all match —
-    /// otherwise the numbers could come from a different account or a different cycle.
+    /// Two samples only prove a slope when the login and window length match and both resets are one
+    /// (`UsageCycle.sameReset`) — otherwise the numbers could come from a different account or cycle.
     public struct Sample: Equatable, Sendable {
         public let at: Date
         public let usedPercent: Double
-        /// Opaque login fingerprint of the reading (`AccountUsage.identityKey`).
+        /// Whose reading it is, as the caller tells sign-ins apart (`UsagePaceTracker`).
         public let identityKey: String?
         public let resetsAt: Date?
         public let durationMinutes: Int?
@@ -41,25 +41,29 @@ public enum UsagePace {
         case depleting(at: Date)
     }
 
+    /// Two reads closer than this measure nothing.
+    public static let minimumSampleGap: TimeInterval = 60
     /// Samples farther apart than this aren't treated as one continuous observation.
     public static let maximumSampleGap: TimeInterval = 600
     /// A rising streak's anchor is dropped after this long (audit B-08).
     public static let maximumAnchorAge: TimeInterval = 3600
 
     /// Compares a fresh window with its previous sample of the same window. A sample is admitted
-    /// only when identity, reset and window length all match, both percents are 0…100 finite, and
-    /// the gap is 60…maximumSampleGap seconds; anything else is `.unknown`.
+    /// only when identity and window length match, both resets are one (`UsageCycle.sameReset`), both
+    /// percents are 0…100 finite, and the gap is minimumSampleGap…maximumSampleGap; anything else is
+    /// `.unknown`.
     private static func admits(_ window: UsageWindow, previous: Sample, now: Date,
                                identityKey: String?) -> Bool {
         guard let identityKey, !identityKey.isEmpty,
-              let resetsAt = window.resetsAt, resetsAt == previous.resetsAt, resetsAt > now,
+              let resetsAt = window.resetsAt, resetsAt > now,
+              UsageCycle.sameReset(previous.resetsAt, resetsAt) == true,
               window.durationMinutes == previous.durationMinutes,
               identityKey == previous.identityKey,
               window.usedPercent.isFinite, previous.usedPercent.isFinite,
               (0...100).contains(window.usedPercent), (0...100).contains(previous.usedPercent)
         else { return false }
         let dt = now.timeIntervalSince(previous.at)
-        return dt >= 60 && dt <= maximumSampleGap
+        return dt >= minimumSampleGap && dt <= maximumSampleGap
     }
 
     /// The anchor the next sample should carry: kept while use climbs (≤ maximumAnchorAge),
@@ -107,23 +111,5 @@ public enum UsagePace {
         guard case .depleting(let at) = reading else { return nil }
         guard let resetsAt = window.resetsAt else { return at }
         return at < resetsAt ? at : nil
-    }
-
-    /// Replaces one provider's entries in `current` from its newly collected rows against the
-    /// prior round's samples, leaving every other provider's entries untouched. A failed row, a
-    /// changed login, or a removed window drops its old entry instead of carrying it over.
-    public static func updating(_ current: [String: Reading], provider: UsageProvider,
-                                usages: [AccountUsage],
-                                previous: [String: Sample]) -> [String: Reading] {
-        let prefix = provider.rawValue + ":"
-        var next = current.filter { !$0.key.hasPrefix(prefix) }
-        for usage in usages where usage.provider == provider && usage.state == .ok {
-            for window in usage.windows {
-                let key = UsagePriority.key(usage, window)
-                next[key] = reading(window, previous: previous[key],
-                                    now: usage.readAt, identityKey: usage.identityKey)
-            }
-        }
-        return next
     }
 }

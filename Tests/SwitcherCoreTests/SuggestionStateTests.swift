@@ -255,6 +255,22 @@ struct SuggestionStateTests {
             env.storeDir.appendingPathComponent("suggestion").path))
     }
 
+    /// Whose readings the earlier ones were is forgotten with them, so a tool that was turned off and on
+    /// again starts over.
+    @Test("readings are not continued across a profile or consent change", arguments: [false, true])
+    func invalidatedReadingsAreNotContinued(changed: Bool) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let env = environment(root)
+        let store = SuggestionStateStore(env: env, fs: SafeFS(env: env))
+        store.record([usage(20, at: start, resetsAt: reset)], now: start, generation: 1)
+        if changed { store.invalidateBefore(2) }
+        let later = start.addingTimeInterval(320)
+        store.record([usage(30, at: later, resetsAt: reset)], now: later, generation: 2)
+        let events = try? String(contentsOf: env.storeDir.appendingPathComponent("suggestion/events-2023-11-14.jsonl"), encoding: .utf8)
+        #expect((events ?? "").contains(#""type":"delta""#) == !changed)
+    }
+
     @Test("flush preserves the minimum accepted generation")
     func flushKeepsGenerationFloor() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

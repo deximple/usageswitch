@@ -65,6 +65,9 @@ struct UsageBarMemoryTests {
         // A reset that only wobbles by a few minutes is the same cycle.
         let wobble = [account(used: 80), account(used: 79, resetsIn: 3600 + 300)]
         #expect(levels(wobble, warnAt: [80, 80]) == [.warning, .warning])
+        // The width is the one the alerts and the pace use: 600 s is one cycle, 601 s is not.
+        #expect(levels([account(used: 80), account(used: 79, resetsIn: 3600 + 600)], warnAt: [80, 80]) == [.warning, .warning])
+        #expect(levels([account(used: 80), account(used: 79, resetsIn: 3600 + 601)], warnAt: [80, 80]) == [.warning, .ample])
         // A reading without a reset time can't name another cycle, so the level holds.
         let unknown = [account(used: 80, resetsIn: nil), account(used: 79, resetsIn: nil)]
         #expect(levels(unknown, warnAt: [80, 80]) == [.warning, .warning])
