@@ -119,7 +119,7 @@ public struct UsageWindow: Codable, Hashable, Sendable {
 
 /// Why a reading isn't a number. These are the only reasons a user ever sees: channel messages
 /// can carry account identity, so their text is never surfaced.
-public enum UsageProblem: String, Codable, Sendable {
+public enum UsageProblem: String, Codable, Sendable, CaseIterable {
     case noSignIn, cliMissing, managed, refused, timeout, network, schemaChanged, rateLimited
     /// The vendor CLI is there but couldn't be started — not the same as a missing one.
     case cliFailedToStart
@@ -127,7 +127,12 @@ public enum UsageProblem: String, Codable, Sendable {
     /// another sign-in, or belongs to an account the endpoint won't serve. The vendor CLI's
     /// own login fixes it.
     case signInRejected
-    case profileInvalid, unsupportedVersion
+    /// The service answered that something is wrong on its side — not the same as no answer.
+    case serverError
+    /// The stored sign-in is there, or may be, and could not be read: the Keychain was locked, its
+    /// dialog was denied or not answered, or the tool's own file did not open or was half written.
+    case credentialUnreadable
+    case profileInvalid
     /// Installed but not connected (Cursor usage off). Created by orchestration, never by a collector.
     case connectionRequired
     /// A stored credential parsed fine but is expired or too close to expiry, and no consented

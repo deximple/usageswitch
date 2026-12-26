@@ -156,6 +156,8 @@ public enum UsageText {
         case .signInRejected: return L10n.t(.usageReasonSignInRejected, cliCommand(provider))
         case .timeout: return L10n.t(.usageReasonTimeout)
         case .network: return L10n.t(.usageReasonNetwork)
+        case .serverError: return L10n.t(.usageReasonServerError)
+        case .credentialUnreadable: return L10n.t(.usageReasonCredentialUnreadable, providerName(provider))
         case .schemaChanged: return L10n.t(.usageReasonSchemaChanged, providerName(provider))
         case .rateLimited: return L10n.t(.usageReasonRateLimited)
         case .connectionRequired: return L10n.t(.usageReasonConnectionRequired)
@@ -164,7 +166,6 @@ public enum UsageText {
                 : L10n.t(.usageReasonNotEligible, providerName(provider))
         case .accountMismatch: return L10n.t(.usageReasonAccountMismatch)
         case .profileInvalid: return L10n.t(.usageReasonProfileInvalid)
-        case .unsupportedVersion: return L10n.t(.usageReasonUnsupportedVersion)
         }
     }
 
