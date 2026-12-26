@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Gemini CLI usage adapter: Keychain first, then the legacy bounded auth file,
-/// followed by loadCodeAssist -> retrieveUserQuota.
+/// Gemini CLI usage adapter: the Keychain's sign-in, or the legacy bounded auth file when it has none,
+/// then loadCodeAssist -> retrieveUserQuota.
 public struct GeminiUsageCollector: Sendable {
     public static let rowID = "gemini:current"
     public static let rowAccountRef = "current"
@@ -59,29 +59,26 @@ public struct GeminiUsageCollector: Sendable {
                         "-s", "gemini-cli-oauth", "-w"],
             environment: SystemClaudeAppControl.cleanEnvironment(from: environment),
             workingDirectory: FileManager.default.temporaryDirectory,
-            maxOutputBytes: 64 * 1024, timeout: 3))
-        switch keychain.outcome {
-        case .exited(0):
-            let raw = keychain.lines.joined(separator: "\n")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !raw.isEmpty {
-                guard let data = raw.data(using: .utf8),
-                      let object = UsageJSON.object(data),
-                      object["serverName"] as? String == "main-account",
-                      let token = object["token"] as? [String: Any],
-                      let expiry = UsageJSON.double(token["expiresAt"]),
-                      let access = UsageJSON.token(token["accessToken"]) else {
-                    return .unavailable(.schemaChanged)
-                }
-                guard expiry > now().timeIntervalSince1970 * 1000 else {
-                    return .expired(refreshToken: UsageJSON.token(token["refreshToken"]))
-                }
-                return .token(access)
+            maxOutputBytes: 64 * 1024, timeout: KeychainItem.timeout))
+        switch KeychainItem(keychain) {
+        case .value(let raw):
+            guard let data = raw.data(using: .utf8),
+                  let object = UsageJSON.object(data),
+                  object["serverName"] as? String == "main-account",
+                  let token = object["token"] as? [String: Any],
+                  let expiry = UsageJSON.double(token["expiresAt"]),
+                  let access = UsageJSON.token(token["accessToken"]) else {
+                return .unavailable(.schemaChanged)
             }
-        case .outputLimit:
-            return .unavailable(.schemaChanged)
-        default:
-            break
+            guard expiry > now().timeIntervalSince1970 * 1000 else {
+                return .expired(refreshToken: UsageJSON.token(token["refreshToken"]))
+            }
+            return .token(access)
+        case .tooLong: return .unavailable(.schemaChanged)
+        case .cancelled: return .unavailable(.refused)
+        // Not the same as no item: the file may hold another sign-in.
+        case .unreadable: return .failed(.credentialUnreadable)
+        case .missing: break
         }
         guard !Task.isCancelled else { return .unavailable(.refused) } // (audit B-11)
         guard let data = credentials.read(home.appendingPathComponent(".gemini/oauth_creds.json")) else {

@@ -19,14 +19,14 @@ struct CursorUsageTests {
                              endpoint: endpoint, now: { Date(timeIntervalSince1970: 1_780_000_000) })
     }
 
-    /// Runner that answers /usr/bin/security with a token (or fails), nothing else.
+    /// Runner that answers /usr/bin/security with a token (or "no such item"), nothing else.
     func fakeRunner(keychainToken: String?) -> FakeUsageRunner {
         let runner = FakeUsageRunner()
         runner.respond = { _ in
             if let keychainToken {
                 return UsageProcessResult(lines: [keychainToken], outcome: .exited(0))
             }
-            return UsageProcessResult(lines: [], outcome: .exited(1))
+            return UsageProcessResult(lines: [], outcome: .exited(44))
         }
         return runner
     }
@@ -66,7 +66,7 @@ struct CursorUsageTests {
         let security = try #require(runner.requests.first)
         #expect(security.executable.path == "/usr/bin/security")
         #expect(security.arguments == ["find-generic-password", "-a", "cursor-user", "-s", "cursor-access-token", "-w"])
-        #expect(security.timeout == 3)
+        #expect(security.timeout == 60)
     }
 
     @Test("falls back to ~/.cursor/auth.json when Keychain has nothing")
@@ -573,6 +573,28 @@ extension CursorUsageTests {
         #expect(first == expected)
         #expect(second == expected)
         #expect(statusRuns(runner) == 2)
+    }
+
+    @Test("a Keychain that stops answering after the renewal is not an expired sign-in",
+          arguments: [UsageProcessResult.Outcome.exited(51), .timedOut])
+    func theRenewedTokenCannotBeRead(_ outcome: UsageProcessResult.Outcome) throws {
+        let home = try tempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home.appendingPathComponent(".cursor"), withIntermediateDirectories: true)
+        try Data(#"{"accessToken":"file-tok"}"#.utf8).write(to: home.appendingPathComponent(".cursor/auth.json"))
+        let expired = try jwt(["exp": Self.clock - 1000])
+        let runner = FakeUsageRunner()
+        let keychainReads = ReadCount()
+        runner.respond = { request in
+            guard request.executable.lastPathComponent != "cursor-agent" else { return UsageProcessResult(lines: [], outcome: .exited(0)) }
+            return keychainReads.next() == 1 ? UsageProcessResult(lines: [expired], outcome: .exited(0))
+                : UsageProcessResult(lines: [], outcome: outcome)
+        }
+        let http = fakeHTTP(usage: UsageFixture.cursorSplit)
+        let state = agentCollector(home: home, runner: runner, http: http,
+                                   renewalAttempts: CursorRenewalAttemptCache()).collect().first?.state
+        #expect(state == .failed(.credentialUnreadable))
+        #expect(statusRuns(runner) == 1 && http.calls.isEmpty)
     }
 
     @Test("after waking, a renewal that timed out is read again soon; a token status left expired is not")

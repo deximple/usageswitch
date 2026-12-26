@@ -625,6 +625,21 @@ struct OpenCodeAdapterTests {
         #expect(http.requests.first?.headers["Authorization"] == "Bearer v1-file-key")
     }
 
+    @Test("an opencode.db kept elsewhere behind a link is read, not the old file")
+    func openCode2LinkedDatabase() throws {
+        let (root, env) = try makeOpenCodeTempHome(logins: [.oauth("db-token")])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = root.appendingPathComponent(".local/share/opencode/opencode.db")
+        let elsewhere = root.appendingPathComponent("moved.db")
+        try FileManager.default.moveItem(at: database, to: elsewhere)
+        try FileManager.default.createSymbolicLink(at: database, withDestinationURL: elsewhere)
+        let http = SpyTransport(); let creds = SpyCredentials()
+        creds.files[root.appendingPathComponent(".local/share/opencode/auth.json").path] =
+            #"{"opencode-go":{"type":"api","key":"old-file-key"}}"#.data(using: .utf8)
+        _ = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds, home: root, environment: env).collect()
+        #expect(http.requests.map { $0.headers["Authorization"] } == ["Bearer db-token"])
+    }
+
     @Test("expired OpenCode 2 OAuth sign-in falls back to stored key, or reports signInExpired with zero requests when alone")
     func openCode2ExpiredOAuth() throws {
         // Alone: reports signInExpired without touching the network.
@@ -638,6 +653,13 @@ struct OpenCodeAdapterTests {
                                                now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
         #expect(aloneRows.first?.state == .unavailable(.signInExpired))
         #expect(aloneHTTP.requests.isEmpty)
+
+        // With a key still in OpenCode 1's file: that key is used.
+        aloneCreds.files[aloneRoot.appendingPathComponent(".local/share/opencode/auth.json").path] =
+            #"{"opencode-go":{"type":"api","key":"old-file-key"}}"#.data(using: .utf8)
+        _ = OpenCodeUsageCollector(enabled: true, http: aloneHTTP, credentials: aloneCreds, home: aloneRoot,
+                                   environment: aloneEnv, now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect()
+        #expect(aloneHTTP.requests.map { $0.headers["Authorization"] } == ["Bearer old-file-key"])
 
         // Paired with a stored key: skips expired OAuth and uses the stored key.
         let (pairedRoot, pairedEnv) = try makeOpenCodeTempHome(logins: [
@@ -1069,10 +1091,10 @@ struct CursorCredentialTests {
         #expect(creds.reads == 0)
     }
 
-    @Test("ordinary keychain failure falls back to bounded auth file")
+    @Test("a Keychain without the item falls back to the bounded auth file")
     func fallback() {
         let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .failedToStart) }
+        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .exited(44)) }
         let creds = SpyCredentials()
         creds.files["/tmp/cx/.cursor/auth.json"] = #"{"accessToken":"filetoken"}"#.data(using: .utf8)
         let c = CursorUsageCollector(enabled: true, runner: runner,
@@ -1084,7 +1106,7 @@ struct CursorCredentialTests {
     @Test("missing local credential is noSignIn")
     func missingCredential() {
         let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .failedToStart) }
+        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .exited(44)) }
         let creds = SpyCredentials()
         let http = FakeUsageHTTP()
         let c = CursorUsageCollector(enabled: true, runner: runner,
