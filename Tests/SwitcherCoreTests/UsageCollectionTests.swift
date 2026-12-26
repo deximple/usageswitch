@@ -135,6 +135,8 @@ struct UsageCollectionTests {
         let peak = await rec.peak
         #expect(calls.contains(.grok))          // provider 4 ran in a refilled slot
         #expect(peak > 1 && peak <= UsageCollection.maxConcurrent)
+        // The app's list is made of these reports alone: whoever is left out here is missing from it.
+        #expect(Set(await rec.callbacks) == [.claude, .codex, .cursor, .grok])
     }
 
     @Test("cancelled task suppresses pending jobs and callbacks")

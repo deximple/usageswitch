@@ -26,7 +26,8 @@ public enum UsageCollection {
     /// Slots are refilled as each result arrives, so a stalled provider cannot
     /// prevent later providers starting. Cancellation is checked before each
     /// scheduling, before each child call, and before each callback.
-    /// Returns rows flattened in fixed allCases order.
+    /// Returns rows flattened in fixed allCases order. Unless cancelled, each provider's rows have also gone
+    /// through `didCollect`: the app's list is made of those reports alone.
     public static func collect(
         installations: [UsageInstallation],
         enabledProviders: Set<UsageProvider>,
@@ -86,13 +87,13 @@ public enum UsageCollection {
 
     /// The stable installed-but-not-connected row — ids must match what the real
     /// collector emits so a consent change doesn't remount the row.
-    public static func connectionRequired(_ provider: UsageProvider) -> AccountUsage {
+    public static func connectionRequired(_ provider: UsageProvider, at now: Date = Date()) -> AccountUsage {
         let id = provider == .cursor ? CursorUsageCollector.rowID : "\(provider.rawValue):current"
         let ref = provider == .cursor ? CursorUsageCollector.rowAccountRef : "current"
         return AccountUsage(id: id, provider: provider, accountRef: ref,
                             label: UsageText.providerName(provider),
                             plan: nil, windows: [], state: .unavailable(.connectionRequired),
-                            readAt: Date(), toolVersion: nil)
+                            readAt: now, toolVersion: nil)
     }
 
     /// Consent-required providers without a grant in `enabledProviders`, in `allCases` order.
@@ -112,7 +113,7 @@ public enum UsageCollection {
                                        now: Date) -> [AccountUsage] {
         revokedProviders(enabledProviders: enabledProviders).reduce(usages) { rows, provider in
             let placeholder = installedProviders.contains(provider) && !hiddenProviders.contains(provider)
-                ? [connectionRequired(provider)] : []
+                ? [connectionRequired(provider, at: now)] : []
             return replacing(provider: provider, readings: placeholder, in: rows, now: now)
         }
     }
