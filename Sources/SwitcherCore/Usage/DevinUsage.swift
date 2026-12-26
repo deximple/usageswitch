@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Devin CLI usage adapter. Reads a fail-closed TOML scalar file for the API key,
@@ -154,14 +155,18 @@ public struct DevinUsageCollector: Sendable {
     private struct VersionFailure: Error { let state: UsageState }
 
     public func collect() -> [AccountUsage] {
+        // Whose reading this is, from the moment a key is found: a SHA-256 of the key, memory only.
+        // Devin's limits start over for every account at one moment, so nothing else tells two apart.
+        var identityKey: String?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = [], plan: String? = nil,
                     toolVersion: String? = nil) -> AccountUsage {
             AccountUsage(id: Self.rowID, provider: .devin, accountRef: Self.rowAccountRef,
                          label: "Devin", plan: plan, windows: windows,
-                         state: state, readAt: now(), toolVersion: toolVersion)
+                         state: state, readAt: now(), toolVersion: toolVersion, identityKey: identityKey)
         }
         guard enabled else { return [] }
         guard let t = token() else { return [finish(.unavailable(.noSignIn))] }
+        identityKey = SHA256.hash(data: Data("devin|\(t)".utf8)).map { String(format: "%02x", $0) }.joined()
         // a missing or unparseable CLI version means we cannot honestly say what we
         // are — do not pretend our version is the vendor's
         let version: String
