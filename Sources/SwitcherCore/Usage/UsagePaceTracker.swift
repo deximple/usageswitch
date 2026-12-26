@@ -58,10 +58,14 @@ public struct UsagePaceTracker: Sendable {
                     said[key] = before.said[key]
                     continue
                 }
+                guard relation != .cleared else {
+                    // Less used on a reset that did not move can be one bad answer: nothing is said or measured from it.
+                    said[key] = .unknown
+                    continue
+                }
                 said[key] = UsagePace.reading(window, previous: previous, now: usage.readAt,
                                               identityKey: usage.id)
-                // Less used on a reset that did not move can be one bad answer: nothing is measured from it.
-                guard relation != .cleared, let resetsAt = window.resetsAt, resetsAt > usage.readAt,
+                guard let resetsAt = window.resetsAt, resetsAt > usage.readAt,
                       let anchor = UsagePace.anchor(for: window, previous: previous, now: usage.readAt,
                                                     identityKey: usage.id) else { continue }
                 samples[key] = UsagePace.Sample(

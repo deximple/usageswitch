@@ -206,7 +206,10 @@ struct UsagePaceTrackerTests {
         }
         var tracker = UsagePaceTracker()
         tracker.update([read(0, 41)]); tracker.update([read(320, 0)], provider: read(0, 0).provider); tracker.update([read(320, 0)])
-        #expect(runsOut(tracker, read(320, 0)) == nil)
+        #expect(said(tracker, read(320, 0)) == .unknown)  // nor does it say the limit lasts
+        var corrected = tracker  // asked again at once, and the right number is back
+        corrected.update([read(345, 41)])
+        #expect(said(corrected, read(345, 41)) == .unknown)
         var glitch = tracker
         glitch.update([read(640, 41)])
         #expect(said(glitch, read(640, 41)) == .unknown)  // not "41 points in five minutes"
