@@ -191,6 +191,26 @@ struct ClaudeLogTests {
         #expect(signals.current().latestIdentity == nil)
         #expect(chmod(sb.env.mainLog.path, 0o600) == 0)
         #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        // The same for a read of added lines.
+        try LogFixture.appendLines(sb.env.mainLog, [(at(2), LogFixture.initLine(.b))])
+        #expect(chmod(sb.env.mainLog.path, 0o000) == 0)
+        _ = signals.current()
+        #expect(chmod(sb.env.mainLog.path, 0o600) == 0)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
+    }
+
+    /// The file that could not be read may name a newer account than the ones behind it.
+    @Test func anUnreadableFileHidesTheAnswersBehindIt() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let newer = sb.env.claudeLogsDir.appendingPathComponent("main1.log")
+        try LogFixture.appendLines(sb.env.claudeLogsDir.appendingPathComponent("main2.log"), [(at(0), LogFixture.initLine(.a))])
+        try LogFixture.appendLines(newer, [(at(1), LogFixture.initLine(.b))])
+        try LogFixture.appendLines(sb.env.mainLog, [(at(2), "noise")])
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        #expect(chmod(newer.path, 0o000) == 0)
+        #expect(signals.current().latestIdentity == nil)
+        #expect(chmod(newer.path, 0o600) == 0)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
     }
 
     @Test func theMultiAccountMarkerIsFoundAcrossAppendsAndResetOnRotation() throws {
@@ -209,6 +229,144 @@ struct ClaudeLogTests {
         try FileManager.default.moveItem(at: sb.env.mainLog, to: sb.env.claudeLogsDir.appendingPathComponent("main1.log"))
         try LogFixture.appendLines(sb.env.mainLog, [(at(3), "fresh file")])
         #expect(!signals.current().nativeMultiAccount)
+    }
+
+    // MARK: - Only what was added (status polling)
+
+    /// The last identity can lie far back in a long log: a new line costs that line, not the log again.
+    @Test func onlyAddedLinesAreReadAfterTheFirstLook() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        try LogFixture.append(sb.env.mainLog, LogFixture.line(at(0), LogFixture.initLine(.a)) + "\n" + filler(megabytes: 1))
+        let reads = Recorder<Int>()
+        var log = ClaudeLog(logsDir: sb.env.claudeLogsDir)
+        log.onRead = { _, count in reads.append(count) }
+        let signals = ClaudeLogSignals(log: log)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        for second in 1...3 {
+            let before = reads.values.count
+            let added = LogFixture.line(at(Double(second)), "noise") + "\n"
+            try LogFixture.append(sb.env.mainLog, added)
+            for _ in 0..<2 { #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account) }
+            #expect(Array(reads.values.dropFirst(before)) == [added.utf8.count])
+        }
+    }
+
+    /// Claude writes while the first look is still searching.
+    @Test func aLineAddedDuringTheFirstLookIsNotSkipped() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        try LogFixture.appendLines(sb.env.mainLog, [(at(0), LogFixture.initLine(.a))])
+        let main = sb.env.mainLog, reads = Recorder<Int>()
+        var log = ClaudeLog(logsDir: sb.env.claudeLogsDir)
+        log.onRead = { _, count in
+            reads.append(count)
+            if reads.values.count == 1 { try? LogFixture.appendLines(main, [(Self.t0.addingTimeInterval(1), LogFixture.initLine(.b))]) }
+        }
+        let signals = ClaudeLogSignals(log: log)
+        _ = signals.current()
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
+    }
+
+    /// Claude may be in the middle of a line: half of one is looked at again once the rest is there.
+    @Test func aLineWrittenInTwoPartsIsFound() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        try LogFixture.appendLines(sb.env.mainLog, [(at(0), LogFixture.initLine(.a))])
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        _ = signals.current()
+        let line = LogFixture.line(at(1), LogFixture.cacheKeyLine(.b)) + "\n"
+        let account = try #require(line.range(of: "acct:" + FakeIdentity.b.account.prefix(10)))
+        try LogFixture.append(sb.env.mainLog, String(line[..<account.upperBound]))
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        try LogFixture.append(sb.env.mainLog, String(line[account.upperBound...]))
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
+    }
+
+    @Test func aLogoutAddedLaterIsSeenUntilTheNextIdentity() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        var seen: [String] = []
+        // What each look finds added; the last one finds a sign-out and a new sign-in at once.
+        for (second, added) in [[LogFixture.initLine(.a)], [LogFixture.logout], ["noise"], [LogFixture.cacheKeyLine(.b)],
+                                [LogFixture.cacheKeyLine(.b) + " User is logged out"],
+                                [LogFixture.cacheKeyLine(.b), LogFixture.logout, LogFixture.initLine(.a)]].enumerated() {
+            try LogFixture.appendLines(sb.env.mainLog, added.map { (at(Double(second)), $0) })
+            let signal = try #require(signals.current().latestIdentity)
+            seen.append(signal.accountUuid.prefix(1) + (signal.loggedOutAfter ? " out" : ""))
+        }
+        #expect(seen == ["a", "a out", "a out", "b", "b out", "a"])
+    }
+
+    @Test func aShorterFileIsSearchedAgain() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        // The last line is still being written, so the file is longer than its whole lines, and longer at the last look.
+        for part in [LogFixture.line(at(0), LogFixture.initLine(.a)) + "\n", String(repeating: "x", count: 400)] {
+            try LogFixture.append(sb.env.mainLog, part)
+            #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        }
+        #expect(truncate(sb.env.mainLog.path, 0) == 0)
+        try LogFixture.appendLines(sb.env.mainLog, [(at(1), LogFixture.initLine(.b)), (at(2), String(repeating: "y", count: 200))])
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
+    }
+
+    @Test func afterARotationTheOldFilesCount() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        func rotate() throws {
+            for (from, to) in [("main1.log", "main2.log"), ("main.log", "main1.log")] {
+                let source = sb.env.claudeLogsDir.appendingPathComponent(from)
+                guard FileManager.default.fileExists(atPath: source.path) else { continue }
+                try FileManager.default.moveItem(at: source, to: sb.env.claudeLogsDir.appendingPathComponent(to))
+            }
+        }
+        try LogFixture.appendLines(sb.env.mainLog, [(at(0), LogFixture.initLine(.a))])
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        try rotate()
+        try LogFixture.appendLines(sb.env.mainLog, [(at(1), "fresh file")])
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        // A new file longer than the last one is still read from its start.
+        try rotate()
+        try LogFixture.append(sb.env.mainLog, LogFixture.line(at(2), LogFixture.initLine(.b)) + "\n" + filler(megabytes: 0.01))
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.b.account)
+    }
+
+    /// The answer from the older files is kept like any other while there is no `main.log`, or an empty one.
+    @Test(arguments: [true, false]) func anEmptyLogDoesNotCostTheOlderOnesOnEveryLook(exists: Bool) throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        try LogFixture.appendLines(sb.env.claudeLogsDir.appendingPathComponent("main1.log"), [(at(0), LogFixture.initLine(.a))])
+        if exists { try LogFixture.append(sb.env.mainLog, "") }
+        let (log, reads) = observedLog(sb)
+        let signals = ClaudeLogSignals(log: log)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        let once = reads.count("main1.log")
+        for _ in 0..<3 { #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account) }
+        #expect(reads.count("main1.log") == once)
+    }
+
+    /// Claude wrote between the file's `stat` and the read: the next look finds a changed file with nothing to add.
+    @Test func aLookWithNothingToAddDoesNotSearchTheWholeLog() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        try LogFixture.append(sb.env.mainLog, LogFixture.line(at(0), LogFixture.initLine(.a)) + "\n" + filler(megabytes: 1))
+        let (log, reads) = observedLog(sb)
+        let signals = ClaudeLogSignals(log: log)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        let once = reads.count("main.log")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: sb.env.mainLog.path)
+        #expect(signals.current().latestIdentity?.accountUuid == FakeIdentity.a.account)
+        #expect(reads.count("main.log") <= once + 1)
+    }
+
+    /// A continuation line belongs to the line before it, also when that one was read on an earlier look.
+    @Test func anAddedLineWithoutATimeTakesTheLastOne() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let signals = ClaudeLogSignals(log: ClaudeLog(logsDir: sb.env.claudeLogsDir))
+        try LogFixture.appendLines(sb.env.mainLog, [(at(0), LogFixture.initLine(.a))])
+        for (second, identity) in [(7.0, FakeIdentity.b), (9, .a)] {
+            try LogFixture.appendLines(sb.env.mainLog, [(at(second), "noise")])
+            _ = signals.current()
+            try LogFixture.append(sb.env.mainLog, "  " + LogFixture.cacheKeyLine(identity) + "\n")
+            #expect(signals.current().latestIdentity == ClaudeLog.IdentitySignal(
+                timestamp: at(second), accountUuid: identity.account, orgUuid: identity.org, loggedOutAfter: false))
+        }
     }
 
     @Test func latestIdentityPrefersNewestSignal() throws {

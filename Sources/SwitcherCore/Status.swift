@@ -75,7 +75,8 @@ extension Switcher {
         let all = accounts()
         let procs = table.all() ?? []
         let main = processes.mainProcesses(in: procs).first
-        let active = activeIdentity()
+        let signals = logSignals.current()
+        let active = activeIdentity(given: signals.latestIdentity)
         let now = clock.now()
 
         let codeEmails = codeSessionEmails(in: procs)
@@ -111,7 +112,7 @@ extension Switcher {
             codeSessions: main.map { processes.codeSessionCLIs(in: procs, main: $0).count } ?? 0)
 
         var warnings: [String] = []
-        let native = logSignals.current().nativeMultiAccount
+        let native = signals.nativeMultiAccount
         if native { warnings.append(L10n.t(.warnNativeMultiAccount)) }
         if main != nil && active == nil { warnings.append(L10n.t(.warnActiveUnknown)) }
         if swapper.journalPresent {

@@ -291,15 +291,26 @@ struct RelauncherGuardTests {
         let reads: ReadCounter
     }
 
-    func countingSetup() throws -> CountingSetup {
+    /// `extra` are more arguments after the script, made in the sandbox: a file with that content, a folder for nil.
+    func countingSetup(script body: String = "open -a Claude\n",
+                       extra: [(name: String, content: Data?)] = []) throws -> CountingSetup {
         let sb = try Sandbox()
         let label = "com.user.claude-counted"
         let scriptsDir = sb.root.appendingPathComponent("scripts")
         try FileManager.default.createDirectory(at: scriptsDir, withIntermediateDirectories: true)
         let script = scriptsDir.appendingPathComponent("\(label).sh")
-        try Data("open -a Claude\n".utf8).write(to: script)
+        try Data(body.utf8).write(to: script)
+        let arguments = try extra.map { item in
+            let url = sb.root.appendingPathComponent(item.name)
+            if let content = item.content {
+                try content.write(to: url)
+            } else {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            }
+            return url.path
+        }
         let plist = try AgentFixture.writePlist(env: sb.env, label: label, plist: [
-            "Label": label, "ProgramArguments": [script.path],
+            "Label": label, "ProgramArguments": [script.path] + arguments,
         ])
         let world = FakeWorld(env: sb.env)
         world.addAgent(label: label, plist: plist, loaded: true)
@@ -317,6 +328,55 @@ struct RelauncherGuardTests {
         #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
         #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
         #expect(s.reads.count(s.script.path) == 1)
+    }
+
+    /// An agent's own log is too big to be read, so that it grew says nothing about what the agent starts.
+    @Test func aGrowingLogArgumentKeepsTheScan() throws {
+        let s = try countingSetup(extra: [("worker.log", Data(count: 70_000))]); defer { s.sb.remove() }
+        #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
+        try LogFixture.append(s.sb.root.appendingPathComponent("worker.log"), String(repeating: "x", count: 500))
+        #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
+        #expect(s.reads.count(s.script.path) == 1)
+    }
+
+    @Test func aChangedFolderArgumentKeepsTheScan() throws {
+        let s = try countingSetup(extra: [("work", nil)]); defer { s.sb.remove() }
+        _ = s.guardian.discover()
+        try Data("x".utf8).write(to: s.sb.root.appendingPathComponent("work/new"))
+        #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
+        #expect(s.reads.count(s.script.path) == 1)
+    }
+
+    /// Below the read limit there is something to read again.
+    @Test func aLogThatBecameSmallIsReadAgain() throws {
+        let s = try countingSetup(script: "sleep 30\n", extra: [("worker.log", Data(count: 70_000))]); defer { s.sb.remove() }
+        #expect(s.guardian.discover().isEmpty)
+        try Data("open -a Claude\n".utf8).write(to: s.sb.root.appendingPathComponent("worker.log"))
+        #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
+        #expect(s.reads.count(s.script.path) == 2)
+    }
+
+    /// The largest script that is still read: one byte under the limit.
+    @Test func aChangedScriptJustUnderTheLimitIsReadAgain() throws {
+        let padding = String(repeating: "#", count: RelauncherGuard.argReadLimit - 1 - "open -a Claude\n".utf8.count)
+        let s = try countingSetup(script: "open -a Safari\n" + padding); defer { s.sb.remove() }
+        #expect(s.guardian.discover().isEmpty)
+        try Data(("open -a Claude\n" + padding).utf8).write(to: s.script)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: s.script.path)
+        #expect(s.guardian.discover().map(\.label) == ["com.user.claude-counted"])
+    }
+
+    /// A plist is read up to 1 MiB, an argument up to 64 KiB: a plist between the two counts.
+    @Test func aChangedPlistAboveTheArgumentLimitIsReadAgain() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let label = "com.user.claude-padded"
+        let guardian = RelauncherGuard(env: sb.env, fs: sb.fs, runner: FakeWorld(env: sb.env))
+        for (arguments, expected) in [(["/bin/echo", "hi"], []), (["/usr/bin/open", "-a", "Claude"], [label])] {
+            try AgentFixture.writePlist(env: sb.env, label: label, plist: [
+                "Label": label, "ProgramArguments": arguments, "Padding": String(repeating: "x", count: 100_000),
+            ])
+            #expect(guardian.discover().map(\.label) == expected)
+        }
     }
 
     @Test func aSmallBinaryArgumentStillLetsTheScanBeCached() throws {

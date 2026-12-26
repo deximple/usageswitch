@@ -332,12 +332,15 @@ public final class Switcher: @unchecked Sendable {
     }
 
     /// Identity Claude Desktop is (or was last) signed in as: the config marker and the newest log
-    /// evidence must agree, and no logout may have followed.
-    public func activeIdentity() -> (account: String, org: String)? {
+    /// evidence must agree, and no logout may have followed. Sign-ins are saved and switched under this
+    /// name, and the one it names is not removed, so it is looked up in the log itself; only status
+    /// polling uses `logSignals`.
+    public func activeIdentity() -> (account: String, org: String)? { activeIdentity(given: log.latestIdentity()) }
+
+    func activeIdentity(given signal: ClaudeLog.IdentitySignal?) -> (account: String, org: String)? {
         guard let config = try? ClaudeConfig.load(env.claudeConfigJSON),
               let known = config.lastKnownAccountUuid,
-              let signal = logSignals.current().latestIdentity,
-              signal.accountUuid == known, !signal.loggedOutAfter else { return nil }
+              let signal, signal.accountUuid == known, !signal.loggedOutAfter else { return nil }
         return (signal.accountUuid, signal.orgUuid)
     }
 

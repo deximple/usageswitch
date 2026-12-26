@@ -7,14 +7,13 @@ public struct Relauncher: Codable, Equatable, Sendable {
 }
 
 /// Remembers the last clean scan for status polling. A scan is reused only while every plist and every
-/// file it inspected still has the same size and modification time. Switching never reads this cache.
+/// file it read still has the same size and modification time; a folder or a file too big to read says
+/// nothing to the scan, so its changes don't count. Switching never reads this cache.
 final class RelauncherScanCache: @unchecked Sendable {
     struct Entry {
         let plistNames: [String]
-        /// Every path the scan inspected, in scan order.
-        let paths: [String]
-        /// `RelauncherGuard.fingerprint(of:)` for each of `paths`, taken just before it was read.
-        let fingerprints: [String]
+        /// Every path the scan inspected, in scan order, with its fingerprint from just before it was read.
+        let inspected: [RelauncherGuard.Inspected]
         let relaunchers: [Relauncher]
     }
 
@@ -42,10 +41,26 @@ public struct RelauncherGuard: Sendable {
 
     /// Script arguments are read binary-aware so a small binary returns `.data` — only a real
     /// read failure counts as `.unreadable` (its content is still skipped on the NUL check).
-    public static let argReader = BoundedReader { BoundedReader.readBounded($0, limit: 65_536, allowBinary: true) }
+    public static let argReader = BoundedReader { BoundedReader.readBounded($0, limit: argReadLimit, allowBinary: true) }
     let cache: RelauncherScanCache
     static let launchctl = "/bin/launchctl"
     static let plistReadLimit = 1_048_576
+    static let argReadLimit = 65_536
+
+    struct Inspected {
+        let path: String
+        /// What the scan reads of it at most.
+        let limit: Int
+        let fingerprint: String
+
+        init(_ path: String, limit: Int) {
+            self.path = path
+            self.limit = limit
+            fingerprint = RelauncherGuard.fingerprint(of: path, limit: limit)
+        }
+
+        var isUnchanged: Bool { RelauncherGuard.fingerprint(of: path, limit: limit) == fingerprint }
+    }
 
     public init(env: SwitcherEnvironment, fs: SafeFS, runner: CommandRunner, reader: BoundedReader = RelauncherGuard.argReader) {
         self.env = env
@@ -55,18 +70,16 @@ public struct RelauncherGuard: Sendable {
         self.cache = RelauncherScanCache()
     }
 
-    /// For status display. Reuses the previous scan while nothing it looked at has changed.
+    /// For status display. Reuses the previous scan while nothing it read has changed.
     public func discover() -> [Relauncher] {
         let names = plistNames()
-        if let cached = cache.get(), cached.plistNames == names,
-           cached.paths.map(Self.fingerprint(of:)) == cached.fingerprints {
+        if let cached = cache.get(), cached.plistNames == names, cached.inspected.allSatisfy(\.isUnchanged) {
             return cached.relaunchers
         }
         let result = scan()
         // A scan that could not verify something is never remembered.
         cache.store(result.unverified.isEmpty && !result.readFailed && plistNames() == names
-            ? RelauncherScanCache.Entry(plistNames: names, paths: result.inspected.map(\.path),
-                                        fingerprints: result.inspected.map(\.fingerprint),
+            ? RelauncherScanCache.Entry(plistNames: names, inspected: result.inspected,
                                         relaunchers: result.relaunchers)
             : nil)
         return result.relaunchers
@@ -77,10 +90,13 @@ public struct RelauncherGuard: Sendable {
             .filter { $0.hasSuffix(".plist") }.sorted()
     }
 
-    /// Size and modification time of what `path` resolves to; never opens the file.
-    static func fingerprint(of path: String) -> String {
+    /// Size and modification time of what `path` resolves to; never opens the file. A folder, or a file of
+    /// `limit` bytes or more, is never read (`shouldHaveBeenReadable`): an agent's own growing log must not
+    /// cost a fresh scan on every status poll.
+    static func fingerprint(of path: String, limit: Int) -> String {
         var info = stat()
         guard stat(path, &info) == 0 else { return "missing" }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_size < off_t(limit) else { return "not read" }
         return "\(info.st_size):\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec):\(info.st_ino)"
     }
 
@@ -92,14 +108,14 @@ public struct RelauncherGuard: Sendable {
     }
 
     func scan() -> (relaunchers: [Relauncher], unverified: [String],
-                    inspected: [(path: String, fingerprint: String)], readFailed: Bool) {
+                    inspected: [Inspected], readFailed: Bool) {
         var readFailed = false
         var relaunchers: [Relauncher] = []
         var unverified: [String] = []
-        var inspected: [(path: String, fingerprint: String)] = []
+        var inspected: [Inspected] = []
         for name in plistNames() {
             let url = env.launchAgentsDir.appendingPathComponent(name)
-            inspected.append((url.path, Self.fingerprint(of: url.path)))
+            inspected.append(Inspected(url.path, limit: Self.plistReadLimit))
             let plistData: Data
             switch reader.read(atPath: url.path, using: { BoundedReader.readBounded($0, limit: Self.plistReadLimit, allowBinary: true) }) {
             case let .data(data):
@@ -119,12 +135,12 @@ public struct RelauncherGuard: Sendable {
             var scriptTimedOut = false
             for arg in args where arg.hasPrefix("/") {
                 // Only small text scripts are inspected; binaries (NUL bytes) are skipped.
-                inspected.append((arg, Self.fingerprint(of: arg)))
+                inspected.append(Inspected(arg, limit: Self.argReadLimit))
                 switch reader.read(atPath: arg) {
                 case let .data(body):
                     if !body.contains(0) { text += "\n" + String(decoding: body, as: UTF8.self) }
                 case .unreadable:
-                    if Self.shouldHaveBeenReadable(arg, limit: 65_536) { readFailed = true }
+                    if Self.shouldHaveBeenReadable(arg, limit: Self.argReadLimit) { readFailed = true }
                     continue
                 case .timedOut:
                     scriptTimedOut = true

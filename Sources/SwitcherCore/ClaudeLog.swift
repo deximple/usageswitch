@@ -32,7 +32,7 @@ public struct ClaudeLog: Sendable {
     public let logsDir: URL
     public static let fileNames = ["main.log", "main1.log", "main2.log", "main3.log", "main4.log"]
 
-    /// Status polling looks here first; the whole file is read only when the tail has no answer.
+    /// A search for the newest match looks here first; the whole file is read only when the tail has no answer.
     static let tailBytes = 262_144
     /// Called with the file name and byte count of every read (tests count reads through it).
     var onRead: (@Sendable (String, Int) -> Void)?
@@ -86,7 +86,8 @@ public struct ClaudeLog: Sendable {
             // One byte early, so a tail that begins exactly on a line boundary keeps its first line.
             try? handle.seek(toOffset: cut ? size - UInt64(tailBytes) - 1 : 0)
         }
-        guard var data = try? handle.readToEnd() else { return nil }
+        // At the end of a file `readToEnd()` answers nil: only a thrown error is a failed read.
+        guard var data = try? handle.readToEnd() ?? Data() else { return nil }
         onRead?(name, data.count)
         if cut {
             guard let newline = data.firstIndex(of: 0x0A) else { return "" }
@@ -100,7 +101,7 @@ public struct ClaudeLog: Sendable {
         guard let handle = try? FileHandle(forReadingFrom: logsDir.appendingPathComponent(name)) else { return nil }
         defer { try? handle.close() }
         try? handle.seek(toOffset: offset)
-        guard let data = try? handle.readToEnd() else { return nil }
+        guard let data = try? handle.readToEnd() ?? Data() else { return nil }
         onRead?(name, data.count)
         return data
     }
@@ -116,8 +117,8 @@ public struct ClaudeLog: Sendable {
         scanNewest(match).found
     }
 
-    /// `newestMatch`, plus whether every log file there was read: a miss proves nothing about a log
-    /// that could not be read (audit A-3).
+    /// `newestMatch`, plus whether every log file up to the match was read (all of them on a miss): a miss
+    /// proves nothing about a log that could not be read (audit A-3).
     private func scanNewest<T>(_ match: (Line) -> T?) -> (found: (value: T, loggedOutAfter: Bool)?, complete: Bool) {
         var loggedOutInNewerFiles = false
         var complete = true
@@ -205,15 +206,20 @@ public struct ClaudeLog: Sendable {
     /// names `acct:<uuid>|…:<org>` (these appear constantly while signed in). Scans newest file first.
     public func latestIdentity() -> IdentitySignal? { latestIdentityScan().signal }
 
-    /// `latestIdentity`, plus whether every log file there was read (a nil signal then means the log
-    /// really names no account, not that a read failed).
+    /// The account and org one line is evidence for, if any.
+    static func identity(in line: Line) -> (account: String, org: String)? { parseInit(line) ?? parseCacheKey(line) }
+
+    /// `latestIdentity`, plus whether every log file it needed was read (a nil signal then means the log
+    /// really names no account, not that a read failed). An account found behind a file that could not be
+    /// read is not named: that file may name a newer one.
     func latestIdentityScan() -> (signal: IdentitySignal?, complete: Bool) {
-        let scan = scanNewest { line in (Self.parseInit(line) ?? Self.parseCacheKey(line)).map { (line.timestamp, $0) } }
+        let scan = scanNewest { line in Self.identity(in: line).map { (line.timestamp, $0) } }
+        guard scan.complete else { return (nil, false) }
         let signal = scan.found.map { found in
             IdentitySignal(timestamp: found.value.0, accountUuid: found.value.1.account,
                            orgUuid: found.value.1.org, loggedOutAfter: found.loggedOutAfter)
         }
-        return (signal, scan.complete)
+        return (signal, true)
     }
 
     /// Design D2-5 recapture guard: the last `[LocalSessionManager] Initialization succeeded` exists and no

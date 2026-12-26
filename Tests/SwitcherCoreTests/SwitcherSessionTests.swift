@@ -145,6 +145,14 @@ struct SwitcherSessionTests {
         #expect(status.warnings.count == 2) // native multi-account + cannot confirm sign-in
     }
 
+    /// Status is asked for every few seconds: a log that has not changed is not opened again.
+    @Test func statusDoesNotReadAnUnchangedLogAgain() throws {
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        #expect(rig.switcher.status().claude.activeOrgUuid == FakeIdentity.a.org)
+        #expect(chmod(rig.env.mainLog.path, 0o000) == 0)
+        #expect(rig.switcher.status().claude.activeOrgUuid == FakeIdentity.a.org)
+    }
+
     @Test func statusWhileNotRunningWithPendingState() throws {
         let rig = try Rig.make(running: false); defer { rig.cleanup() }
         _ = try rig.switcher.relaunchers.suspendAll()

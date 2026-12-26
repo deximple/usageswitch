@@ -68,7 +68,7 @@ struct SwitcherSwitchTests {
         let backup = try #require(rig.switcher.store.originalBackup())
         #expect(fileData(backup.appendingPathComponent("Cookies")) == originalA)
         // Status agrees.
-        #expect(rig.switcher.activeIdentity()?.account == FakeIdentity.b.account)
+        #expect(rig.switcher.status().claude.activeAccountUuid == FakeIdentity.b.account)
         let order: [SwitchStep] = [.preflight, .suspendingRelaunchers, .quittingClaude, .capturingOutgoing, .backingUp,
                                    .swapping, .launching, .verifying, .restoringRelaunchers, .done]
         #expect(log.steps == order)
