@@ -152,6 +152,72 @@ struct ClaudeUsageTests {
                                                                       hour: 19, minute: 40)))
     }
 
+    /// What the panel text reads as at a moment given in UTC.
+    private func windows(_ panel: String, at moment: String) throws -> [UsageWindow] {
+        try ClaudeUsageText.windows(panel, readAt: try #require(UsageJSON.isoDate(moment))).get()
+    }
+
+    @Test("a reset in another year than the read is printed with its year", arguments: [
+        ("Jan 1, 2027 at 3pm (Asia/Seoul)", "2026-12-25T05:30:00Z", "2027-01-01T06:00:00Z"),
+        ("Jan 1, 2027 at 3:59pm (Asia/Seoul)", "2026-12-25T05:30:00Z", "2027-01-01T06:59:00Z"),
+        // The clock of the zone it names, not this Mac's.
+        ("Jan 1, 2027 at 12am (America/Los_Angeles)", "2026-12-31T20:00:00Z", "2027-01-01T08:00:00Z"),
+        // A CLI run by Node writes a comma for "at".
+        ("Jan 1, 2027, 3pm (Asia/Seoul)", "2026-12-25T05:30:00Z", "2027-01-01T06:00:00Z"),
+        // Read on New Year's Day: the reset just past, not one a year ahead.
+        ("Dec 31, 2026 at 3pm (Asia/Seoul)", "2027-01-01T03:00:00Z", "2026-12-31T06:00:00Z"),
+        // The year it prints, even when another year's date is nearer.
+        ("Jan 1, 2028 at 3pm (Asia/Seoul)", "2026-12-25T05:30:00Z", "2028-01-01T06:00:00Z"),
+    ])
+    func resetWithAYear(reset: String, readAt: String, expected: String) throws {
+        let read = try windows("Current week (all models): 41% used · resets \(reset)", at: readAt)
+        let moment: Date = try #require(UsageJSON.resetDateISO(expected))
+        #expect(read == [UsageWindow(durationMinutes: 10080, usedPercent: 41, resetsAt: moment)])
+    }
+
+    @Test("a date without a year is the nearest one", arguments: [
+        ("Jan 2 at 3pm (Asia/Seoul)", "2026-12-28T03:00:00Z", "2027-01-02T06:00:00Z"),
+        ("Dec 30, 3pm (Asia/Seoul)", "2026-12-25T05:30:00Z", "2026-12-30T06:00:00Z"),
+        // Printed just before midnight on New Year's Eve and read just after.
+        ("Dec 31 at 11:59pm (Asia/Seoul)", "2026-12-31T15:00:05Z", "2026-12-31T14:59:00Z"),
+        // Past by more than a day is still past, not 363 days ahead.
+        ("Dec 23 at 3pm (Asia/Seoul)", "2026-12-25T07:00:00Z", "2026-12-23T06:00:00Z"),
+        ("Feb 29 at 9am (UTC)", "2028-02-25T00:00:00Z", "2028-02-29T09:00:00Z"),
+        // The day exists even when daylight saving time skips the hour: this year's, an hour on.
+        ("Mar 8 at 2:30am (America/Los_Angeles)", "2026-03-05T00:00:00Z", "2026-03-08T10:30:00Z"),
+    ])
+    func resetWithoutAYear(reset: String, readAt: String, expected: String) throws {
+        let read = try windows("Current week (all models): 41% used · resets \(reset)", at: readAt)
+        let moment: Date = try #require(UsageJSON.resetDateISO(expected))
+        #expect(read.map(\.resetsAt) == [moment])
+    }
+
+    @Test("a limit that prints no reset, or one this build can't read, is read without it", arguments: [
+        "", " · resets next Friday (Asia/Seoul)", " · resets Jan 1, 2027 at 3pm",
+        " · resets Jan 1, 2027 at 3pm (Etc/Unknown)", " · resets Feb 30, 2027 at 3pm (Asia/Seoul)",
+    ])
+    func limitWithoutAReadableReset(tail: String) throws {
+        let read = try windows("Current session: 0% used\(tail)", at: "2026-12-25T05:30:00Z")
+        #expect(read == [UsageWindow(durationMinutes: 300, usedPercent: 0, resetsAt: nil)])
+    }
+
+    @Test("a limit that was overrun is used up, not a changed format")
+    func overrunLimit() throws {
+        let read = try windows("Current week (Fable): 103% used · resets Dec 30 at 3pm (Asia/Seoul)",
+                               at: "2026-12-25T05:30:00Z")
+        #expect(read.map(\.scope) == ["Fable"])
+        #expect(read.map(\.usedPercent) == [100])
+    }
+
+    @Test("one line whose limit can't be read still refuses the whole panel")
+    func oneUnreadableLimit() {
+        let panel = """
+            Current week (all models): 41% used · resets Nov 6 at 12:59pm (Asia/Seoul)
+            Current month: 100% used · resets Dec 1 at 9am (Asia/Seoul)
+            """
+        #expect(ClaudeUsageText.windows(panel, readAt: readAt) == .failure(.unreadable))
+    }
+
     @Test("text parsing: no Current line is notReporting, an unknown Current line is unreadable")
     func textFailures() {
         let noWindows = ClaudeUsageText.windows("You are on the API plan\nNo limits to show", readAt: readAt)
