@@ -68,7 +68,7 @@ them; this tool never opens a credential, so it only lists them as not checked.
 Structured Claude limits the app can't read are fixed in `ClaudeUsageLimits` (in
 `Sources/SwitcherCore/Usage/`). The report lists the key names and JSON types the limits now have;
 until the reader handles them the app shows the panel's numbers, whose reset times move by a minute
-from run to run, so the run-out forecast for Claude keeps starting over.
+from run to run.
 
 A model limit the Guide maps to no model is not a parser problem: the app shows the limit, but the
 Guide ranks as if it weren't there, so a model whose limit is used up is still suggested. The report

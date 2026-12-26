@@ -24,8 +24,13 @@ final class UsageModel: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var nextRefresh = Date().addingTimeInterval(300)
     private(set) var refreshedWithoutClaudeStatus = false
-    /// Drain speed per window key; `unknown` until two readings line up.
-    @Published private(set) var pace: [String: UsagePace.Reading] = [:]
+    /// Each row's last good reading and how fast its limits drain. Session-scoped: a restart starts over.
+    @Published private var paceTracker = UsagePaceTracker()
+    /// Drain speed per window key; `unknown` until two readings line up. Only for the tools that have
+    /// shown one so far: from the slope of two reads, a verdict on the others would come and go.
+    var pace: [String: UsagePace.Reading] {
+        paceTracker.readings.filter { $0.key.hasPrefix("codex:") || $0.key.hasPrefix("copilot:") }
+    }
     @Published private(set) var suggestionLogHints: [String: SuggestionLogSummary.Hint] = [:]
     @Published private(set) var apiUsageEstimates: [APIVendor: APIUsageEstimate] = [:]
     /// Actual spend from registered admin billing keys; a vendor absent here falls back
@@ -69,8 +74,6 @@ final class UsageModel: ObservableObject {
     /// When the in-flight (or last) read began; the refresh policy compares resets against it.
     private var lastReadStartedAt: Date?
     private var refreshStartedAt: Date?
-    /// Last ok sample per window key, for pace. Session-scoped: a restart starts over.
-    private var previousSamples: [String: UsagePace.Sample] = [:]
     /// Window keys that already alerted, per `UsageAlerts` hysteresis rules.
     /// Limits already warned about. Loaded from the store on first use, saved when it changes.
     private var alertState: UsageAlertState?
@@ -404,8 +407,7 @@ final class UsageModel: ObservableObject {
         suggestionLogReader = nil
         suggestionLogHints = [:]
         apiUsageEstimates = [:]
-        pace = [:]
-        previousSamples = [:]
+        paceTracker = UsagePaceTracker()
     }
 
     /// `.live()` resolves installed apps via file lookups — build it once, not per call.
@@ -787,7 +789,7 @@ final class UsageModel: ObservableObject {
         usages = UsageCollection.applyingConsent(
             to: usages, enabledProviders: enabled, hiddenProviders: hidden,
             installedProviders: Set(installations.map(\.provider)), now: Date())
-        revoked.forEach { clearPace($0) }
+        revoked.forEach { paceTracker.forget($0) }
         // Persist the swapped rows at once — a crash between the swap and the next refresh
         // must not resurrect a revoked provider's data (audit B-11). Before the first status
         // arrives the full snapshot can't be rebuilt, so the revoked rows are cut from the file.
@@ -857,22 +859,13 @@ final class UsageModel: ObservableObject {
         guard generation == self.generation else { return }
         // retained-window policy + stable provider order live in the core seam
         usages = UsageCollection.replacing(provider: provider, readings: rows, in: usages, now: Date())
-        // Recompute this provider's pace immediately against the prior round's samples so verdicts
-        // don't vanish while slower peers finish; changed logins and failures still drop cleanly.
-        pace = UsagePace.updating(pace, provider: provider, usages: usages, previous: previousSamples)
-    }
-
-    /// Pace keys are "<provider>:<accountRef>:<window>" — clearing by prefix is
-    /// the safe narrow drop until the single final updatePace rebuilds them.
-    private func clearPace(_ provider: UsageProvider) {
-        let prefix = provider.rawValue + ":"
-        pace = pace.filter { !$0.key.hasPrefix(prefix) }
+        // This provider's speed right away, so verdicts don't vanish while slower peers finish.
+        paceTracker.update(usages, provider: provider)
     }
 
     private func clearPace(rowID: String) {
+        paceTracker.forget(rowID: rowID)
         let prefix = rowID + "/"
-        pace = pace.filter { !$0.key.hasPrefix(prefix) }
-        previousSamples = previousSamples.filter { !$0.key.hasPrefix(prefix) }
         if let state = loadedAlertState() {
             let next = UsageAlertState(threshold: state.threshold,
                                        marks: state.marks.filter { !$0.key.hasPrefix(prefix) })
@@ -885,7 +878,7 @@ final class UsageModel: ObservableObject {
         let removed = Set(installations.map { $0.provider }).subtracting(installed.map { $0.provider })
         installations = installed
         usages = UsageInstallations.visible(usages, installations: installed)
-        removed.forEach { clearPace($0) }
+        removed.forEach { paceTracker.forget($0) }
     }
 
     private func finish(_ fresh: [AccountUsage], installed: [UsageInstallation],
@@ -908,7 +901,7 @@ final class UsageModel: ObservableObject {
         usages = UsageInstallations.visible(fresh, installations: installed).map { reading in
             reading.retainingWindows(from: usages.first(where: { $0.id == reading.id }), now: now)
         }
-        updatePace()
+        paceTracker.update(usages)
         let store = suggestionStore ?? SuggestionStateStore(env: env, fs: SafeFS(env: env))
         suggestionStore = store
         suggestionStateTask = Task.detached(priority: .utility) {
@@ -1046,34 +1039,6 @@ final class UsageModel: ObservableObject {
                                        registeredClaudeIDs: registeredClaudeIds,
                                        codexAccounts: AppModel.codex.status?.accounts ?? [],
                                        usages: usages)
-    }
-
-    /// Pace compares each fresh ok window with the previous sample of the same window. Samples are
-    /// rebuilt from scratch each refresh and only admitted windows (known identity, future reset)
-    /// leave one — a failure, a missing identity or a login change breaks the chain on its own.
-    private func updatePace() {
-        var readings: [String: UsagePace.Reading] = [:]
-        var nextSamples: [String: UsagePace.Sample] = [:]
-        for usage in usages where usage.state == .ok {
-            for window in usage.windows {
-                let key = UsagePriority.key(usage, window)
-                readings[key] = UsagePace.reading(window, previous: previousSamples[key],
-                                                  now: usage.readAt, identityKey: usage.identityKey)
-                guard usage.identityKey != nil,
-                      let resetsAt = window.resetsAt, resetsAt > usage.readAt,
-                      let anchor = UsagePace.anchor(for: window, previous: previousSamples[key],
-                                                    now: usage.readAt,
-                                                    identityKey: usage.identityKey) else { continue }
-                nextSamples[key] = UsagePace.Sample(at: usage.readAt, usedPercent: window.usedPercent,
-                                                    identityKey: usage.identityKey,
-                                                    resetsAt: resetsAt,
-                                                    durationMinutes: window.durationMinutes,
-                                                    anchorAt: anchor.at,
-                                                    anchorPercent: anchor.percent)
-            }
-        }
-        previousSamples = nextSamples
-        pace = readings
     }
 
     /// The remembered warnings, read from the store the first time they are needed.

@@ -252,8 +252,8 @@ struct LiveClaudeChecksTests {
         let finding = read(Sample.claudeStream(Sample.claudePanel, usageReport: renamedLimits)).finding
         #expect(finding.status == .drift)
         let summary: String = "The answer carries structured limits the app can no longer read, so it fell "
-            + "back to the panel text (3 usage windows). Reset times there move by a minute from run to run, "
-            + "which breaks the run-out forecast. Shape seen:"
+            + "back to the panel text (3 usage windows). Reset times there move by a minute from run to run. "
+            + "Shape seen:"
         #expect(finding.summary == summary)
         #expect(finding.details == [
             "`limits[].group: string`", "`limits[].is_active: boolean`", "`limits[].kind: string`",

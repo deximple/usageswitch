@@ -194,6 +194,13 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// reading under the same id can only be that account's.
     public var pinsAccountIdentity: Bool { provider == .claude && accountRef.hasPrefix("app:") }
 
+    /// What ties the reading to a sign-in: its own fingerprint, else the saved Claude account the row
+    /// is for. nil when nothing does. Compared in memory only, like `identityKey`.
+    public var loginKey: String? {
+        if let identityKey, !identityKey.isEmpty { return "login:" + identityKey }
+        return pinsAccountIdentity ? "account:" + accountRef.dropFirst("app:".count) : nil
+    }
+
     /// A failed/unavailable row that still carries windows: they are the last successful read's.
     public var showsLastKnown: Bool { state != .ok && state != .notReporting && !windows.isEmpty }
 
