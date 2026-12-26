@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.5 — Claude and Antigravity usage read again
+
+**Claude usage reads again around New Year.** Claude Code adds the year to a
+reset time that falls in another year, as in `resets Jan 1, 2027 at 3pm`.
+UsageSwitch didn't know that form, so in the last week of December an account
+with a reset in January couldn't be read and said "this Claude version may need
+a UsageSwitch update". It now reads the year.
+
+- A reset time UsageSwitch can't read no longer hides the whole account. The
+  limit stays, with **—** in place of its reset time. So does a limit Claude
+  prints without a reset time.
+- A limit that went past 100% used is shown as used up instead of hiding the
+  account.
+- A reset date printed without a year is taken as the nearest such date. On New
+  Year's Day, one from the day before could be shown as almost a year away.
+
+**Antigravity usage reads again.** `agy usage --json` sometimes reports slightly
+more than the whole of a limit as left. UsageSwitch took that for a changed
+format and dropped every Antigravity limit. It now reads it as 100% left.
+
 ## 2.6.4 — Antigravity `agy usage --json`, OpenCode 2, Grok CLI 2.x, and honest Claude CLI sign-out
 
 **Antigravity reads through `agy usage --json` with no direct Google API calls.**
