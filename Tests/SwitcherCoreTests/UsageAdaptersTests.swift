@@ -625,7 +625,7 @@ struct OpenCodeAdapterTests {
         #expect(http.requests.first?.headers["Authorization"] == "Bearer v1-file-key")
     }
 
-    @Test("an opencode.db kept elsewhere behind a link is read, not the old file")
+    @Test("an opencode.db that is a link is not read, and the old file does not stand in for it")
     func openCode2LinkedDatabase() throws {
         let (root, env) = try makeOpenCodeTempHome(logins: [.oauth("db-token")])
         defer { try? FileManager.default.removeItem(at: root) }
@@ -636,8 +636,9 @@ struct OpenCodeAdapterTests {
         let http = SpyTransport(); let creds = SpyCredentials()
         creds.files[root.appendingPathComponent(".local/share/opencode/auth.json").path] =
             #"{"opencode-go":{"type":"api","key":"old-file-key"}}"#.data(using: .utf8)
-        _ = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds, home: root, environment: env).collect()
-        #expect(http.requests.map { $0.headers["Authorization"] } == ["Bearer db-token"])
+        let rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: creds, home: root, environment: env).collect()
+        #expect(rows.map(\.state) == [.failed(.credentialUnreadable)])
+        #expect(http.requests.isEmpty)
     }
 
     @Test("expired OpenCode 2 OAuth sign-in falls back to stored key, or reports signInExpired with zero requests when alone")

@@ -73,10 +73,9 @@ public struct OpenCodeUsageCollector: Sendable {
     /// workspace, then stored `opencode-go` key, then stored `opencode` key.
     private func databaseCredential() -> CredentialLookup {
         guard FileManager.default.fileExists(atPath: databaseFile.path) else { return .none }
-        // A link counts as the file it points at.
-        let file = databaseFile.resolvingSymlinksInPath()
-        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
-              let db = try? SQLiteDB(path: file.path, mode: .readOnly),
+        // Only a regular file, like every other sign-in file: a link is not followed.
+        guard (try? databaseFile.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let db = try? SQLiteDB(path: databaseFile.path, mode: .readOnly),
               let table = try? db.query("SELECT name FROM pragma_table_info('credential')")
         else { return .unreadable }
         let columns = Set(table.compactMap { $0[0].text })
