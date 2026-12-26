@@ -156,6 +156,40 @@ struct SwitcherOutgoingSignInTests {
         #expect(rig.liveFingerprint() == before)
     }
 
+    /// Status polling carries its answer from one look to the next. A sign-in is saved under a name, so
+    /// that name comes from the log itself.
+    @Test func theOutgoingSignInIsNamedByTheLogNotByStatusPolling() throws {
+        let other = FakeIdentity(account: Self.a.account, org: "eeeeeeee-2222-4222-8222-eeeeeeeeeeee",
+                                 email: Self.a.email, name: "Same account, other organization")
+        let rig = try Rig.make(); defer { rig.cleanup() }
+        #expect(rig.switcher.status().claude.activeOrgUuid == Self.a.org)
+        // Cut and grown past its old end between two looks: polling takes that for lines added.
+        #expect(truncate(rig.env.mainLog.path, 0) == 0)
+        try LogFixture.appendLines(rig.env.mainLog, [(rig.world.now(), LogFixture.initLine(other)),
+                                                     (rig.world.now(), String(repeating: "x", count: 4096))])
+        #expect(try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false).recapturedOutgoing)
+        #expect(rig.switcher.store.latest(for: other.identity) != nil)
+        #expect(rig.switcher.store.latest(for: Self.a.identity) == nil)
+    }
+
+    /// The newest log could not be read, and the one before it ends in another organization of the same account.
+    @Test func theOutgoingSignInIsNotNamedByAnOlderLogWhenTheNewestCannotBeRead() throws {
+        let other = FakeIdentity(account: Self.a.account, org: "eeeeeeee-2222-4222-8222-eeeeeeeeeeee",
+                                 email: Self.a.email, name: "Same account, other organization")
+        let rig = try Rig.make(running: false, enrolled: [.a, .b]); defer { rig.cleanup() }
+        let env = rig.env
+        try FileManager.default.moveItem(at: env.mainLog, to: env.claudeLogsDir.appendingPathComponent("main1.log"))
+        try LogFixture.appendLines(env.mainLog, [(rig.world.now(), LogFixture.initLine(other))])
+        #expect(rig.switcher.activeIdentity()?.org == other.org)
+        #expect(chmod(env.mainLog.path, 0o000) == 0)
+        #expect(rig.switcher.activeIdentity() == nil)
+        let result = try rig.switcher.switchTo(FakeIdentity.b.key, confirmed: false) { step in
+            if step == .backingUp { chmod(env.mainLog.path, 0o600) }
+        }
+        #expect(!result.recapturedOutgoing && result.displacedPrevious != nil)   // kept aside, under no one's name
+        #expect(rig.switcher.store.generations(for: Self.a.identity).count == 1)
+    }
+
     // MARK: captureCurrent
 
     /// Settling a leftover journal inside the session restores files of another account than the pre-check saw.
