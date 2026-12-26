@@ -20,16 +20,19 @@ final class SpyCredentials: UsageCredentialReading, @unchecked Sendable {
     func read(_ url: URL) -> Data? { reads += 1; return files[url.path] }
 }
 
-private func expectRejectedWithoutRetainedWindows(_ reading: AccountUsage?) {
+/// The service refused the sign-in: the row has no numbers, and those another sign-in left under the same
+/// id five minutes ago — still good for a day — do not come back on it.
+private func expectRejectedKeepsNoOtherSignIn(_ reading: AccountUsage?) {
     #expect(reading?.state == .failed(.signInRejected))
     #expect(reading?.windows.isEmpty == true)
     guard let reading else { return }
+    let now = reading.readAt
     let previous = AccountUsage(id: reading.id, provider: reading.provider,
         accountRef: reading.accountRef, label: reading.label, plan: reading.plan,
-        windows: [UsageWindow(scope: nil, durationMinutes: 300, usedPercent: 50, resetsAt: nil)],
-        state: .ok, readAt: Date(timeIntervalSince1970: 0), toolVersion: reading.toolVersion,
-        authentication: reading.authentication, identityKey: reading.identityKey)
-    #expect(reading.retainingWindows(from: previous, now: Date()).windows.isEmpty)
+        windows: [UsageWindow(scope: nil, durationMinutes: 10080, usedPercent: 50, resetsAt: now.addingTimeInterval(86_400))],
+        state: .ok, readAt: now.addingTimeInterval(-300), toolVersion: reading.toolVersion,
+        authentication: .subscription, identityKey: "another sign-in")
+    #expect(reading.retainingWindows(from: previous, now: now).windows.isEmpty)
 }
 
 /// Counts every request the session would send (audit B-13).
@@ -168,7 +171,7 @@ struct GrokAdapterTests {
         let http = SpyTransport(); let creds = SpyCredentials()
         creds.files["/tmp/grok-home/.grok/auth.json"] = authJSON.data(using: .utf8)
         http.queue = [UsageHTTPResponse(status: status, body: Data())]
-        expectRejectedWithoutRetainedWindows(collector(http, creds).collect().first)
+        expectRejectedKeepsNoOtherSignIn(collector(http, creds).collect().first)
     }
 }
 
@@ -294,7 +297,7 @@ struct GeminiAdapterTests {
         creds.files["/tmp/gemini-home/.gemini/oauth_creds.json"] =
             #"{"access_token":"t1","expiry_date":9999999999999}"#.data(using: .utf8)
         http.queue = [UsageHTTPResponse(status: status, body: Data())]
-        expectRejectedWithoutRetainedWindows(collector(http, creds).collect().first)
+        expectRejectedKeepsNoOtherSignIn(collector(http, creds).collect().first)
         #expect(http.requests.count == 1)
     }
 
@@ -307,7 +310,7 @@ struct GeminiAdapterTests {
             UsageHTTPResponse(status: 200, body: #"{"cloudaicompanionProject":"p"}"#.data(using: .utf8)!),
             UsageHTTPResponse(status: status, body: Data()),
         ]
-        expectRejectedWithoutRetainedWindows(collector(http, creds).collect().first)
+        expectRejectedKeepsNoOtherSignIn(collector(http, creds).collect().first)
         #expect(http.requests.count == 2)
     }
 
@@ -410,7 +413,7 @@ struct DevinAdapterTests {
         let http = SpyTransport(); let creds = SpyCredentials()
         creds.files["/tmp/devin-home/.local/share/devin/credentials.toml"] = toml.data(using: .utf8)
         http.queue = [UsageHTTPResponse(status: status, body: Data())]
-        expectRejectedWithoutRetainedWindows(collector(http, creds).collect().first)
+        expectRejectedKeepsNoOtherSignIn(collector(http, creds).collect().first)
         #expect(http.requests.count == 1)
     }
 }
@@ -448,7 +451,7 @@ struct OpenCodeAdapterTests {
         let http = SpyTransport(); let creds = SpyCredentials()
         creds.files["/tmp/oc-home/.local/share/opencode/auth.json"] = #"{"opencode-go":{"type":"api","key":"g1"}}"#.data(using: .utf8)
         http.queue = [UsageHTTPResponse(status: 401, body: Data())]
-        expectRejectedWithoutRetainedWindows(collector(http, creds).collect().first)
+        expectRejectedKeepsNoOtherSignIn(collector(http, creds).collect().first)
     }
 
     @Test("403 means no Go plan, not rejected sign-in")
@@ -1093,14 +1096,14 @@ struct CursorCredentialTests {
     @Test("server 401 and 403 reject a present credential", arguments: [401, 403])
     func rejectedCredential(status: Int) {
         let runner = FakeUsageRunner()
-        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .failedToStart) }
+        runner.respond = { _ in UsageProcessResult(lines: [], outcome: .exited(44)) }
         let creds = SpyCredentials()
         creds.files["/tmp/cx/.cursor/auth.json"] = #"{"accessToken":"filetoken"}"#.data(using: .utf8)
         let http = FakeUsageHTTP()
         http.respond = { _ in (status: status, body: Data()) }
         let c = CursorUsageCollector(enabled: true, runner: runner,
             http: http, home: home, credentials: creds)
-        expectRejectedWithoutRetainedWindows(c.collect().first)
+        expectRejectedKeepsNoOtherSignIn(c.collect().first)
         #expect(http.calls.count == 1)
     }
 }

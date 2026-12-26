@@ -173,7 +173,7 @@ struct UsageLoginKeyTests {
         let one = try read("d1"), again = try read("d1"), other = try read("d2"), refused = try read("d1", status: 503)
         #expect(one.identityKey?.count == 64 && one.identityKey == again.identityKey && one.identityKey != other.identityKey)
         // A failed read still says whose it was; without a key there is nobody to name.
-        #expect(refused.state == .failed(.network) && refused.identityKey == one.identityKey)
+        #expect(refused.state == .failed(.serverError) && refused.identityKey == one.identityKey)
         let nobody = try read(nil)
         #expect(nobody.state == .unavailable(.noSignIn) && nobody.identityKey == nil)
         // It changes neither what a failed read keeps nor what is saved.

@@ -189,13 +189,8 @@ public struct OpenCodeUsageCollector: Sendable {
         let request = UsageHTTPRequest(url: Self.endpoint, method: .get,
             headers: headers, timeout: 10)
         guard let r = http.send(request) else { return [finish(.failed(.network))] }
-        switch r.status {
-        case 200: break
-        case 401: return [finish(.failed(.signInRejected))]
-        case 403: return [finish(.notReporting)] // no Go plan — not confirmed logout
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        // 403: no Go plan — not confirmed logout.
+        if let state = UsageHTTPStatus(r.status).state(forbidden: .notReporting) { return [finish(state)] }
         guard let root = UsageJSON.object(r.body),
               let usage = root["usage"] as? [String: Any] else {
             return [finish(.unavailable(.schemaChanged))]

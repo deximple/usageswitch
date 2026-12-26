@@ -121,11 +121,12 @@ public struct GeminiUsageCollector: Sendable {
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
             body: body, timeout: 10)
         guard let response = http.send(request) else { return .failed(.network) }
-        switch response.status {
-        case 400, 401: return .unavailable(.signInExpired)
-        case 429: return .failed(.rateLimited)
-        case 200: break
-        default: return .failed(.network)
+        // How Google answers a refresh token it no longer takes: the stored sign-in has run out.
+        if response.status == 400 || response.status == 401 { return .unavailable(.signInExpired) }
+        switch UsageHTTPStatus(response.status).state() {
+        case .failed(let problem): return .failed(problem)
+        case .unavailable(let problem): return .unavailable(problem)
+        case nil, .ok, .notReporting: break
         }
         // Only access_token + expires_in are read; a rotated refresh_token/id_token is ignored.
         guard let object = UsageJSON.object(response.body),
@@ -166,12 +167,7 @@ public struct GeminiUsageCollector: Sendable {
             body: #"{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}"#.data(using: .utf8),
             timeout: 10)
         guard let a = http.send(meta) else { return [finish(.failed(.network))] }
-        switch a.status {
-        case 200: break
-        case 401, 403: return [finish(.failed(.signInRejected))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        if let state = UsageHTTPStatus(a.status).state() { return [finish(state)] }
         guard let assist = UsageJSON.object(a.body) else {
             return [finish(.unavailable(.schemaChanged))]
         }
@@ -196,12 +192,7 @@ public struct GeminiUsageCollector: Sendable {
         let quota = UsageHTTPRequest(url: Self.quotaURL, method: .post, headers: headers,
             body: try? JSONEncoder().encode(Body(project: project)), timeout: 10)
         guard let q = http.send(quota) else { return [finish(.failed(.network))] }
-        switch q.status {
-        case 200: break
-        case 401, 403: return [finish(.failed(.signInRejected))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        if let state = UsageHTTPStatus(q.status).state() { return [finish(state)] }
         let buckets: [[String: Any]]
         if let arr = try? JSONSerialization.jsonObject(with: q.body) as? [[String: Any]] {
             buckets = arr

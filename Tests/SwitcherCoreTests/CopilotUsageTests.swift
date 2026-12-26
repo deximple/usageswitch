@@ -150,8 +150,9 @@ struct CopilotUsageTests {
     func statusMapping() {
         for (status, expected) in [(401, UsageState.failed(.signInRejected)),
                                    (403, UsageState.unavailable(.notEligible)),
+                                   (404, UsageState.failed(.signInRejected)),
                                    (429, UsageState.failed(.rateLimited)),
-                                   (500, UsageState.failed(.network))] {
+                                   (500, UsageState.failed(.serverError))] {
             let runner = tokenRunner(token: "t")
             let http = SpyTransport()
             http.queue = [UsageHTTPResponse(status: status, body: Data("{}".utf8))]

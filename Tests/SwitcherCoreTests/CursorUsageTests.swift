@@ -306,13 +306,13 @@ struct CursorUsageTests {
         #expect(usage?.windows.map(\.usedPercent) == [30, 7])
     }
 
-    @Test("other HTTP statuses and dead connections are a network failure")
+    @Test("a server error and a dead connection are told apart")
     func network() throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         var fake = fakeHTTP(usage: UsageFixture.cursorSplit, status: 500)
         var usage = collector(home: home, runner: fakeRunner(keychainToken: "tok"), http: fake).collect().first
-        #expect(usage?.state == .failed(.network))
+        #expect(usage?.state == .failed(.serverError))
         fake = fakeHTTP(usage: nil) // no response at all
         usage = collector(home: home, runner: fakeRunner(keychainToken: "tok"), http: fake).collect().first
         #expect(usage?.state == .failed(.network))

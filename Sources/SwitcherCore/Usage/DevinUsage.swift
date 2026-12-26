@@ -184,12 +184,7 @@ public struct DevinUsageCollector: Sendable {
             headers: ["Content-Type": "application/json", "Connect-Protocol-Version": "1"],
             body: body, timeout: 10)
         guard let r = http.send(request) else { return [finish(.failed(.network))] }
-        switch r.status {
-        case 200: break
-        case 401, 403: return [finish(.failed(.signInRejected))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        if let state = UsageHTTPStatus(r.status).state() { return [finish(state)] }
         guard let root = UsageJSON.object(r.body),
               let status = root["userStatus"] as? [String: Any],
               let planStatus = status["planStatus"] as? [String: Any] else {

@@ -169,7 +169,7 @@ A row without numbers always says why. Here is what each message means and what 
 | **Usage read was refused** | The tool's command-line program stopped without returning a usage report. | It retries at the next refresh. If it keeps happening, open the tool once in Terminal to check it's signed in and working. |
 | **Usage came back for a different account, so none is shown** | The sign-in changed during a read. UsageSwitch never shows another account's numbers. | Wait for the next refresh. |
 | **Couldn't read usage — this *X* version may need a UsageSwitch update** | The tool's response format changed. | Check for a newer UsageSwitch, or [open an issue](https://github.com/deximple/usageswitch/issues). |
-| **Timed out reading usage** · **Couldn't reach the service** · **Rate limited — try again later** | A temporary network or service problem. | It retries at the next refresh. |
+| **Timed out reading usage** · **Couldn't reach the service** · **The service is having trouble — try again later** · **Rate limited — try again later** | A temporary network or service problem. | It retries at the next refresh. |
 | **Command-line tool not found** | The tool's command-line program isn't installed or isn't on your `PATH`. | Install it, or check your `PATH`. |
 | **Managed settings — usage can't be read** | Your organization manages Claude Code's settings on this Mac. | Expected. UsageSwitch doesn't read usage there. |
 | **Reset passed — refresh needed** | The limit has reset since the last reading. | Click ↻ or wait a moment. |
