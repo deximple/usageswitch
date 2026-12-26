@@ -11,9 +11,9 @@ public enum UsageAlerts {
     /// under a 20% warning line the row has to read 26% or more.
     public static let hysteresis = 5.0
 
-    /// A stored mark counts for a window only when both resets land within this window —
+    /// A stored mark counts for a window unless the two resets are known to differ (`UsageCycle.sameReset`) —
     /// a different reset time is a different billing cycle and deserves a fresh warning.
-    public static let sameCycleTolerance: TimeInterval = 600
+    public static let sameCycleTolerance = UsageCycle.resetTolerance
 
     /// What a warned window looked like when the mark was taken.
     public struct Mark: Codable, Equatable, Sendable {
@@ -56,10 +56,8 @@ public enum UsageAlerts {
             for window in usage.windows where !window.isStale(now: now) {
                 let key = UsagePriority.key(usage, window)
                 let stored = alerted[key]
-                let sameCycle = stored.map { mark in
-                    mark.resetsAt == nil || window.resetsAt == nil
-                        || abs(window.resetsAt!.timeIntervalSince(mark.resetsAt!)) <= sameCycleTolerance
-                } ?? false
+                // A mark or a reading without a reset names no other cycle, so the mark holds.
+                let sameCycle = stored.map { UsageCycle.sameReset($0.resetsAt, window.resetsAt) ?? true } ?? false
                 if UsageBarPalette.isAtWarningLine(usedPercent: window.usedPercent, warnAt: threshold) {
                     next[key] = Mark(resetsAt: window.resetsAt)
                     if !sameCycle {

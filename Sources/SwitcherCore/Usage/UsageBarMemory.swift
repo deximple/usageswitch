@@ -22,16 +22,13 @@ public enum UsageBarMemory {
 
     /// The level `window` showed last, when that still says something about it: the same warning
     /// setting, the same login (a row keeps its id when the account behind it changes) and the
-    /// same cycle (`UsageAlerts.sameCycleTolerance`, as the alerts count it).
+    /// same cycle (`UsageCycle.sameReset`, as the alerts and the pace count it).
     public static func previous(for window: UsageWindow, of usage: AccountUsage, warnAt: Double,
                                 in marks: [String: Mark]) -> UsageBarPalette.Role? {
         guard let mark = marks[UsagePriority.key(usage, window)], mark.warnAt == warnAt,
               mark.identityKey == usage.identityKey else { return nil }
-        if let before = mark.resetsAt, let after = window.resetsAt,
-           abs(after.timeIntervalSince(before)) > UsageAlerts.sameCycleTolerance {
-            return nil
-        }
-        return mark.role
+        // A reading without a reset names no other cycle, so the level holds.
+        return UsageCycle.sameReset(mark.resetsAt, window.resetsAt) == false ? nil : mark.role
     }
 
     /// The marks after a reading: one per window that shows a current number, nothing else. A
