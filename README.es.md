@@ -395,7 +395,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 }
 ```
 
-`state` es `ok`, `notReporting`, `unavailable` o `failed`; `problem` indica la razón. Los IDs de cuenta son opacos y cambian de orden con la lista. `ageSeconds` indica cuántos segundos hace que la app guardó esta lectura; si es un valor grande, las cifras son antiguas.
+`state` es `ok`, `notReporting`, `unavailable` o `failed`; `problem` indica la razón. Los IDs de cuenta son opacos y cambian de orden con la lista. `ageSeconds` indica cuántos segundos hace que la app guardó esta lectura; si es un valor grande, las cifras son antiguas. El `readAt` de cada cuenta es el momento en que se leyeron sus cifras: una cuenta cuya última lectura no obtuvo respuesta las conserva, todavía como `ok`, durante diez minutos.
 
 ```bash
 "$APP" --cli usage | jq -r '.result.accounts[] | select(.state == "ok")

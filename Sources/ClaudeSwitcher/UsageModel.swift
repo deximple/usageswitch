@@ -169,7 +169,8 @@ final class UsageModel: ObservableObject {
         motionDemoStep += 1
     }
 
-    var pins: Set<String> { Set(settings.usagePins) }
+    /// The pinned limits as the list has them (`UsagePriority.pins`).
+    var pins: Set<String> { UsagePriority.pins(settings.usagePins, standIns: standIns) }
 
     /// Usage rows the user could still act on. Expired Claude Desktop snapshots and
     /// signed-out Codex accounts stay visible in the list but never feed a suggestion —
@@ -367,8 +368,8 @@ final class UsageModel: ObservableObject {
 
     func suggestionUsageSnapshot() -> [SuggestionUsageSnapshot] {
         guard !isDemo else { return [] }
-        let store = stateStore()
-        let snapshots: [SuggestionUsageSnapshot] = usages.filter { $0.state == .ok }
+        let store = stateStore(), now = Date()
+        let snapshots: [SuggestionUsageSnapshot] = usages.filter { $0.state == .ok && $0.standsForNow(at: now) }
             .flatMap { usage -> [SuggestionUsageSnapshot] in
                 guard let accountKey = store.accountKey(for: usage.accountRef) else { return [] }
                 return usage.windows.filter {
@@ -471,7 +472,7 @@ final class UsageModel: ObservableObject {
     /// the API tab counts that vendor's budget — for Anthropic, against the billing read.
     func apiUsageBalanceHint(for usage: AccountUsage, shownWindows: [UsageWindow],
                              now: Date = Date()) -> Double? {
-        guard usage.state == .ok, usage.authentication == .subscription,
+        guard usage.state == .ok, usage.standsForNow(at: now), usage.authentication == .subscription,
               let vendor = APIVendor.matching(usage.provider),
               let budget = settings.apiBudget(for: vendor),
               let remaining = APIBudgetMath.budgetRemaining(
@@ -483,12 +484,13 @@ final class UsageModel: ObservableObject {
         return remaining
     }
 
-    func subscriptionWindows(for vendor: APIVendor) -> [UsageWindow] {
+    func subscriptionWindows(for vendor: APIVendor, now: Date = Date()) -> [UsageWindow] {
         let accounts = usages.filter {
             $0.provider == vendor.usageProvider && $0.authentication == .subscription
         }
         guard !accounts.isEmpty,
-              accounts.allSatisfy({ $0.state == .ok && !$0.windows.isEmpty }) else { return [] }
+              accounts.allSatisfy({ $0.state == .ok && $0.standsForNow(at: now) && !$0.windows.isEmpty })
+        else { return [] }
         return accounts.flatMap(\.windows)
     }
 
@@ -501,9 +503,7 @@ final class UsageModel: ObservableObject {
     }
 
     func togglePin(_ key: String) {
-        var next = Set(settings.usagePins)
-        if next.contains(key) { next.remove(key) } else { next.insert(key) }
-        settings.setUsagePins(next.sorted())
+        settings.setUsagePins(UsagePriority.toggling(key, in: settings.usagePins, standIns: standIns))
     }
 
     func label(of usage: AccountUsage) -> String {
@@ -522,31 +522,22 @@ final class UsageModel: ObservableObject {
     /// while that one can't be read — or, with no choice, a pinned one, else the least left that
     /// isn't used up. Which readings are current enough to show is `MenuBarTitle.candidates`' call.
     var menuBarTitle: String? {
-        MenuBarTitle.usageTitle(usages: usages, hidden: unshownReadingIDs, pins: pins, chosen: settings.menuBarUsageKey,
+        MenuBarTitle.usageTitle(usages: usages, standIns: standIns, pins: pins, chosen: settings.menuBarUsageKey,
                                 now: Date())
     }
 
     /// The windows ⚙︎ › Menu Bar Usage offers, in list order: "Codex · Work · Weekly".
     var menuBarChoices: [(key: String, title: String)] {
         let names = displayNames()
-        // A reading the list has no row for is not offered a second time. The one already chosen
-        // stays, so the choice can still be seen and changed.
-        let unshown = unshownReadingIDs
-        let chosen = settings.menuBarUsageKey
-        return MenuBarTitle.candidates(usages, now: Date()).enumerated().flatMap { index, windows in
-            windows.compactMap { item -> (key: String, title: String)? in
-                let usage = usages[index]
-                guard !unshown.contains(usage.id) || item.key == chosen else { return nil }
-                let title = [UsageText.providerName(usage.provider), names[usage.id] ?? label(of: usage),
-                             UsageText.name(of: item.window)].joined(separator: " · ")
-                return (key: item.key, title: title)
-            }
+        return MenuBarTitle.choices(usages, standIns: standIns, chosen: settings.menuBarUsageKey, now: Date()).map {
+            (key: $0.key, title: [UsageText.providerName($0.usage.provider), names[$0.usage.id] ?? label(of: $0.usage),
+                                  UsageText.name(of: $0.window)].joined(separator: " · "))
         }
     }
 
-    /// The default CLI's reading while the list shows that account's own (`ClaudeDefaultCLI.unshown`).
-    private var unshownReadingIDs: Set<String> {
-        ClaudeDefaultCLI.unshown(usages, savedAccountIDs: Set((settings.status?.accounts ?? []).map(\.id)))
+    /// The readings the list has no row for, each with the one its row shows (`ClaudeDefaultCLI.standIns`).
+    private var standIns: [String: String] {
+        ClaudeDefaultCLI.standIns(usages, savedAccountIDs: Set((settings.status?.accounts ?? []).map(\.id)))
     }
 
     /// Readings that have a row in the list (`ClaudeDefaultCLI.shown`), so one sign-in read twice
@@ -856,7 +847,7 @@ final class UsageModel: ObservableObject {
 
     /// The menu's shorter list (`UsageGlance`), made from the same board.
     func glance(claude: SwitcherStatus?, codex: CodexStatus?, now: Date) -> UsageGlance {
-        UsageGlance(board(claude: claude, codex: codex, now: now), pace: pace, pins: Set(settings.usagePins),
+        UsageGlance(board(claude: claude, codex: codex, now: now), pace: pace, pins: pins,
                     held: { heldBarRole($0, $1) }, warnAt: Double(settings.usageWarnPercent), now: now)
     }
 
@@ -1060,17 +1051,13 @@ final class UsageModel: ObservableObject {
         // connected Claude account; without the prefix their marks would be dropped and every
         // launch would alert again.
         let (alerts, alerted) = UsageAlerts.update(
-            usages: usages, threshold: threshold, alerted: saved?.marks(for: threshold) ?? [:], now: now,
-            unreadPrefix: refreshedWithoutClaudeStatus ? "claude:app:" : nil)
+            usages: usages, threshold: threshold, alerted: saved?.marks(for: threshold) ?? [:],
+            standIns: standIns, now: now, unreadPrefix: refreshedWithoutClaudeStatus ? "claude:app:" : nil)
         let next = UsageAlertState(threshold: threshold, marks: alerted)
         if next != saved || alertStateNeedsSave { saveAlertState(next) }
-        // One sign-in read twice warns once: the reading the list has no row for keeps its mark
-        // above and stays silent here.
-        let unshown = unshownReadingIDs
-        let spoken = alerts.filter { !unshown.contains($0.usage.id) }
-        guard !spoken.isEmpty else { return }
+        guard !alerts.isEmpty else { return }
         let names = displayNames()
-        UsageNotifier.deliver(spoken) { alert in
+        UsageNotifier.deliver(alerts) { alert in
             UsageText.providerName(alert.usage.provider) + " · "
                 + (names[alert.usage.id] ?? label(of: alert.usage))
         }

@@ -32,9 +32,11 @@ public enum UsageAlerts {
 
     /// Returns the alerts to raise now and the marks to keep for the next refresh.
     /// `unreadPrefix` names accounts this round did not read at all (their ids start with it): a row
-    /// missing for that reason is not an account that went away, so its marks stay.
+    /// missing for that reason is not an account that went away, so its marks stay. `standIns` are the
+    /// readings the list has no row for, each with the one its row shows (`ClaudeDefaultCLI.standIns`):
+    /// one sign-in read twice warns once, for the reading on the row, and is then marked on both.
     public static func update(usages: [AccountUsage], threshold: Double, alerted: [String: Mark],
-                              now: Date, unreadPrefix: String? = nil)
+                              standIns: [String: String] = [:], now: Date, unreadPrefix: String? = nil)
         -> (alerts: [Alert], alerted: [String: Mark]) {
         var next: [String: Mark] = [:]
         var alerts: [Alert] = []
@@ -45,14 +47,15 @@ public enum UsageAlerts {
                 if mark.resetsAt.map({ $0 <= now }) != true { next[key] = mark }
             }
         }
-        for usage in usages where usage.state != .ok {
+        let rows = usages.filter { standIns[$0.id] == nil }
+        for usage in rows where usage.state != .ok {
             let prefix = usage.id + "/"
             for (key, mark) in alerted where key.hasPrefix(prefix) {
                 // A mark whose reset already passed describes a dead cycle — drop it.
                 if mark.resetsAt.map({ $0 <= now }) != true { next[key] = mark }
             }
         }
-        for usage in usages where usage.state == .ok {
+        for usage in rows where usage.state == .ok {
             for window in usage.windows where !window.isStale(now: now) {
                 let key = UsagePriority.key(usage, window)
                 let stored = alerted[key]
@@ -70,6 +73,11 @@ public enum UsageAlerts {
                     // Still close to the line: keep it spent until it clearly recovers.
                     next[key] = stored
                 }
+            }
+        }
+        for (other, shown) in standIns {
+            for (key, mark) in next where key.hasPrefix(shown + "/") {
+                next[other + key.dropFirst(shown.count)] = mark
             }
         }
         return (alerts, next)

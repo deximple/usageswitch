@@ -510,9 +510,14 @@ struct ClaudeUsageTests {
         #expect(row(read("not json"), after: mine).isHeld)
         // Someone who is not saved, someone else by the end of the read, no one by the end of it.
         for (fresh, state) in [(read(new), UsageState.failed(.timeout)), (read(me, new), .failed(.timeout)),
-                               (read(me, other), .failed(.timeout)), (read(me, out), .unavailable(.noSignIn))] {
+                               (read(me, other), .failed(.timeout)), (read(other, "not json"), .failed(.timeout)),
+                               (read(me, out), .unavailable(.noSignIn))] {
             let shown = row(fresh, after: mine)
             #expect(shown.state == state && shown.windows.isEmpty && shown.defaultCLIAccountID == nil)
+        }
+        // By the end of a good read it was someone else: those numbers are no one's.
+        for fresh in [read(me), read(other)] {
+            #expect(row(fresh, after: read(me, other, failing: false)).windows.isEmpty)
         }
         // Two people who are not saved are told apart too.
         let theirs = read(new, failing: false)
@@ -522,6 +527,34 @@ struct ClaudeUsageTests {
                       statusJSON(org: "org-8", email: "new@example.invalid")] {
             #expect(row(read(third), after: theirs).windows.isEmpty)
         }
+    }
+
+    /// The same person at both reads: their numbers are held though the CLI did not say who it was by the end of the
+    /// good read, and though they were saved, or no longer were, only by the failed one. The row is then of the
+    /// account the failed read named.
+    @Test func numbersAreHeldForThePersonWhetherSavedOrNot() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+        func read(_ statuses: String..., failing: Bool = false, among accounts: [ClaudeDefaultCLI.Account]) -> AccountUsage {
+            let runner = signInRunner(statuses: statuses, usageOutcome: failing ? .timedOut : .stopped)
+            return collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home).collect(among: accounts)
+        }
+        let me = statusJSON(), others = [saved[1]]
+        let named = read(me, failing: true, among: saved), unsaved = read(me, failing: true, among: others)
+        for (good, failed, account) in [(read(me, "not json", among: saved), named, "u1__org-1"),
+                                        (read(me, among: others), named, "u1__org-1"),
+                                        (read(me, among: saved), unsaved, "u1__org-1"),
+                                        (read(me, among: others), unsaved, nil)] {
+            let shown = UsageReadMerge.merged(failed, onto: good, now: readAt)
+            #expect(good.state == .ok && shown.isHeld && shown.windows == good.windows)
+            #expect(shown.defaultCLIAccountID == account)
+            // Ten minutes on they are greyed on the same row.
+            let late = UsageReadMerge.merged(failed, onto: good, now: readAt.addingTimeInterval(700))
+            #expect(late.showsLastKnown && late.defaultCLIAccountID == account)
+        }
+        // Someone else's failed read names no one's numbers.
+        let other = read(statusJSON(org: "org-2", email: "other@example.invalid"), failing: true, among: saved)
+        #expect(UsageReadMerge.merged(other, onto: read(me, "not json", among: saved), now: readAt).windows.isEmpty)
     }
 
     /// With no saved account there is nothing to compare an answer with, so the CLI is not asked.
@@ -628,14 +661,15 @@ struct ClaudeUsageTests {
 
     /// Two reads of one CLI signed in to the first saved account, whose answers are `first` and `second`.
     private func twoReads(_ first: [String], _ second: [String], afterwards status: String? = nil,
+                          signIns: [[String]]? = nil, among accounts: [[ClaudeDefaultCLI.Account]]? = nil,
                           remembering served: ClaudeServedLimits? = ClaudeServedLimits()) throws -> [AccountUsage] {
         let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
         let binary = try makeBinary(home: home, versioned: true)
-        let statuses = [[statusJSON()], [statusJSON(), status ?? statusJSON()]]
-        return zip([first, second], statuses).map { answer, statuses in
-            let runner = signInRunner(statuses: statuses, usageAnswer: answer.joined(separator: "\n"))
+        let statuses = signIns ?? [[statusJSON()], [statusJSON(), status ?? statusJSON()]]
+        return zip(zip([first, second], statuses), accounts ?? [saved, saved]).map { read, accounts in
+            let runner = signInRunner(statuses: read.1, usageAnswer: read.0.joined(separator: "\n"))
             return collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home, served: served)
-                .collect(among: saved)
+                .collect(among: accounts)
         }
     }
 
@@ -652,6 +686,24 @@ struct ClaudeUsageTests {
         #expect(try twoReads(Self.served, Self.repeated, remembering: nil).map(\.state) == [.ok, .ok])
     }
 
+    /// The account was saved in the app, or deleted from it, in between: the answer is no newer for that.
+    @Test func aRepeatedAnswerIsKnownWhetherTheAccountIsSavedOrNot() throws {
+        let others = [saved[1]]
+        for accounts in [[saved, others], [others, saved], [others, others], [saved, []]] {
+            #expect(try twoReads(Self.served, Self.repeated, among: accounts).map(\.state) == [.ok, .failed(.network)])
+        }
+    }
+
+    /// The sign-in changed while the list was read, so it may be of either: the next account's answer that only
+    /// repeats it is not a new one.
+    @Test func aRepeatedAnswerIsKnownAfterTheSignInChangedDuringARead() throws {
+        let me = statusJSON(), other = statusJSON(org: "org-2", email: "other@example.invalid")
+        for next in [me, other] {
+            let reads = try twoReads(Self.served, Self.repeated, signIns: [[me, other], [next]])
+            #expect(reads.map(\.state) == [.ok, .failed(.network)] && reads[0].defaultCLIAccountID == nil)
+        }
+    }
+
     /// Past an hour the CLI prints no limit at all. The account had limits a moment ago.
     @Test func anAnswerThatLostItsLimitsIsAFailedReadToo() throws {
         let silent = ClaudeUsageLimitsTests.stream(report: ["rate_limits": NSNull()], panel: "No limits")
@@ -662,7 +714,9 @@ struct ClaudeUsageTests {
     /// A signed-out CLI leaves the limits out too: it is signed out, not cut off.
     @Test func aSignedOutCLIIsStillSignedOut() throws {
         let silent = ClaudeUsageLimitsTests.stream(report: ["rate_limits": NSNull()], panel: "No limits")
-        #expect(try twoReads(Self.served, silent, afterwards: statusJSON(loggedIn: false)).last?.state == .unavailable(.noSignIn))
+        for answer in [silent, Self.repeated] {
+            #expect(try twoReads(Self.served, answer, afterwards: statusJSON(loggedIn: false)).last?.state == .unavailable(.noSignIn))
+        }
     }
 
     /// Saying "couldn't connect" would hide that this build can't read the answer.

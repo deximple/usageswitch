@@ -395,7 +395,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 }
 ```
 
-`state` は `ok`、`notReporting`、`unavailable`、`failed` のいずれかで、`problem` が理由を示します。アカウント ID は不透明で、リストの並び順で変わります。`ageSeconds` はアプリがこの読み取りを保存してからの経過秒数で、大きいほど古い数値です。
+`state` は `ok`、`notReporting`、`unavailable`、`failed` のいずれかで、`problem` が理由を示します。アカウント ID は不透明で、リストの並び順で変わります。`ageSeconds` はアプリがこの読み取りを保存してからの経過秒数で、大きいほど古い数値です。数値を読み取った時刻はアカウントごとの `readAt` です。直近の読み取りで応答が得られなかったアカウントは、10 分間は前の数値を `ok` のまま保ちます。
 
 ```bash
 "$APP" --cli usage | jq -r '.result.accounts[] | select(.state == "ok")

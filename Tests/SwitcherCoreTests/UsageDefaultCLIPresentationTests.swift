@@ -169,6 +169,8 @@ struct UsageDefaultCLIPresentationTests {
         let saved: Set<String> = ["a", "b"]
         #expect(ClaudeDefaultCLI.unshown([reading("app:b"), reading("cli", cliAccount: "z")], savedAccountIDs: saved).isEmpty)
         #expect(ClaudeDefaultCLI.unshown([reading("app:b"), reading("cli")], savedAccountIDs: saved).isEmpty)
+        // Nor when the account it was saved as is gone from the list and its profile's reading is not yet.
+        #expect(ClaudeDefaultCLI.standIns([reading("app:z"), reading("cli", cliAccount: "z")], savedAccountIDs: saved).isEmpty)
     }
 
     /// What `unshown` names is exactly what the list has no row for.
@@ -269,9 +271,119 @@ struct UsageDefaultCLIPresentationTests {
         #expect(UsagePresentations.listReadAt(ClaudeDefaultCLI.shown([heldOwn, freshCLI], savedAccountIDs: saved), now: now) == now)
         #expect(presentations([heldOwn, heldCLI], accounts).map(\.usage.id) == ["claude:app:b"])
         #expect(ClaudeDefaultCLI.unshown([heldOwn, heldCLI], savedAccountIDs: saved) == ["claude:cli"])
+        // The profile's own failure is told while the row shows what the CLI just read, not beside the CLI's own.
+        let failedOwn = reading("app:b", state: .failed(.network))
+        #expect(ClaudeDefaultCLI.unshown([failedOwn, freshCLI], savedAccountIDs: saved).isEmpty)
+        #expect(ClaudeDefaultCLI.unshown([failedOwn, heldCLI], savedAccountIDs: saved) == ["claude:app:b"])
+        // What only the profile has to say is told whichever reading the row shows: it is signed out.
+        let signedOut = reading("app:b", state: .unavailable(.noSignIn))
+        #expect(ClaudeDefaultCLI.unshown([signedOut, heldCLI], savedAccountIDs: saved).isEmpty)
         // A CLI that did not answer the last read confirms nothing for the account's logs.
         #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: reading("app:b"), in: [reading("app:b"), heldCLI],
                                                   savedAccountIDs: saved, now: now) == nil)
+    }
+
+    /// The profile tells why it could not be read, or that it is signed out, and is still not what the row shows:
+    /// a limit chosen on it is the row's, and one the row has warned about is not warned about again when the
+    /// profile can be read.
+    @Test(arguments: [UsageState.failed(.network), .unavailable(.noSignIn), .notReporting])
+    func aProfileWithSomethingToSayHasNoRowEither(state: UsageState) {
+        func round(_ own: UsageState, used: Double) -> [AccountUsage] {
+            [reading("cli", cliAccount: "b"), reading("app:b", state: own)].map {
+                var usage = $0
+                usage.windows = usage.windows.map {
+                    UsageWindow(durationMinutes: $0.durationMinutes, usedPercent: used, resetsAt: $0.resetsAt)
+                }
+                return usage
+            }
+        }
+        func standIns(_ readings: [AccountUsage]) -> [String: String] {
+            ClaudeDefaultCLI.standIns(readings, savedAccountIDs: ["b"])
+        }
+        let first = round(state, used: 85), then = round(.ok, used: 90)
+        #expect(standIns(first) == ["claude:app:b": "claude:cli"] && standIns(then) == ["claude:cli": "claude:app:b"])
+        #expect(ClaudeDefaultCLI.shown(first, savedAccountIDs: ["b"]).map(\.id) == ["claude:cli", "claude:app:b"])
+        let chosen = UsagePriority.key(then[1], then[1].windows[0])
+        for (readings, left) in [(first, "15%"), (then, "10%")] {
+            let title = MenuBarTitle.usageTitle(usages: readings, standIns: standIns(readings), pins: [], chosen: chosen, now: now)
+            #expect(title?.contains(left) == true)
+        }
+        let warned = UsageAlerts.update(usages: first, threshold: 80, alerted: [:], standIns: standIns(first), now: now)
+        #expect(warned.alerts.map(\.usage.id) == ["claude:cli"])
+        #expect(UsageAlerts.update(usages: then, threshold: 80, alerted: warned.alerted, standIns: standIns(then), now: now).alerts.isEmpty)
+    }
+
+    /// Neither was just read: the later numbers stand, current or greyed, so the row never goes back to older ones.
+    /// Its other reading has no row, and says nothing of its own.
+    @Test(arguments: [(214, 541), (274, 601), (634, 961), (900, 901)] as [(TimeInterval, TimeInterval)])
+    func ofTwoOldReadingsTheLaterStands(_ later: TimeInterval, _ earlier: TimeInterval) throws {
+        let accounts = [account("b", name: "Work", email: "work@example.com")], saved: Set<String> = ["b"]
+        /// As the row has it after two more reads failed.
+        func old(_ usage: AccountUsage, _ age: TimeInterval) -> AccountUsage {
+            var failed = usage
+            failed.state = .failed(.network); failed.windows = []; failed.readAt = now
+            var read = usage
+            read.windows = [UsageWindow(durationMinutes: 10080, usedPercent: 40, resetsAt: now.addingTimeInterval(86_400))]
+            read.readAt = now.addingTimeInterval(-age)
+            return UsageReadMerge.merged(failed, onto: read, now: now)
+        }
+        for (shown, other) in [("cli", "app:b"), ("app:b", "cli")] {
+            let rows = [old(reading(shown, cliAccount: shown == "cli" ? "b" : nil), later),
+                        old(reading(other, cliAccount: other == "cli" ? "b" : nil), earlier)]
+            #expect(presentations(rows, accounts).map(\.usage.id) == ["claude:" + shown])
+            #expect(ClaudeDefaultCLI.standIns(rows, savedAccountIDs: saved) == ["claude:" + other: "claude:" + shown])
+            #expect(ClaudeDefaultCLI.unshown(rows, savedAccountIDs: saved) == ["claude:" + other])
+            // One that has no numbers left, or is signed out, does not take the place of old ones. The second is
+            // still told where only the profile knows it.
+            for state in [UsageState.failed(.network), .unavailable(.noSignIn)] {
+                let empty = reading(other, state: state, cliAccount: other == "cli" ? "b" : nil)
+                #expect(presentations([rows[0], empty], accounts).map(\.usage.id) == ["claude:" + shown])
+                let isTold = other == "app:b" && state == .unavailable(.noSignIn)
+                #expect(ClaudeDefaultCLI.unshown([rows[0], empty], savedAccountIDs: saved) == (isTold ? [] : ["claude:" + other]))
+            }
+        }
+    }
+
+    /// What only the profile has to say while its row shows what the CLI read is said under the account's name.
+    @Test func theRowsNameIsTheProfilesToo() {
+        let accounts = [account("a", name: "Personal", email: "me@example.com"),
+                        account("b", name: "Work", email: "work@example.com")]
+        let cli = reading("cli", cliAccount: "b"), signedOut = reading("app:b", state: .unavailable(.noSignIn))
+        let rows = presentations([cli, signedOut], accounts)
+        #expect(rows.map(\.usage.id) == ["claude:app:a", "claude:cli"])
+        for (usage, name) in [(signedOut, "Work"), (cli, "Work"), (reading("app:a"), "Personal")] {
+            #expect(rows.filter { $0.isRow(of: usage.id) }.map(\.name) == [name])
+        }
+        #expect(!rows.contains { $0.isRow(of: "claude:app:c") })
+    }
+
+    /// An open Details window follows its account: the row can change which of the two readings it shows under it,
+    /// and the CLI can sign in as someone else.
+    @Test func anOpenWindowFollowsItsAccount() throws {
+        let accounts = [account("a", name: "Personal", email: "me@example.com"),
+                        account("b", name: "Work", email: "work@example.com")]
+        let own = reading("app:b"), unread = reading("app:b", state: .failed(.timeout))
+        let moments = [[reading("cli", cliAccount: "b"), own], [reading("cli", cliAccount: "b"), unread],
+                       [reading("cli", cliAccount: "a"), own], [reading("cli", cliAccount: "b")],
+                       [reading("cli", cliAccount: "a")]].map { presentations($0, accounts) }
+        #expect(moments.map { $0.map(\.id) } == [["claude:app:a", "claude:app:b"], ["claude:app:a", "claude:cli"],
+                                                ["claude:cli", "claude:app:b"], ["claude:app:a", "claude:cli"],
+                                                ["claude:cli", "claude:app:b"]])
+        for opened in moments {
+            let window = try #require(opened.last).stableID
+            for rows in moments { #expect(rows.filter { $0.isRow(of: window) }.map(\.name) == ["Work"]) }
+        }
+        // A sign-in that is not saved, or another tool's row, is only its own reading's.
+        let unsaved = presentations([reading("cli")], accounts)
+        #expect(unsaved.map(\.stableID).sorted() == ["claude:app:a", "claude:app:b", "claude:cli"])
+    }
+
+    /// Both were just read: the account's own, though the CLI's came a moment later.
+    @Test func theAccountsOwnReadingComesFirstWhenBothWereRead() {
+        let accounts = [account("b", name: "Work", email: "work@example.com")]
+        let rows = [reading("app:b", age: 10), reading("cli", cliAccount: "b")]
+        #expect(presentations(rows, accounts).map(\.usage.id) == ["claude:app:b"])
+        #expect(ClaudeDefaultCLI.standIns(rows, savedAccountIDs: ["b"]) == ["claude:cli": "claude:app:b"])
     }
 
     /// The CLI said who it is at its last read, even though its limits did not come with it: the numbers it
@@ -287,6 +399,10 @@ struct UsageDefaultCLIPresentationTests {
         let unsaid = UsageReadMerge.merged(silent, onto: reading("cli", age: 660, cliAccount: "b"), now: silent.readAt)
         #expect(unsaid.isHeld && unsaid.defaultCLIAccountID == "b")
         #expect(presentations([unsaid], accounts).map(\.currentEnvironments) == [[]])
+        // It said so at the read before that one, five minutes ago.
+        silent.readAt = now
+        let since = UsageReadMerge.merged(silent, onto: reading("cli", cliAccount: "b").held(age: 590, now: now), now: now)
+        #expect(since.isHeld && since.attempt?.at == now && now.timeIntervalSince(since.namedAt) == 260)
         let longAgo = reading("cli", cliAccount: "b").held(age: 960, now: now)
         #expect(presentations([longAgo], accounts).map(\.currentEnvironments) == [[]])
     }

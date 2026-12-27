@@ -72,18 +72,29 @@ public enum MenuBarTitle {
     }
 
     /// The bar's usage title for these readings: the window `selectWindow` picks among
-    /// `candidates`, nil when there is none or its number can't be shown as a share left. `hidden` are the
-    /// readings the list has no row for (`ClaudeDefaultCLI.unshown`): one still counts while the user has
-    /// one of its limits pinned or chosen.
-    public static func usageTitle(usages: [AccountUsage], hidden: Set<String> = [], pins: Set<String>,
+    /// `candidates`, nil when there is none or its number can't be shown as a share left. The readings the
+    /// list has no row for (`ClaudeDefaultCLI.standIns`) say nothing here either; a limit pinned or chosen
+    /// on one is the same limit of the reading its row shows.
+    public static func usageTitle(usages: [AccountUsage], standIns: [String: String] = [:], pins: Set<String>,
                                   chosen: String?, now: Date) -> String? {
-        let picked = pins.union([chosen].compactMap { $0 })
-        let shown = usages.filter { usage in
-            !hidden.contains(usage.id) || picked.contains { $0.hasPrefix(usage.id + "/") }
-        }
-        guard let window = selectWindow(accounts: candidates(shown, now: now), pins: pins, chosen: chosen),
+        let shown = usages.filter { standIns[$0.id] == nil }
+        guard let window = selectWindow(accounts: candidates(shown, now: now),
+                                        pins: UsagePriority.pins(Array(pins), standIns: standIns),
+                                        chosen: chosen.map { UsagePriority.onItsRow($0, standIns) }),
               UsageText.percentLeft(window.usedPercent) != nil else { return nil }
         return usage(windowName: UsageText.name(of: window, scoped: false), usedPercent: window.usedPercent)
+    }
+
+    /// The limits ⚙︎ › Menu Bar Usage offers, in `usages` order, each with the reading it is of. A reading the
+    /// list has no row for is not offered a second time. The limit chosen on one is its row's, under the
+    /// chosen key: the choice can still be seen and changed.
+    public static func choices(_ usages: [AccountUsage], standIns: [String: String], chosen: String?,
+                               now: Date) -> [(key: String, usage: AccountUsage, window: UsageWindow)] {
+        let shown = usages.filter { standIns[$0.id] == nil }
+        let onRow = chosen.map { UsagePriority.onItsRow($0, standIns) }
+        return zip(shown, candidates(shown, now: now)).flatMap { usage, windows in
+            windows.map { (key: $0.key == onRow ? chosen ?? $0.key : $0.key, usage: usage, window: $0.window) }
+        }
     }
 
     /// nil when the name is turned off. Emails are masked (the bar is visible when sharing screens) unless the user

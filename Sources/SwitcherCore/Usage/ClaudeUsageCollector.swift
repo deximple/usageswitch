@@ -72,7 +72,7 @@ public struct ClaudeUsageCollector: Sendable {
         return finish(read, toolVersion: toolVersion, login: nil)
     }
 
-    /// The row for one run of `/usage`, whose sign-in the CLI said is the saved account `login`.
+    /// The row for one run of `/usage`, whose sign-in the CLI said is `login`'s (`mark`).
     private func finish(_ read: Read, toolVersion: String?, login: String?) -> AccountUsage {
         let read = served?.settled(read, row: "claude:cli", toolVersion: toolVersion, login: login, now: now()) ?? read
         return finish(read.state, read.windows, toolVersion: toolVersion)
@@ -98,29 +98,32 @@ public struct ClaudeUsageCollector: Sendable {
         }
         let read = Self.readUsage(runner: runner, binary: binary, environment: environment,
                                   workingDirectory: workingDirectory, timeout: 60, now: now)
-        guard case .signedIn(let before) = beforeStatus,
-              let named = ClaudeDefaultCLI.accountID(of: before, among: accounts)
-        else {
-            // Someone who is not saved is still someone: after a failed read the row must not hold the
-            // numbers of the account that was signed in before.
-            let someone = Self.mark(beforeStatus)
-            var usage = finish(read, toolVersion: toolVersion, login: someone)
-            usage.signInMark = someone
+        func row(of person: String?) -> AccountUsage {
+            var usage = finish(read, toolVersion: toolVersion, login: person)
+            usage.signInMark = person
             return usage
         }
-        var usage = finish(read, toolVersion: toolVersion, login: named)
+        // The person, whether saved or not: an account that is saved in the app, or deleted from it, between
+        // two reads is still the same sign-in, and someone who is not saved is still not another one's.
+        let person = Self.mark(beforeStatus)
+        guard case .signedIn(let before) = beforeStatus,
+              let account = ClaudeDefaultCLI.accountID(of: before, among: accounts) else { return row(of: person) }
         let afterStatus = ClaudeProfileUsageCollector.defaultSignInStatus(
             runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
-        guard case .signedIn(let after) = afterStatus,
-              let accountID = ClaudeDefaultCLI.accountID(before: before, after: after, among: accounts)
-        else {
-            guard usage.state != .ok else { return usage }
-            // Signed out, the CLI leaves the limits out too; signed in as another, the failed read is theirs.
-            if afterStatus == .signedOut { return finish(.unavailable(.noSignIn), toolVersion: toolVersion) }
-            usage.signInMark = Self.mark(afterStatus)
+        if case .signedIn(let after) = afterStatus,
+           ClaudeDefaultCLI.accountID(before: before, after: after, among: accounts) == nil {
+            // Signed in as another by then: good numbers may be of either, and a failed read is of the later.
+            var usage = row(of: nil)
+            if usage.state != .ok { usage.signInMark = Self.mark(afterStatus) }
             return usage
         }
-        return usage.confirmedDefaultCLI(of: accountID)
+        let usage = row(of: person)
+        // Signed out, the CLI leaves the limits out too.
+        if usage.state != .ok, afterStatus == .signedOut {
+            return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
+        }
+        guard case .signedIn = afterStatus else { return usage }
+        return usage.confirmedDefaultCLI(of: account)
     }
 
     /// The person the CLI named, as `UsageSignInMark` keeps one; nil when it named no one.

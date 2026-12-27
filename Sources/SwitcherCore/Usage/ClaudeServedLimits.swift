@@ -4,7 +4,8 @@ import Foundation
 /// because it could not ask, from one just received. A list left out proves nothing alone — a server may
 /// send none — so only a row that got one in this run, from the same CLI, is judged. Memory only.
 public final class ClaudeServedLimits: @unchecked Sendable {
-    /// How long the CLI repeats an earlier reply (one hour), and one read interval.
+    /// How long the CLI repeats an earlier reply (one hour), and one read interval. Another `claude` on the
+    /// same folder can renew that reply unseen; what is repeated after that is taken for new.
     static let replayLimit: TimeInterval = 3_900
     /// How long an answer without a single limit still counts as "could not ask".
     static let silenceLimit: TimeInterval = 86_400

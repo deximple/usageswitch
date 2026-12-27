@@ -155,8 +155,8 @@ public enum UsageCollection {
     }
 
     /// Pure merge for partial results: the provider's incoming rows keep
-    /// retained windows from the rows they replace (same-login only, decided by
-    /// `retainingWindows`), then land in fixed provider order so the visible
+    /// what they may of the numbers in the rows they replace (`UsageReadMerge`
+    /// decides), then land in fixed provider order so the visible
     /// grouping never jumps between refreshes.
     public static func replacing(provider: UsageProvider,
                                  readings: [AccountUsage],

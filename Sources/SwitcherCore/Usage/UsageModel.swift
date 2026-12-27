@@ -154,8 +154,8 @@ public struct UsageAttempt: Equatable, Sendable {
     public let state: UsageState
     /// The user asked for this read, or for an earlier one that has failed since the numbers were read.
     public let asked: Bool
-    /// The read could still say whose it was: only its limits are missing.
-    public let named: Bool
+    /// When a read since then last said whose row this is: it can do that and still come back without limits.
+    public let namedAt: Date?
 }
 
 /// One account's usage as last read. Readings are never persisted. A reading made from another one is a
@@ -232,14 +232,15 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// The numbers are still current, and a later read failed.
     public var isHeld: Bool { state == .ok && attempt != nil }
 
-    /// When a read last said whose row this is: it can do that and still come back without limits.
-    public var namedAt: Date { attempt.flatMap { $0.named ? $0.at : nil } ?? readAt }
+    /// When a read last said whose row this is.
+    public var namedAt: Date { attempt?.namedAt ?? readAt }
 
-    /// The state to speak about: the failed read's once the numbers are no longer current, and at once
-    /// when the user asked for that read.
+    /// The state to speak about: the failed read's once the numbers are no longer current or one of the
+    /// limits has reset, and at once when the user asked for that read.
     public func spokenState(now: Date) -> UsageState {
         guard state == .ok, let attempt else { return state }
-        return attempt.asked || !standsForNow(at: now) ? attempt.state : .ok
+        let isCurrent = standsForNow(at: now) && !windows.contains { $0.isStale(now: now) }
+        return attempt.asked || !isCurrent ? attempt.state : .ok
     }
 
     /// A failed/unavailable row that still carries windows: they are the last successful read's.
@@ -274,6 +275,7 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
         row.readAt = previous.readAt
         row.plan = plan ?? previous.plan
         row.resetCredits = resetCredits ?? previous.resetCredits
+        row.defaultCLIAccountID = defaultCLIAccountID ?? previous.defaultCLIAccountID
         return row
     }
 }

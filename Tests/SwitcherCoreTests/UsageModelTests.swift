@@ -78,6 +78,19 @@ struct UsageModelTests {
         #expect(sections.usedUp.isEmpty)
     }
 
+    /// A saved Claude account's row can show its CLI profile's reading at one time and the default CLI's at another.
+    @Test("a limit pinned on either of a row's readings is pinned on the row, and is taken off there")
+    func pinsFollowTheRow() {
+        let standIns = ["claude:app:b": "claude:cli"]
+        let own = "claude:app:b/weekly/", onRow = "claude:cli/weekly/", near = "claude:app:b2/weekly/"
+        #expect(UsagePriority.pins([own, near], standIns: standIns) == [onRow, near])
+        #expect(UsagePriority.pins([own, near], standIns: [:]) == [own, near])
+        #expect(UsagePriority.toggling(onRow, in: [own, near], standIns: standIns) == [near])
+        #expect(UsagePriority.toggling(onRow, in: [own, onRow], standIns: standIns) == [])
+        #expect(UsagePriority.toggling(near, in: [own], standIns: standIns) == [own, near])
+        #expect(UsagePriority.toggling(own, in: [near], standIns: [:]) == [own, near])
+    }
+
     @Test("settings written by an older version still decode, and new fields round-trip")
     func settingsCompatibility() throws {
         let old = Data(#"{"language":"en","menuBarShowsName":true,"showEmails":false}"#.utf8)

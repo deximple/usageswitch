@@ -48,6 +48,8 @@ public enum UsageAttention {
             guard usage.state == .ok, usage.standsForNow(at: now) else { continue }
             for window in usage.windows where window.scope == nil {
                 if window.isStale(now: now) {
+                    // Why no number followed has just been said.
+                    guard spoken == .ok else { continue }
                     items.append(Line(id: UsagePriority.key(usage, window),
                                       text: "\(name) — \(L10n.t(.usageRefreshNeeded))", warn: true))
                 } else if let left = UsageText.percentLeft(window.usedPercent),

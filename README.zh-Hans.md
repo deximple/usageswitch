@@ -395,7 +395,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 }
 ```
 
-`state` 为 `ok`、`notReporting`、`unavailable` 或 `failed`;`problem` 说明原因。账户 ID 是不透明的，顺序随列表变化。`ageSeconds` 是应用保存这份读数后经过的秒数，数值越大，数字越旧。
+`state` 为 `ok`、`notReporting`、`unavailable` 或 `failed`;`problem` 说明原因。账户 ID 是不透明的，顺序随列表变化。`ageSeconds` 是应用保存这份读数后经过的秒数，数值越大，数字越旧。各账户的 `readAt` 是其数字的读取时间：最近一次读取没有得到应答的账户，十分钟内仍以 `ok` 保留之前的数字。
 
 ```bash
 "$APP" --cli usage | jq -r '.result.accounts[] | select(.state == "ok")

@@ -396,7 +396,7 @@ APP=/Applications/UsageSwitch.app/Contents/MacOS/UsageSwitch
 }
 ```
 
-`state`는 `ok`, `notReporting`, `unavailable`, `failed` 중 하나이고, `problem`에 이유가 들어갑니다. 계정 ID는 의미 없는 값이며 목록 순서에 따라 바뀝니다. `ageSeconds`는 앱이 이 값을 저장한 뒤 지난 시간(초)이며, 클수록 오래된 수치입니다.
+`state`는 `ok`, `notReporting`, `unavailable`, `failed` 중 하나이고, `problem`에 이유가 들어갑니다. 계정 ID는 의미 없는 값이며 목록 순서에 따라 바뀝니다. `ageSeconds`는 앱이 이 값을 저장한 뒤 지난 시간(초)이며, 클수록 오래된 수치입니다. 숫자를 읽은 때는 계정마다의 `readAt`입니다. 마지막 읽기가 답을 못 받은 계정은 10분 동안 앞의 숫자를 `ok`로 유지합니다.
 
 ```bash
 "$APP" --cli usage | jq -r '.result.accounts[] | select(.state == "ok")

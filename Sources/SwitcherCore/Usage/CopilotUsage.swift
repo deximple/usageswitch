@@ -31,11 +31,13 @@ public struct CopilotUsageCollector: Sendable {
         self.home = home; self.environment = environment; self.now = now
     }
 
+    private struct NoToken: Error { let state: UsageState }
+
     /// `gh auth token` prints the OAuth token gh already holds (keychain on macOS,
     /// hosts.yml elsewhere). One line, nothing else — anything more is treated as a
-    /// schema change, never as a partial token.
-    private func authToken() -> String? {
-        guard let cli else { return nil }
+    /// schema change, never as a partial token. gh that gave no answer said nothing about
+    /// the sign-in: that keeps its own reason.
+    private func authToken(from cli: URL) -> Result<String, NoToken> {
         let result = runner.run(UsageProcessRequest(
             executable: cli,
             // Always github.com: without a host gh answers for its default one, which can be an
@@ -44,9 +46,17 @@ public struct CopilotUsageCollector: Sendable {
             environment: UsageChildEnvironment.make(for: cli, home: home),
             workingDirectory: home, stdinLines: nil,
             maxOutputBytes: 4096, timeout: 10))
+        switch result.outcome {
+        case .timedOut: return .failure(NoToken(state: .failed(.timeout)))
+        case .failedToStart: return .failure(NoToken(state: UsageProcessResult.startFailure(of: cli)))
+        case .cancelled, .outputLimit: return .failure(NoToken(state: .failed(.refused)))
+        case .exited, .stopped: break
+        }
         guard case .exited(0) = result.outcome, result.lines.count == 1,
-              let token = UsageJSON.token(result.lines.first) else { return nil }
-        return token
+              let token = UsageJSON.token(result.lines.first) else {
+            return .failure(NoToken(state: .unavailable(.noSignIn)))
+        }
+        return .success(token)
     }
 
     public func collect() -> [AccountUsage] {
@@ -59,8 +69,12 @@ public struct CopilotUsageCollector: Sendable {
             return row
         }
         guard enabled else { return [] }
-        guard cli != nil else { return [finish(.unavailable(.cliMissing))] }
-        guard let token = authToken() else { return [finish(.unavailable(.noSignIn))] }
+        guard let cli else { return [finish(.unavailable(.cliMissing))] }
+        let token: String
+        switch authToken(from: cli) {
+        case .success(let read): token = read
+        case .failure(let failure): return [finish(failure.state)]
+        }
         mark = UsageSignInMark.of(.copilot, token)
 
         let request = UsageHTTPRequest(url: Self.endpoint, method: .get,

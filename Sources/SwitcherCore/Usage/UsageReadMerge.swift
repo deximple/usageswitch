@@ -7,10 +7,13 @@ public enum UsageReadMerge {
                               asked: Bool = false, now: Date) -> AccountUsage {
         guard let problem = fresh.problem, let previous, previous.id == fresh.id else { return fresh }
         let attempt = UsageAttempt(at: fresh.readAt, state: fresh.state,
-                                   asked: asked || previous.attempt?.asked == true, named: fresh.historyLogin != nil)
+                                   asked: asked || previous.attempt?.asked == true,
+                                   namedAt: fresh.historyLogin != nil ? fresh.readAt : previous.attempt?.namedAt)
         if problem.rule.holdsValue, isCurrent(previous, now: now), !isAnotherSignIn(fresh, than: previous) {
             var held = previous
             held.attempt = attempt
+            // The read the numbers came from may not have said which saved account they are of.
+            held.defaultCLIAccountID = fresh.defaultCLIAccountID ?? previous.defaultCLIAccountID
             return held
         }
         var kept = fresh.retainingWindows(from: previous, now: now)

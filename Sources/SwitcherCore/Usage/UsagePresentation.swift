@@ -31,6 +31,19 @@ public struct UsageAccountPresentation: Equatable, Sendable {
     }
 }
 
+extension UsageAccountPresentation {
+    /// Whether this is the row of the reading `readingID`: the one it shows, or a saved Claude account's own CLI
+    /// profile's while the row shows what the default CLI read.
+    public func isRow(of readingID: String) -> Bool { readingID == id || readingID == stableID }
+
+    /// The id that stays when the row changes which of its account's readings it shows: an open Details window
+    /// follows the account by it.
+    public var stableID: String {
+        guard case .claude(let account) = owner else { return id }
+        return "claude:app:\(account)"
+    }
+}
+
 extension UsageProvider {
     /// How old this tool's reading may get and still stand for now. It belongs to the tool, not to the
     /// wait before the next read: a longer wait must not make old numbers current.

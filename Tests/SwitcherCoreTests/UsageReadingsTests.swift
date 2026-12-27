@@ -83,7 +83,7 @@ struct UsageReadingsTests {
         publish(row("codex:standard", nil, at: 600), to: &readings)
         let held = try #require(readings.usages.first)
         #expect(held.state == .ok && held.readAt == start + 300 && held.windows.map(\.usedPercent) == [46])
-        #expect(held.attempt == UsageAttempt(at: start + 600, state: .failed(.timeout), asked: false, named: true))
+        #expect(held.attempt == UsageAttempt(at: start + 600, state: .failed(.timeout), asked: false, namedAt: start + 600))
         #expect(pace(readings, "codex:standard") == .depleting(at: start + 3000))
         // The next answer goes on from the reading that was held.
         publish(row("codex:standard", 52, at: 780), to: &readings)

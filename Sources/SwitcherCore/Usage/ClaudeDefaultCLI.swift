@@ -6,7 +6,8 @@ import Foundation
 ///
 /// Nothing is linked on a guess. The CLI itself says who it is signed in as (`claude auth status`),
 /// before and after its limits are read, and an account is that sign-in only when the organization
-/// ID and the email both match both times. What the CLI said is compared in memory and kept nowhere.
+/// ID and the email both match both times. What the CLI said is compared in memory; a hash of it stays
+/// there until the next read (`UsageSignInMark`), and nothing of it is kept anywhere else.
 ///
 /// Only the list folds. The readings stay as they were read — the CLI's keeps its id, and a saved
 /// account's own CLI profile is still read — so a pin, an alert or the menu bar choice that holds
@@ -60,30 +61,41 @@ public enum ClaudeDefaultCLI {
     /// The reading the account's one row shows. Its own CLI profile's when that read — the reading
     /// the row always showed. When the profile could not be read, or there is none, the default
     /// CLI's reading of the same account if that read. Numbers just read come before ones held through
-    /// a failed read, whichever row has them. With neither read, the account's own again: it is the one
-    /// that keeps last known numbers.
+    /// a failed read, whichever row has them; of two held ones, or two that are only last known, the later
+    /// stand, so the row never goes back to older numbers. With none at all, the account's own again.
     public static func reading(own: AccountUsage?, cli: AccountUsage?) -> AccountUsage? {
-        let read = [own, cli].compactMap { $0 }.filter { $0.state == .ok }
-        return read.first { !$0.isHeld } ?? read.first ?? own ?? cli
+        let both = [own, cli].compactMap { $0 }, read = both.filter { $0.state == .ok }
+        return read.first { !$0.isHeld }
+            ?? (read.isEmpty ? both.filter(\.showsLastKnown) : read).max { $0.readAt < $1.readAt }
+            ?? own ?? cli
     }
 
-    /// The ids of the readings the list has no row for: the default CLI's, when it is signed in as
-    /// a saved account whose row shows that account's own reading. One sign-in was then read twice.
-    /// The other way round, the account's own, while its row shows what the CLI just read and its own
-    /// numbers are only held through a failed read. The reading stays as it was read, but it does not
-    /// speak a second time on its own — no alert besides the row's, no entry of its own among the menu
-    /// bar's choices.
+    /// The default CLI's reading and the saved account's own, where both are of one sign-in.
+    private static func readTwice(_ readings: [AccountUsage],
+                                  savedAccountIDs: Set<String>) -> (own: AccountUsage, cli: AccountUsage)? {
+        guard let cli = readings.first(where: { $0.provider == .claude && $0.accountRef == "cli" }),
+              let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account),
+              let own = readings.first(where: { $0.id == "claude:app:\(account)" }) else { return nil }
+        return (own, cli)
+    }
+
+    /// One sign-in read twice: the reading its account's row does not show, with the one it does. What is pinned
+    /// or chosen on the first is the row's, and a limit is warned about once for both.
+    public static func standIns(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> [String: String] {
+        guard let (own, cli) = readTwice(readings, savedAccountIDs: savedAccountIDs) else { return [:] }
+        return reading(own: own, cli: cli)?.id == cli.id ? [own.id: cli.id] : [cli.id: own.id]
+    }
+
+    /// The ids of the readings without a row that say nothing of their own either. The account's profile does
+    /// while the row shows the CLI's: that it could not be read though the CLI just was, or that it is signed out.
     public static func unshown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> Set<String> {
-        Set(readings.compactMap { cli -> String? in
-            guard cli.provider == .claude, cli.accountRef == "cli",
-                  let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account),
-                  let own = readings.first(where: { $0.id == "claude:app:\(account)" }) else { return nil }
-            guard reading(own: own, cli: cli)?.id == cli.id else { return cli.id }
-            return own.isHeld ? own.id : nil
-        })
+        guard let (own, cli) = readTwice(readings, savedAccountIDs: savedAccountIDs) else { return [] }
+        guard reading(own: own, cli: cli)?.id == cli.id else { return [cli.id] }
+        let isSameTrouble = (cli.isHeld || cli.state != .ok) && own.problem?.rule.holdsValue == true
+        return own.isHeld || isSameTrouble ? [own.id] : []
     }
 
-    /// The readings the list has a row for: `readings` without `unshown`, keeping their order.
+    /// The readings that are spoken about: `readings` without `unshown`, keeping their order.
     public static func shown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> [AccountUsage] {
         let hidden = unshown(readings, savedAccountIDs: savedAccountIDs)
         guard !hidden.isEmpty else { return readings }

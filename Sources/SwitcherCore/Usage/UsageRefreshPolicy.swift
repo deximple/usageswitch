@@ -7,7 +7,7 @@ public enum UsageRefreshPolicy {
     /// The wait between two reads.
     public static let interval: TimeInterval = 300
     /// The wait while numbers outlive a read that got no answer: the next one can still land before
-    /// they are too old to be current. It ends by itself — past that age nothing is held.
+    /// they are too old to be current. One outage ends it by itself — past that age nothing is held.
     public static let heldInterval: TimeInterval = 180
 
     public static func interval(after usages: [AccountUsage]) -> TimeInterval {

@@ -19,9 +19,9 @@ struct UsageDetailView: View {
 
     private func resolve(now: Date) -> (presentation: UsageAccountPresentation, unlinked: Bool)? {
         guard let presentation = usage.presentations(claude: model.status, codex: codex.status, now: now)
-            .first(where: { $0.id == id }) else { return nil }
+            .first(where: { $0.isRow(of: id) }) else { return nil }
         let unlinked = usage.board(claude: model.status, codex: codex.status, now: now)
-            .providers.flatMap(\.accounts).first { $0.id == id }?.unlinked ?? false
+            .providers.flatMap(\.accounts).first { $0.id == presentation.id }?.unlinked ?? false
         return (presentation, unlinked)
     }
 
@@ -134,7 +134,7 @@ struct UsageDetailView: View {
         // The numbers below are an earlier read's: when each was, and why the later one has none
         // where the line above does not say it.
         if let lastTry = UsageText.lastTry(p.usage, now: now, language: L10n.language) {
-            Text(lastTry).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(wrapping: lastTry).font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         ForEach(UsageRowIdentity.rows(p.usage.windows, among: p.usage.windows)) { row in

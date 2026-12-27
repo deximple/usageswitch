@@ -54,7 +54,7 @@ struct UsageReadMergeTests {
     @Test func aFailedReReadLeavesCurrentNumbers() {
         let out = merge(row(.failed(.network), 330), row(.ok, 0), 330)
         #expect(out.state == .ok && out.readAt == at(0) && out.windows == [weekly()])
-        #expect(out.attempt == UsageAttempt(at: at(330), state: .failed(.network), asked: false, named: true))
+        #expect(out.attempt == UsageAttempt(at: at(330), state: .failed(.network), asked: false, namedAt: at(330)))
         #expect(out.isHeld && out.namedAt == at(330))
         #expect(out.spokenState(now: at(330)) == .ok && display(out, 330) == .current)
     }
@@ -78,7 +78,7 @@ struct UsageReadMergeTests {
         let one = merge(row(.failed(.network), 330), row(.ok, 0), 330)
         let two = merge(row(.failed(.timeout), 390), one, 390)
         #expect(display(two, 390) == .current && two.readAt == at(0))
-        #expect(two.attempt == UsageAttempt(at: at(390), state: .failed(.timeout), asked: false, named: true))
+        #expect(two.attempt == UsageAttempt(at: at(390), state: .failed(.timeout), asked: false, namedAt: at(390)))
     }
 
     @Test func anAnswerReplacesThemAtOnce() {
@@ -225,6 +225,20 @@ struct UsageReadMergeTests {
         let next = merge(row(.failed(.network), 540), asked, 540)
         #expect(next.spokenState(now: at(540)) == .failed(.network))
         #expect(merge(row(.ok, 560), next, 560).attempt == nil)
+    }
+
+    /// One of the held limits has reset: a clock stands in its place, and the row says why no number followed.
+    @Test func aResetWhileHeldSaysWhy() {
+        let windows = [UsageWindow(durationMinutes: 300, usedPercent: 40, resetsAt: at(400)), weekly(90)]
+        let out = merge(row(.failed(.timeout), 330), row(.ok, 0, windows: windows), 330)
+        #expect(out.spokenState(now: at(399)) == .ok && out.spokenState(now: at(400)) == .failed(.timeout))
+        #expect(out.isHeld && UsagePresentations.windowDisplay(out, out.windows[1], now: at(400)) == .current)
+        // The Guide says it once: the reason, not that a refresh is needed as well; the limit still read keeps its line.
+        let lines = UsageAttention.lines([out], label: { _ in "Work" }, warnAt: 80, now: at(400))
+        #expect(lines.map(\.id) == ["claude:app:a__o/state", UsagePriority.key(out, out.windows[1])])
+        let unread = row(.ok, 0, windows: windows)
+        #expect(UsageAttention.lines([unread], label: { _ in "Work" }, warnAt: 80, now: at(400)).map(\.id)
+            == unread.windows.map { UsagePriority.key(unread, $0) })
     }
 
     // MARK: - The details' line

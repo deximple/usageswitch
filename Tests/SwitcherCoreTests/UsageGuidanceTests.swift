@@ -514,6 +514,34 @@ struct UsageAlertTests {
         #expect(UsageAlerts.update(usages: [failed], threshold: 80, alerted: [:], now: epoch).alerts.isEmpty)
     }
 
+    // MARK: - One sign-in read twice
+
+    /// The row shows what the CLI just read while the account's own profile could not be read, then the profile
+    /// again, or the other way round: a limit crosses the line once.
+    @Test func oneSignInReadTwiceWarnsOnce() {
+        let own = "claude:app:a", cli = "claude:cli"
+        func round(own ownUsed: Double, cli cliUsed: Double, showing shown: String,
+                   after alerted: [String: UsageAlerts.Mark]) -> (alerts: [UsageAlerts.Alert], alerted: [String: UsageAlerts.Mark]) {
+            UsageAlerts.update(usages: [usage([window(10080, used: cliUsed, resetsAt: future)], id: cli),
+                                        usage([window(10080, used: ownUsed, resetsAt: future)], id: own)],
+                               threshold: 80, alerted: alerted, standIns: [shown == own ? cli : own: shown], now: epoch)
+        }
+        for (first, then) in [(cli, own), (own, cli)] {
+            let crossed = round(own: first == own ? 82 : 79, cli: first == cli ? 82 : 79, showing: first, after: [:])
+            #expect(crossed.alerts.map(\.usage.id) == [first])
+            let next = round(own: 86, cli: 86, showing: then, after: crossed.alerted)
+            #expect(next.alerts.isEmpty)
+            // Reset early: the next crossing is a new one, whichever reading the row shows by then.
+            let reset = round(own: 3, cli: 3, showing: then, after: next.alerted)
+            #expect(reset.alerted.isEmpty)
+            #expect(round(own: 81, cli: 81, showing: first, after: reset.alerted).alerts.map(\.usage.id) == [first])
+        }
+        // The reading without a row crosses first: nothing is said yet, and the row's warning is still to come.
+        let unseen = round(own: 79, cli: 82, showing: own, after: [:])
+        #expect(unseen.alerts.isEmpty)
+        #expect(round(own: 79, cli: 83, showing: cli, after: unseen.alerted).alerts.map(\.usage.id) == [cli])
+    }
+
     // MARK: - Audit A-07
 
     @Test func aFailedReadBetweenTwoReadingsDoesNotRearm() {
