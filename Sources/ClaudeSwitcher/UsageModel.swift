@@ -8,28 +8,29 @@ import SwitcherCore
 final class UsageModel: ObservableObject {
     enum Segment: String { case guide, all }
 
-    @Published private(set) var usages: [AccountUsage] = [] {
+    /// The rows, what is installed and how fast the limits drain; the rules are the core's.
+    /// Session-scoped: a restart starts over.
+    @Published private var readings = UsageReadings() {
         didSet {
             barMarks = UsageBarMemory.update(barMarks, usages: usages,
                                              warnAt: Double(settings.usageWarnPercent), now: Date())
             lastMenuBarTitle = menuBarTitle
         }
     }
+    var usages: [AccountUsage] { readings.usages }
+    /// Which providers are on this Mac; empty until the first refresh has looked for them.
+    var installations: [UsageInstallation] { readings.installations }
     /// Last menu bar usage title observed; compared on each tick so expired readings clear promptly.
     private var lastMenuBarTitle: String?
     /// What each bar showed at the last reading (`UsageBarMemory`); memory only.
     private var barMarks: [String: UsageBarMemory.Mark] = [:]
-    /// Which providers are on this Mac; empty until the first refresh finishes.
-    @Published private(set) var installations: [UsageInstallation] = []
     @Published private(set) var isRefreshing = false
     @Published private(set) var nextRefresh = Date().addingTimeInterval(300)
     private(set) var refreshedWithoutClaudeStatus = false
-    /// Each row's last good reading and how fast its limits drain. Session-scoped: a restart starts over.
-    @Published private var paceTracker = UsagePaceTracker()
     /// Drain speed per window key; `unknown` until two readings line up. Only for the tools that have
     /// shown one so far: from the slope of two reads, a verdict on the others would come and go.
     var pace: [String: UsagePace.Reading] {
-        paceTracker.readings.filter { $0.key.hasPrefix("codex:") || $0.key.hasPrefix("copilot:") }
+        readings.pace.filter { $0.key.hasPrefix("codex:") || $0.key.hasPrefix("copilot:") }
     }
     @Published private(set) var suggestionLogHints: [String: SuggestionLogSummary.Hint] = [:]
     @Published private(set) var apiUsageEstimates: [APIVendor: APIUsageEstimate] = [:]
@@ -118,15 +119,15 @@ final class UsageModel: ObservableObject {
         self.settings = settings
         self.segment = segment
         claudeBindings = settings.claudeUsageProfiles
-        usages = demo
         // Inventory comes from the fixture rows only — a demo never runs live discovery.
         let fixtureRoot = URL(fileURLWithPath: "/usage-switch-fixture")
-        installations = UsageProvider.allCases.filter { provider in demo.contains { $0.provider == provider } }
+        let present = UsageProvider.allCases.filter { provider in demo.contains { $0.provider == provider } }
             .map {
                 UsageInstallation(provider: $0, cli: fixtureRoot.appendingPathComponent("bin/\($0.rawValue)"),
                                   app: [.claude, .codex, .cursor].contains($0)
                                     ? fixtureRoot.appendingPathComponent("\($0.rawValue).app") : nil)
             }
+        readings = UsageReadings(showing: demo, installations: present)
         demoRows = demo
         self.isRefreshing = isRefreshing
         isDemo = true
@@ -143,22 +144,23 @@ final class UsageModel: ObservableObject {
     /// Demo only (`--ui-fixture usage-motion`): replays what moves — a read in flight, a new
     /// reading, the Guide opening and closing — one step every `step` seconds, to look at with
     /// `--motion-scale`. `readings` are the same accounts at different times.
-    func playMotionDemo(readings: [[AccountUsage]], step: TimeInterval) {
-        guard isDemo, !readings.isEmpty else { return }
+    func playMotionDemo(readings frames: [[AccountUsage]], step: TimeInterval) {
+        guard isDemo, !frames.isEmpty else { return }
         timer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.advanceMotionDemo(readings) }
+            Task { @MainActor in self?.advanceMotionDemo(frames) }
         }
     }
 
     private var motionDemoStep = 0
 
-    private func advanceMotionDemo(_ readings: [[AccountUsage]]) {
+    private func advanceMotionDemo(_ frames: [[AccountUsage]]) {
         switch motionDemoStep % 4 {
         case 0:
             isRefreshing = true
         case 1:
             isRefreshing = false
-            usages = readings[(motionDemoStep / 4 + 1) % readings.count]
+            readings = UsageReadings(showing: frames[(motionDemoStep / 4 + 1) % frames.count],
+                                     installations: installations)
         default:
             toggleGuide(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
@@ -407,7 +409,7 @@ final class UsageModel: ObservableObject {
         suggestionLogReader = nil
         suggestionLogHints = [:]
         apiUsageEstimates = [:]
-        paceTracker = UsagePaceTracker()
+        readings.forgetPace()
     }
 
     /// `.live()` resolves installed apps via file lookups — build it once, not per call.
@@ -734,7 +736,7 @@ final class UsageModel: ObservableObject {
                     await MainActor.run { self.publishPartial(provider, rows, generation: generation) }
                 })
             await MainActor.run {
-                self.finish(fresh, installed: installed, generation: generation, env: env)
+                self.finish(fresh, generation: generation, env: env)
             }
         }
     }
@@ -771,8 +773,8 @@ final class UsageModel: ObservableObject {
     func applyConsent(_ enabled: Set<UsageProvider>, hidden: Set<UsageProvider> = []) {
         if isDemo {
             // memory-only substitution from the original fixture rows, never a real read
-            usages = UsageCollection.substitutingConsent(in: demoRows, enabledProviders: enabled,
-                                                         hiddenProviders: hidden)
+            readings = UsageReadings(showing: UsageCollection.substitutingConsent(
+                in: demoRows, enabledProviders: enabled, hiddenProviders: hidden), installations: installations)
             return
         }
         abandonCurrentRefresh()
@@ -783,13 +785,9 @@ final class UsageModel: ObservableObject {
         // Which providers are revoked, what their rows become and what they leave in memory are
         // `UsageCollection`'s rules: installed ones leave a neutral placeholder, absent or
         // turned-off ones disappear entirely.
-        let revoked = UsageCollection.revokedProviders(enabledProviders: enabled)
+        let revoked = readings.connectionsChanged(enabled: enabled, hidden: hidden, now: Date())
         UsageCollection.forgetSignIns(of: revoked, antigravity: antigravityScreenCache,
                                       gemini: geminiTokenCache, cursor: cursorRenewalAttempts)
-        usages = UsageCollection.applyingConsent(
-            to: usages, enabledProviders: enabled, hiddenProviders: hidden,
-            installedProviders: Set(installations.map(\.provider)), now: Date())
-        revoked.forEach { paceTracker.forget($0) }
         // Persist the swapped rows at once — a crash between the swap and the next refresh
         // must not resurrect a revoked provider's data (audit B-11). Before the first status
         // arrives the full snapshot can't be rebuilt, so the revoked rows are cut from the file.
@@ -812,11 +810,9 @@ final class UsageModel: ObservableObject {
         logReadGate.invalidate()
         suggestionStore?.invalidateBefore(generation)
         let next = Dictionary(uniqueKeysWithValues: bindings.map { ($0.accountId, $0) })
-        for old in claudeBindings where next[old.accountId] != old {
-            let rowID = "claude:app:\(old.accountId)"
-            usages.removeAll { $0.id == rowID }
-            clearPace(rowID: rowID)
-        }
+        let gone = claudeBindings.filter { next[$0.accountId] != $0 }.map { "claude:app:\($0.accountId)" }
+        readings.claudeProfilesChanged(gone: gone)
+        gone.forEach { forgetAlerts(rowID: $0) }
         claudeBindings = bindings
         refresh()
     }
@@ -853,18 +849,14 @@ final class UsageModel: ObservableObject {
                     held: { heldBarRole($0, $1) }, warnAt: Double(settings.usageWarnPercent), now: now)
     }
 
-    /// A single provider's fresh rows replace its previous rows in place; the
-    /// remaining providers' values are untouched. Called on MainActor.
+    /// A single provider's fresh rows, the moment they arrive: a slow peer holds nothing back, and
+    /// `finish` has no row or speed left to work out. Called on MainActor.
     private func publishPartial(_ provider: UsageProvider, _ rows: [AccountUsage], generation: Int) {
         guard generation == self.generation else { return }
-        // retained-window policy + stable provider order live in the core seam
-        usages = UsageCollection.replacing(provider: provider, readings: rows, in: usages, now: Date())
-        // This provider's speed right away, so verdicts don't vanish while slower peers finish.
-        paceTracker.update(usages, provider: provider)
+        readings.publish(provider, rows, now: Date())
     }
 
-    private func clearPace(rowID: String) {
-        paceTracker.forget(rowID: rowID)
+    private func forgetAlerts(rowID: String) {
         let prefix = rowID + "/"
         if let state = loadedAlertState() {
             let next = UsageAlertState(threshold: state.threshold,
@@ -875,14 +867,10 @@ final class UsageModel: ObservableObject {
 
     private func publishInventory(_ installed: [UsageInstallation], generation: Int) {
         guard generation == self.generation else { return }
-        let removed = Set(installations.map { $0.provider }).subtracting(installed.map { $0.provider })
-        installations = installed
-        usages = UsageInstallations.visible(usages, installations: installed)
-        removed.forEach { paceTracker.forget($0) }
+        readings.inventory(installed)
     }
 
-    private func finish(_ fresh: [AccountUsage], installed: [UsageInstallation],
-                        generation: Int, env: SwitcherEnvironment) {
+    private func finish(_ fresh: [AccountUsage], generation: Int, env: SwitcherEnvironment) {
         // Every read ends here, abandoned ones too: a token one got after a consent was
         // withdrawn is dropped now that nothing of that read is still running (audit D-04).
         UsageCollection.readEnded(enabledProviders: settings.enabledUsageProviders,
@@ -895,13 +883,6 @@ final class UsageModel: ObservableObject {
             return
         }
         let now = Date()
-        installations = installed
-        // Same-login subscription readings keep their previous windows on failure; every other
-        // case stands on its own — AccountUsage.retainingWindows decides, fail-closed.
-        usages = UsageInstallations.visible(fresh, installations: installed).map { reading in
-            reading.retainingWindows(from: usages.first(where: { $0.id == reading.id }), now: now)
-        }
-        paceTracker.update(usages)
         let store = suggestionStore ?? SuggestionStateStore(env: env, fs: SafeFS(env: env))
         suggestionStore = store
         suggestionStateTask = Task.detached(priority: .utility) {
