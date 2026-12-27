@@ -7,8 +7,7 @@ public enum SuggestionMode: String, Codable, CaseIterable, Equatable, Sendable {
     public static func urgentExpiry(usages: [AccountUsage], now: Date) -> Date {
         let nextReset = usages.lazy
             .filter {
-                $0.provider == .claude && $0.state == .ok
-                    && (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince($0.readAt))
+                $0.provider == .claude && $0.state == .ok && $0.standsForNow(at: now)
             }
             .flatMap(\.windows)
             .filter { $0.durationMinutes == 300 }
@@ -63,7 +62,6 @@ public enum SuggestionGuideFallback {
 /// starts a tool, changes an account, or acts on the result.
 public enum SuggestionEngine {
     public static let defaultWarnThreshold = 80.0
-    public static let maximumReadingAge: TimeInterval = 600
     /// A limit is about to reset inside the last tenth of its length, and never more than a day out.
     public static let expiringShare = 0.1
     public static let expiringHorizon: TimeInterval = 86400
@@ -124,9 +122,7 @@ public enum SuggestionEngine {
         var blocks: [String: [Block]] = [:]
         var freshAccountMapsToCatalog = false
         for usage in usages {
-            guard usage.state == .ok,
-                  (0...maximumReadingAge).contains(now.timeIntervalSince(usage.readAt))
-            else { continue }
+            guard usage.state == .ok, usage.standsForNow(at: now) else { continue }
             let mappedModels = harnessMap.candidateModels(for: usage.provider, catalog: catalog)
             for mapped in mappedModels {
                 let windows = harnessMap.spentWindows(in: usage, for: mapped)

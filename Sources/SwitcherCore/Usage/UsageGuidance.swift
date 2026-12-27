@@ -27,9 +27,6 @@ public enum UsageGuidance {
         public var isRecommendation: Bool { comparedCount > 1 }
     }
 
-    /// A reading older than this never feeds a suggestion (and a future readAt is rejected too).
-    public static let maximumAge: TimeInterval = 600
-
     /// The window-structure signature: sorted "kind:durationMinutes" of every common window.
     private static func signature(_ windows: [UsageWindow]) -> String {
         windows.map { "\($0.kind.rawValue):\($0.durationMinutes!)" }.sorted().joined(separator: "+")
@@ -61,8 +58,7 @@ public enum UsageGuidance {
 
         let eligible = usages.compactMap { usage -> (usage: AccountUsage, windows: [UsageWindow], signature: String)? in
             guard usage.provider == .codex, usage.authentication == .subscription,
-                  usage.state == .ok,
-                  (0...maximumAge).contains(now.timeIntervalSince(usage.readAt)),
+                  usage.state == .ok, usage.standsForNow(at: now),
                   let common = commonWindows(usage, now: now, warnAt: warnAt)
             else { return nil }
             return (usage, common, signature(common))

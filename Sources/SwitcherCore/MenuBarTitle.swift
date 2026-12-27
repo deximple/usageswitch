@@ -59,15 +59,13 @@ public enum MenuBarTitle {
     }
 
     /// The windows that may feed the bar, one list per account in `usages` order (an account with
-    /// nothing to offer keeps its place with an empty list). Only a reading that is ok and no older
-    /// than `UsagePresentations.verifiedAgeLimit` counts, and of it only the windows whose reset is
-    /// still ahead and whose number is real — a stale or failed read is never shown as current.
+    /// nothing to offer keeps its place with an empty list). Only a reading that is ok and still
+    /// stands for now (`standsForNow`) counts, and of it only the windows whose reset is still ahead
+    /// and whose number is real — a stale or failed read is never shown as current.
     public static func candidates(_ usages: [AccountUsage],
                                   now: Date) -> [[(key: String, window: UsageWindow)]] {
         usages.map { usage -> [(key: String, window: UsageWindow)] in
-            guard usage.state == .ok,
-                  (0...UsagePresentations.verifiedAgeLimit).contains(now.timeIntervalSince(usage.readAt))
-            else { return [] }
+            guard usage.state == .ok, usage.standsForNow(at: now) else { return [] }
             return usage.windows.filter { !$0.isStale(now: now) && $0.usedPercent.isFinite }
                 .map { window in (key: UsagePriority.key(usage, window), window: window) }
         }

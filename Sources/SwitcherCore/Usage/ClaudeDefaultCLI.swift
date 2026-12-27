@@ -115,7 +115,7 @@ public enum ClaudeDefaultCLI {
               let cli = readings.first(where: { $0.provider == .claude && $0.accountRef == "cli" }),
               cli.state == .ok,
               cli.defaultCLIAccountID == accountID,
-              (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(cli.readAt)),
+              cli.standsForNow(at: now),
               reading(own: usage, cli: cli)?.id == usage.id
         else { return nil }
         return cli

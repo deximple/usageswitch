@@ -140,7 +140,7 @@ struct UsageFooter: View {
                 Group {
                     if model.isRefreshing {
                         Text(L10n.t(.usageRefreshing))
-                    } else if let lastRead = model.usages.map(\.readAt).max() {
+                    } else if let lastRead = UsagePresentations.listReadAt(model.shownUsages, now: context.date) {
                         Text(UsageText.updatedAgo(readAt: lastRead, now: context.date))
                     }
                 }
@@ -158,7 +158,7 @@ struct UsageFooter: View {
                 // front of them: the footer, and the menu with it, keeps one height.
                 ZStack(alignment: .leading) {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let lastRead = model.usages.map(\.readAt).max() {
+                        if let lastRead = UsagePresentations.listReadAt(model.shownUsages, now: context.date) {
                             Text(UsageText.updatedAgo(readAt: lastRead, now: context.date))
                                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
                         }

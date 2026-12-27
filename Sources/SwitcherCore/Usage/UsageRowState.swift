@@ -38,13 +38,13 @@ public enum UsageAttention {
                     items.append(Line(id: "\(usage.id)/state", text: "\(name) — \(reason)", warn: false))
                 }
             case .ok:
-                if !fresh(usage, now: now) {
+                if !usage.standsForNow(at: now) {
                     items.append(Line(id: "\(usage.id)/aged",
                                       text: "\(name) — \(UsageText.updatedAgo(readAt: usage.readAt, now: now))",
                                       warn: true))
                 }
             }
-            guard usage.state == .ok, fresh(usage, now: now) else { continue }
+            guard usage.state == .ok, usage.standsForNow(at: now) else { continue }
             for window in usage.windows where window.scope == nil {
                 if window.isStale(now: now) {
                     items.append(Line(id: UsagePriority.key(usage, window),
@@ -59,12 +59,6 @@ public enum UsageAttention {
             }
         }
         return items
-    }
-
-    /// A fresh reading's timestamp sits inside the admitted window; older samples and future
-    /// timestamps are both stale.
-    private static func fresh(_ usage: AccountUsage, now: Date) -> Bool {
-        (0...UsageGuidance.maximumAge).contains(now.timeIntervalSince(usage.readAt))
     }
 }
 
@@ -137,9 +131,7 @@ extension UsageText {
     /// current one failed, or is too old to be current) says when it was read, like a last-known bar.
     public static func resetCreditsLine(_ usage: AccountUsage, now: Date) -> ResetCreditsLine? {
         guard let text = resetCredits(usage.resetCredits, now: now) else { return nil }
-        let current = usage.state == .ok
-            && (0...UsagePresentations.verifiedAgeLimit).contains(now.timeIntervalSince(usage.readAt))
-        return current
+        return usage.state == .ok && usage.standsForNow(at: now)
             ? ResetCreditsLine(text: text, lastKnown: false)
             : ResetCreditsLine(text: text + " · " + updatedAgo(readAt: usage.readAt, now: now), lastKnown: true)
     }

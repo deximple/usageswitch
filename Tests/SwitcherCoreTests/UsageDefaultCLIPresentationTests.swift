@@ -250,7 +250,7 @@ struct UsageDefaultCLIPresentationTests {
 
         let staleCLI = AccountUsage(id: "claude:cli", provider: .claude, accountRef: "cli",
                                     label: "CLI sign-in", plan: nil, windows: [], state: .ok,
-                                    readAt: now.addingTimeInterval(-(SuggestionEngine.maximumReadingAge + 1)),
+                                    readAt: now.addingTimeInterval(-(UsagePresentations.verifiedAgeLimit + 1)),
                                     toolVersion: nil, defaultCLIAccountID: "b")
         #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: ownB, in: [staleCLI, ownB],
                                                   savedAccountIDs: saved, now: now) == nil)

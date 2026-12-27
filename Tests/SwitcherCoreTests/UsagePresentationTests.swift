@@ -194,3 +194,43 @@ extension UsagePresentationTests {
         #expect(UsagePresentations.claudeAppUnlinked(usage: other, boundAccountIDs: []) == false)
     }
 }
+
+/// Which numbers are current, and what the list says it was read.
+extension UsagePresentationTests {
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func row(_ provider: UsageProvider, _ state: UsageState, age: TimeInterval, windows: Int = 1) -> AccountUsage {
+        AccountUsage(id: "\(provider.rawValue):a", provider: provider, accountRef: "a", label: "a", plan: nil,
+                     windows: Array(repeating: UsageWindow(scope: nil, durationMinutes: 10080, usedPercent: 40,
+                                                           resetsAt: Self.now.addingTimeInterval(86_400)), count: windows),
+                     state: state, readAt: Self.now.addingTimeInterval(-age), toolVersion: nil)
+    }
+
+    @Test("a reading stands for now for ten minutes, whichever tool it is from", arguments: UsageProvider.allCases)
+    func everyToolStandsForTenMinutes(provider: UsageProvider) {
+        #expect(provider.currentReadingLimit == 600)
+        #expect(row(provider, .ok, age: 0).standsForNow(at: Self.now))
+        #expect(row(provider, .ok, age: 600).standsForNow(at: Self.now))
+        #expect(!row(provider, .ok, age: 601).standsForNow(at: Self.now))
+        #expect(!row(provider, .ok, age: -1).standsForNow(at: Self.now))
+    }
+
+    @Test("the footer speaks for the oldest number the list shows as current")
+    func theFooterSpeaksForTheOldestCurrentReading() {
+        let rows = [row(.claude, .ok, age: 60), row(.codex, .ok, age: 400), row(.cursor, .ok, age: 700),
+                    row(.grok, .failed(.network), age: 0, windows: 0)]
+        #expect(UsagePresentations.listReadAt(rows, now: Self.now) == Self.now.addingTimeInterval(-400))
+    }
+
+    @Test("with no current number it speaks for the latest read that left one or got an answer")
+    func withNoCurrentReadingTheFooterSpeaksForTheLatest() {
+        let failed = row(.grok, .failed(.network), age: 0, windows: 0)
+        let greyed = row(.codex, .failed(.network), age: 2400)
+        #expect(UsagePresentations.listReadAt([failed, greyed], now: Self.now) == greyed.readAt)
+        let answered = row(.devin, .notReporting, age: 120, windows: 0)
+        #expect(UsagePresentations.listReadAt([failed, greyed, answered], now: Self.now) == answered.readAt)
+        let earlier = row(.gemini, .failed(.timeout), age: 900, windows: 0)
+        #expect(UsagePresentations.listReadAt([earlier, failed], now: Self.now) == failed.readAt)
+        #expect(UsagePresentations.listReadAt([], now: Self.now) == nil)
+    }
+}

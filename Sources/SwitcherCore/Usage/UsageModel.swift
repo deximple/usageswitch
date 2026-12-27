@@ -148,32 +148,33 @@ public enum UsageState: Equatable, Sendable {
     case ok, notReporting, unavailable(UsageProblem), failed(UsageProblem)
 }
 
-/// One account's usage as last read. Readings are never persisted.
+/// One account's usage as last read. Readings are never persisted. A reading made from another one is a
+/// copy with only what differs changed, so that nothing the other one carried is dropped on the way.
 public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// "<provider>:<accountRef>"
-    public let id: String
-    public let provider: UsageProvider
+    public internal(set) var id: String
+    public internal(set) var provider: UsageProvider
     /// Codex account id; "cli" for Claude; "cursor" for Cursor.
-    public let accountRef: String
+    public internal(set) var accountRef: String
     /// Shown name (masked per settings by the caller).
-    public let label: String
-    public let plan: String?
-    public let windows: [UsageWindow]
-    public let state: UsageState
-    public let readAt: Date
+    public internal(set) var label: String
+    public internal(set) var plan: String?
+    public internal(set) var windows: [UsageWindow]
+    public internal(set) var state: UsageState
+    public internal(set) var readAt: Date
     /// CLI/app version stamp, for diagnosing a schema change after a vendor update.
-    public let toolVersion: String?
+    public internal(set) var toolVersion: String?
     /// How this account authenticates; drives label/badge wording and billing separation.
-    public let authentication: UsageAuthentication
+    public internal(set) var authentication: UsageAuthentication
     /// Memory-only opaque hash tying a reading to a login — distinguishes two accounts that share a
     /// display name without persisting a personal identifier. Never written to the snapshot JSON.
-    public let identityKey: String?
+    public internal(set) var identityKey: String?
     /// Limit resets the vendor granted this account (Codex today); nil when the vendor reports none.
-    public let resetCredits: UsageResetCredits?
+    public internal(set) var resetCredits: UsageResetCredits?
     /// The saved Claude account the default `claude` CLI said it is signed in as. Only the default
     /// CLI's own reading carries it (`ClaudeUsageCollector.collect(among:)`); nil when the CLI is
     /// none of the saved accounts, or could not say. Memory only: it is not in the snapshot.
-    public let defaultCLIAccountID: String?
+    public internal(set) var defaultCLIAccountID: String?
 
     public init(id: String, provider: UsageProvider, accountRef: String, label: String, plan: String?,
                 windows: [UsageWindow], state: UsageState, readAt: Date, toolVersion: String?,
@@ -189,10 +190,9 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
 
     /// The same reading, saying which saved account the default CLI is signed in as.
     public func confirmedDefaultCLI(of accountID: String) -> AccountUsage {
-        AccountUsage(id: id, provider: provider, accountRef: accountRef, label: label, plan: plan,
-                     windows: windows, state: state, readAt: readAt, toolVersion: toolVersion,
-                     authentication: authentication, identityKey: identityKey,
-                     resetCredits: resetCredits, defaultCLIAccountID: accountID)
+        var row = self
+        row.defaultCLIAccountID = accountID
+        return row
     }
 
     /// The id names one saved Claude account (`claude:app:<accountUuid>__<orgUuid>`), so a previous
@@ -243,11 +243,11 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
         guard sameLogin else { return self }
         let kept = previous.windows.filter { $0.isMeaningfulAsLastKnown(readAt: previous.readAt, now: now) }
         guard !kept.isEmpty else { return self }
-        return AccountUsage(id: id, provider: provider, accountRef: accountRef, label: label,
-                            plan: plan ?? previous.plan, windows: kept, state: state,
-                            readAt: previous.readAt, toolVersion: toolVersion,
-                            authentication: authentication, identityKey: identityKey,
-                            resetCredits: resetCredits ?? previous.resetCredits,
-                            defaultCLIAccountID: defaultCLIAccountID)
+        var row = self
+        row.windows = kept
+        row.readAt = previous.readAt
+        row.plan = plan ?? previous.plan
+        row.resetCredits = resetCredits ?? previous.resetCredits
+        return row
     }
 }

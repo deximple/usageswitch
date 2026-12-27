@@ -118,11 +118,11 @@ public struct CopilotUsageCollector: Sendable {
             let knowsOne = Self.quotaScopes.contains { snapshots[$0] != nil }
             return finish(knowsOne ? .notReporting : .unavailable(.schemaChanged), [])
         }
-        let row = finish(.ok, windows)
-        return AccountUsage(id: row.id, provider: row.provider, accountRef: row.accountRef,
-                            label: row.label, plan: plan, windows: windows, state: .ok,
-                            readAt: row.readAt, toolVersion: nil,
-                            authentication: .subscription, identityKey: identityKey)
+        var row = finish(.ok, windows)
+        row.plan = plan
+        row.authentication = .subscription
+        row.identityKey = identityKey
+        return row
     }
 
     private static func isContradictoryZeroUsage(_ snapshot: [String: Any],

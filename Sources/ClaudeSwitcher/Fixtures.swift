@@ -614,7 +614,7 @@ enum Fixtures {
     private static func staleUsages() -> [AccountUsage] {
         [
             account(.claude, "cli", "CLI sign-in", .ok, toolVersion: "2.1.317",
-                    readAgo: UsageGuidance.maximumAge + 60, windows: [
+                    readAgo: UsagePresentations.verifiedAgeLimit + 60, windows: [
                 window(10080, 40, resetsIn: 3 * 86400),
             ]),
             account(.codex, "found:.codex-work", "Work", .failed(.timeout), plan: "team",

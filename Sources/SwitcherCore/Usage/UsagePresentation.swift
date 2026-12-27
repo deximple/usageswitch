@@ -31,9 +31,33 @@ public struct UsageAccountPresentation: Equatable, Sendable {
     }
 }
 
+extension UsageProvider {
+    /// How old this tool's reading may get and still stand for now. It belongs to the tool, not to the
+    /// wait before the next read: a longer wait must not make old numbers current.
+    public var currentReadingLimit: TimeInterval { UsagePresentations.verifiedAgeLimit }
+}
+
+extension AccountUsage {
+    /// Whether the numbers are recent enough to stand for now. A read time in the future is not.
+    public func standsForNow(at now: Date) -> Bool {
+        (0...provider.currentReadingLimit).contains(now.timeIntervalSince(readAt))
+    }
+}
+
 public enum UsagePresentations {
-    /// How fresh a CLI .ok reading must be to count as verified-current.
+    /// How old a reading may get and still count as current: two reads and a little more.
     public static let verifiedAgeLimit: TimeInterval = 600
+
+    /// When the list was read: every number it shows as current is at least this new. With none
+    /// current, the latest read that left numbers or got an answer — or a round that failed throughout
+    /// would say "updated 1m ago". Only then the latest row of any kind, so the line keeps its place.
+    public static func listReadAt(_ usages: [AccountUsage], now: Date) -> Date? {
+        if let oldest = usages.filter({ $0.state == .ok && $0.standsForNow(at: now) }).map(\.readAt).min() {
+            return oldest
+        }
+        let answered = usages.filter { !$0.windows.isEmpty || $0.problem == nil }
+        return (answered.isEmpty ? usages : answered).map(\.readAt).max()
+    }
 
     /// Ordered identity presentations for the usage list. Each collected reading is
     /// preserved as-is; registered-but-uncollected environments append neutral rows.
@@ -54,8 +78,7 @@ public enum UsagePresentations {
         let codexAppInstalled = installations.contains { $0.provider == .codex && $0.app != nil }
 
         for usage in readings {
-            let fresh = usage.state == .ok
-                && (0...verifiedAgeLimit).contains(now.timeIntervalSince(usage.readAt))
+            let fresh = usage.state == .ok && usage.standsForNow(at: now)
             switch usage.provider {
             case .claude:
                 guard !usage.id.hasPrefix("claude:app:") else { continue }
@@ -134,9 +157,7 @@ public enum UsagePresentations {
                     plan: nil, windows: [], state: .notReporting,
                     readAt: now, toolVersion: nil)
                 // The CLI said so when that reading was made: an aged one no longer says it.
-                let signedInCLI = cli.map {
-                    (0...verifiedAgeLimit).contains(now.timeIntervalSince($0.readAt))
-                } ?? false
+                let signedInCLI = cli?.standsForNow(at: now) == true
                 out.append(UsageAccountPresentation(
                     usage: row, name: account.label, email: account.email,
                     environment: .app, login: login,
@@ -184,8 +205,7 @@ public enum UsagePresentations {
     public static func windowDisplay(_ usage: AccountUsage, _ window: UsageWindow,
                                      now: Date) -> UsageWindowDisplay {
         if window.isStale(now: now) { return .resetSinceRead }
-        let age = now.timeIntervalSince(usage.readAt)
-        if usage.state != .ok || !(0...verifiedAgeLimit).contains(age)
+        if usage.state != .ok || !usage.standsForNow(at: now)
             || !(window.usedPercent.isFinite && (0...100).contains(window.usedPercent)) {
             return .lastKnown
         }
@@ -199,8 +219,7 @@ public enum UsagePresentations {
     /// as current — if none are trustworthy the original order is returned and
     /// the existing dash rendering stands. Window data is never modified.
     public static func compactWindows(_ usage: AccountUsage, now: Date) -> [UsageWindow] {
-        guard usage.state == .ok,
-              (0...verifiedAgeLimit).contains(now.timeIntervalSince(usage.readAt))
+        guard usage.state == .ok, usage.standsForNow(at: now)
         else { return Array(usage.windows.prefix(3)) }
         let valid = usage.windows.indices.filter {
             let window = usage.windows[$0]
