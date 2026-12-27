@@ -1,0 +1,10 @@
+[
+  {
+    "id": "vendor-drift-check",
+    "kind": "local_script",
+    "target": "scripts/vendor-drift.sh",
+    "expect_status": 0,
+    "must_exclude_header": null,
+    "note_ko": "설치된 벤더 CLI 출력 형식과 SwitcherCore 파서 정합성 점검"
+  }
+]
