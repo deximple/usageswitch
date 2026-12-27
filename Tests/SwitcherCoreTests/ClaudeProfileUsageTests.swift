@@ -425,6 +425,50 @@ struct ClaudeProfileUsageTests {
         #expect(replaced.windows.isEmpty)
     }
 
+    @Test("an identity file caught half written names nobody else, and is not a changed format", arguments: [
+        (#"{"oauthAccount":{"accountUuid":"acc"#, UsageState.failed(.credentialUnreadable)),
+        (#"{"oauthAccount":{"account":"account-1"}}"#, .failed(.schemaChanged)),
+    ])
+    func anUnreadableIdentityFileIsNotAnotherAccount(_ contents: String, _ want: UsageState) throws {
+        let home = try profileTestDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let profile = home.appendingPathComponent("profile", isDirectory: true)
+        try makeClaudeProfile(profile)
+        let binary = try makeProfileBinary(home: home)
+        // `claude` rewrites the file while it runs: the look after the read, then the one before the next.
+        for commands in [2, 0] {
+            let runner = profileRunner(home: home, profile: profile, onUsage: {
+                try? Data(contents.utf8).write(to: profile.appendingPathComponent(".claude.json"))
+            })
+            let usage = try #require(profileCollector(home: home, profile: profile, binary: binary, runner: runner).collect())
+            #expect(usage.state == want && usage.windows.isEmpty)
+            #expect(runner.requests.count == commands)
+        }
+    }
+
+    @Test("the look after the read says what it found: signed out, the profile gone, or another account")
+    func whatTheSecondLookFinds() throws {
+        let home = try profileTestDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let profile = home.appendingPathComponent("profile", isDirectory: true)
+        let binary = try makeProfileBinary(home: home)
+        let config = profile.appendingPathComponent(".claude.json")
+        let signedIn = profileAuthJSON(profile), signedOut = authJSONWithoutIdentity(profile, loggedIn: false)
+        let someoneElse = profileAuthJSON(profile, email: "someone-else@example.invalid")
+        let endings: [(second: String, onUsage: @Sendable () -> Void, want: UsageState)] = [
+            (signedIn, { try? Data(#"{"numStartups":2}"#.utf8).write(to: config) }, .unavailable(.noSignIn)),
+            (signedOut, {}, .unavailable(.noSignIn)),
+            (someoneElse, {}, .failed(.accountMismatch)),
+            (signedIn, { try? FileManager.default.removeItem(at: config) }, .unavailable(.profileInvalid)),
+        ]
+        for ending in endings {
+            try makeClaudeProfile(profile)
+            let runner = profileRunner(home: home, profile: profile, statusJSONs: [signedIn, ending.second], onUsage: ending.onUsage)
+            let usage = try #require(profileCollector(home: home, profile: profile, binary: binary, runner: runner).collect())
+            #expect(usage.state == ending.want && usage.windows.isEmpty)
+        }
+    }
+
     @Test("a stopped usage stream has the same refused mapping as the default collector")
     func stoppedUsage() throws {
         let home = try profileTestDirectory()

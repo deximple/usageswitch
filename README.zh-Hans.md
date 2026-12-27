@@ -168,7 +168,8 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 | **读取用量被拒绝** | 工具的命令行程序在没有返回用量报告的情况下停止了。 | 下次刷新时重试。若持续出现，请在终端中运行一次该工具，确认它已登录且工作正常。 |
 | **返回的是其他账户的用量，因此不显示** | 读取期间登录发生了变化。UsageSwitch 绝不显示别的账户的数字。 | 等待下次刷新。 |
 | **无法读取用量 — 此 *X* 版本可能需要更新 UsageSwitch** | 工具的响应格式变了。 | 检查是否有新版 UsageSwitch，或[提交问题](https://github.com/deximple/usageswitch/issues)。 |
-| **读取用量超时** · **无法连接服务** · **已达速率限制 — 请稍后再试** | 暂时性的网络或服务问题。 | 下次刷新时自动重试。 |
+| **读取用量超时** · **无法连接服务** · **服务出现问题 — 请稍后再试** · **已达速率限制 — 请稍后再试** | 暂时性的网络或服务问题。 | 下次刷新时自动重试。 |
+| **无法读取已保存的 *X* 登录信息** | 钥匙串提示被拒绝或无人回应、钥匙串已锁定，或无法读取该工具自己的登录文件。 | 如果 macOS 询问钥匙串，请输入密码；若有**始终允许**，请选择它。无论如何，下次刷新时都会自动重试。 |
 | **找不到命令行工具** | 该工具的命令行程序未安装或不在 `PATH` 上。 | 安装它，或检查 `PATH`。 |
 | **存在管理配置 — 无法读取用量** | 你的组织管理着这台 Mac 上的 Claude Code 设置。 | 属预期行为。UsageSwitch 不在此读取用量。 |
 | **已过重置时间 — 需要刷新** | 自上次读取后额度已重置。 | 点击 ↻ 或稍等片刻。 |
@@ -199,9 +200,9 @@ CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude
 
 | 工具 | 读取的本地登录 | 连接的主机 | 说明 |
 |---|---|---|---|
-| Grok Build (Cursor) | Cursor 的钥匙串项，然后 `~/.cursor/auth.json` | `api2.cursor.sh` | 每次刷新一次请求。已保存的令牌过期时，UsageSwitch 会先运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录；若仍然过期则不发送请求。浏览器 `cursor-agent login` 约维持 60 天；API 密钥登录约 1 小时。不读取 Grok Bot 和按需付费。 |
+| Grok Build (Cursor) | Cursor 的钥匙串项，不存在时读取 `~/.cursor/auth.json` | `api2.cursor.sh` | 每次刷新一次请求。已保存的令牌过期时，UsageSwitch 会先运行一次 `cursor-agent status`，让 cursor-agent 自行续期登录；若仍然过期则不发送请求。浏览器 `cursor-agent login` 约维持 60 天；API 密钥登录约 1 小时。不读取 Grok Bot 和按需付费。 |
 | Grok | Grok CLI 的登录文件（`~/.grok/auth.json`）；Grok 2.x 的 Cursor 登录则运行 `grok usage --json` | `cli-chat-proxy.grok.com`（仅 1.x；2.x 由 `grok` 处理） | 实验性。绝不向 xAI 发送 Cursor 令牌，并清除 `XAI_API_KEY`。 |
-| Gemini | Gemini CLI 的钥匙串项，然后 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 若访问令牌过期，UsageSwitch 用已保存的刷新令牌和已安装 Gemini CLI 自带的登录客户端获取仅保存于内存的临时令牌。不回写任何内容。每次刷新最多三次请求。 |
+| Gemini | Gemini CLI 的钥匙串项，不存在时读取 `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | 若访问令牌过期，UsageSwitch 用已保存的刷新令牌和已安装 Gemini CLI 自带的登录客户端获取仅保存于内存的临时令牌。不回写任何内容。每次刷新最多三次请求。 |
 | Antigravity | 使用 agy 自身登录信息的官方 `agy usage --json` CLI（没有 `usage --json` 的旧版 `agy` 回退到从主目录在隐藏终端中读取 `/usage`） | 无（由 `agy` 处理） | UsageSwitch 不会读取 agy 的钥匙串项或令牌文件，也不会直接调用 Google API。旧版 `agy` 会以其正常设置启动（包括你配置的 MCP 服务器），且 UsageSwitch 从不回答 agy 的提示。 |
 | Devin | Devin CLI 的凭据和版本 | `server.codeium.com` | 需要受支持的 Devin CLI 版本。 |
 | OpenCode Go | OpenCode 2 的 `opencode.db`（`credential` 表，只读），不存在时回退到 OpenCode 1 的 `auth.json` | `opencode.ai` | 仅 Go 套餐，不含其他 OpenCode 用量。只读获取有效的 opencode.ai 控制台登录（含工作区）或已保存密钥，不写入也不刷新令牌。 |

@@ -100,7 +100,7 @@ public struct UsageWakeRecovery: Equatable, Sendable {
                                            readableBeforeWaking: readableBeforeWaking))
     }
 
-    /// Whether a row looks like the network wasn't back yet: a read that got no answer, or a row
+    /// Whether a row looks like the network wasn't back yet: a read that got no usable answer, or a row
     /// that had numbers when the Mac woke and came back without them the way a vendor CLI does
     /// offline (it can end as "not reporting", refused or unreadable rather than as a failure).
     /// Every other state is the vendor's or this Mac's own answer — a rate limit, a rejected or
@@ -108,8 +108,8 @@ public struct UsageWakeRecovery: Equatable, Sendable {
     /// ask again early.
     private func wantsReread(_ usage: AccountUsage) -> Bool {
         switch usage.state {
-        case .failed(let problem):
-            return problem == .network || problem == .timeout || problem == .refused
+        case .failed:
+            return usage.state.gotNoAnswer
         case .notReporting, .unavailable(.refused), .unavailable(.schemaChanged):
             return readableBeforeWaking.contains(usage.id)
         case .ok, .unavailable:

@@ -52,31 +52,36 @@ public struct OpenCodeUsageCollector: Sendable {
         case found(Credential)
         case expired
         case none
+        /// The database is there and did not open, or did not answer.
+        case unreadable
+        /// It answered, and keeps sign-ins in a way this build doesn't know.
+        case changed
     }
 
+    /// OpenCode 1's file is read when OpenCode 2's database holds no sign-in to use, and not when that
+    /// database can't be read: it may hold another sign-in.
     private func lookupCredential() -> CredentialLookup {
         let dbResult = databaseCredential()
-        if case .found = dbResult { return dbResult }
-        if let legacy = authFileCredential() { return .found(legacy) }
-        return dbResult
+        switch dbResult {
+        case .found, .unreadable, .changed: return dbResult
+        case .expired, .none: return authFileCredential().map(CredentialLookup.found) ?? dbResult
+        }
     }
 
     /// Reads OpenCode 2's `credential` table in strict read-only mode.
     /// Priority: active non-expired Console OAuth sign-in (`opencode`) with its
     /// workspace, then stored `opencode-go` key, then stored `opencode` key.
     private func databaseCredential() -> CredentialLookup {
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: databaseFile.path, isDirectory: &isDir),
-              !isDir.boolValue,
-              (try? databaseFile.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
-              let db = try? SQLiteDB(path: databaseFile.path, mode: .readOnly)
-        else { return .none }
-
-        guard let tableRows = try? db.query(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'credential' LIMIT 1"
-        ), !tableRows.isEmpty else {
-            return .none
-        }
+        guard FileManager.default.fileExists(atPath: databaseFile.path) else { return .none }
+        // Only a regular file, like every other sign-in file: a link is not followed.
+        guard (try? databaseFile.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let db = try? SQLiteDB(path: databaseFile.path, mode: .readOnly),
+              let table = try? db.query("SELECT name FROM pragma_table_info('credential')")
+        else { return .unreadable }
+        let columns = Set(table.compactMap { $0[0].text })
+        // No table, or the one only OpenCode 1.17.4 made: both still sign in to the file.
+        if columns.isEmpty || (columns.contains("connector_id") && !columns.contains("integration_id")) { return .none }
+        guard columns.isSuperset(of: ["id", "integration_id", "value", "active", "time_created"]) else { return .changed }
 
         guard let rows = try? db.query("""
             SELECT integration_id, value
@@ -85,7 +90,7 @@ public struct OpenCodeUsageCollector: Sendable {
             ORDER BY COALESCE(active, 0) DESC, time_created DESC, id DESC
             LIMIT 64
             """) else {
-            return .none
+            return .unreadable
         }
 
         let nowMs = now().timeIntervalSince1970 * 1000
@@ -181,6 +186,8 @@ public struct OpenCodeUsageCollector: Sendable {
         case .found(let found): credential = found
         case .expired: return [finish(.unavailable(.signInExpired))]
         case .none: return [finish(.unavailable(.noSignIn))]
+        case .unreadable: return [finish(.failed(.credentialUnreadable))]
+        case .changed: return [finish(.unavailable(.schemaChanged))]
         }
         var headers = ["Authorization": "Bearer \(credential.token)", "Accept": "application/json"]
         if let workspace = credential.workspace {
@@ -189,13 +196,8 @@ public struct OpenCodeUsageCollector: Sendable {
         let request = UsageHTTPRequest(url: Self.endpoint, method: .get,
             headers: headers, timeout: 10)
         guard let r = http.send(request) else { return [finish(.failed(.network))] }
-        switch r.status {
-        case 200: break
-        case 401: return [finish(.failed(.signInRejected))]
-        case 403: return [finish(.notReporting)] // no Go plan — not confirmed logout
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        // 403: no Go plan — not confirmed logout.
+        if let state = UsageHTTPStatus(r.status).state(forbidden: .notReporting) { return [finish(state)] }
         guard let root = UsageJSON.object(r.body),
               let usage = root["usage"] as? [String: Any] else {
             return [finish(.unavailable(.schemaChanged))]

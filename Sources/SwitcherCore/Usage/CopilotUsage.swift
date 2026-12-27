@@ -65,14 +65,10 @@ public struct CopilotUsageCollector: Sendable {
                       "X-GitHub-Api-Version": "2022-11-28"],
             timeout: 10)
         guard let r = http.send(request) else { return [finish(.failed(.network))] }
-        switch r.status {
-        case 200: break
-        case 401: return [finish(.failed(.signInRejected))]
-        // Copilot not on this account/plan — a statement about eligibility, not a bad sign-in.
-        case 403: return [finish(.unavailable(.notEligible))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        // 404: how GitHub says that a sign-in may not see something, here one without the permission.
+        if r.status == 404 { return [finish(.failed(.signInRejected))] }
+        // 403: Copilot not on this account/plan — a statement about eligibility, not a bad sign-in.
+        if let state = UsageHTTPStatus(r.status).state(forbidden: .unavailable(.notEligible)) { return [finish(state)] }
 
         guard let root = UsageJSON.object(r.body) else {
             return [finish(.unavailable(.schemaChanged))]

@@ -36,7 +36,7 @@ struct UsageWakeRecoveryTests {
     }
 
     @Test("after waking, a read that got no answer is read again in 30 s",
-          arguments: [UsageProblem.network, .timeout, .refused])
+          arguments: [UsageProblem.network, .timeout, .refused, .serverError])
     func unansweredReadIsRetried(problem: UsageProblem) {
         #expect(next(awake(), [row(.ok, id: "codex:a"), row(.failed(problem))], after: 5).wait == 30)
     }
@@ -65,6 +65,7 @@ struct UsageWakeRecoveryTests {
     @Test("a failure the vendor answered with is not read again early",
           arguments: [UsageState.failed(.rateLimited), .failed(.signInRejected), .failed(.accountMismatch),
                       .failed(.schemaChanged), .failed(.signInExpired), .failed(.notEligible),
+                      .failed(.credentialUnreadable),
                       .unavailable(.noSignIn), .unavailable(.cliMissing), .unavailable(.managed),
                       .unavailable(.signInExpired), .unavailable(.connectionRequired), .notReporting])
     func answeredFailure(state: UsageState) {

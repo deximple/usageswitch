@@ -159,21 +159,31 @@ public struct CursorUsageCollector: Sendable {
                          plan: nil, windows: windows, state: state, readAt: now(), toolVersion: nil)
         }
         guard enabled else { return [] }
-        guard var token = token() else { return [finish(.unavailable(.noSignIn))] }
+        var token: String
+        switch lookUpToken() {
+        case .token(let found): token = found
+        case .absent: return [finish(.unavailable(.noSignIn))]
+        case .unreadable: return [finish(.failed(.credentialUnreadable))]
+        }
         // cursor-agent does not refresh its stored token on its own, but a browser
         // `cursor-agent login` session (about 60 days) renews it whenever the CLI runs —
         // ask once, then read the token again. API-key sign-ins (~1 hour) have no session
         // to renew and stay expired, so a token the CLI left expired is not asked about again.
         var renewalTimedOut = false
         if let expiry = UsageJSON.jwtExpiry(token), expiry <= now().addingTimeInterval(60),
-           !renewalAttempts.contains(token), let renewal = refreshedToken() {
-            token = renewal.token
-            renewalTimedOut = renewal.outcome == .timedOut
-            // Only once it has really expired: the CLI may leave a token alone inside its
-            // last minute, and that one still gets its try after it expires. And only when the
-            // CLI ran to a clean end: offline or hung, it gave no verdict on this token.
-            if renewal.outcome == .exited(0), let expiry = UsageJSON.jwtExpiry(renewal.token), expiry <= now() {
-                renewalAttempts.record(renewal.token)
+           !renewalAttempts.contains(token), let renewal = renew() {
+            switch renewal.token {
+            case .unreadable: return [finish(.failed(.credentialUnreadable))]
+            case .absent: break
+            case .token(let renewed):
+                token = renewed
+                renewalTimedOut = renewal.outcome == .timedOut
+                // Only once it has really expired: the CLI may leave a token alone inside its
+                // last minute, and that one still gets its try after it expires. And only when the
+                // CLI ran to a clean end: offline or hung, it gave no verdict on this token.
+                if renewal.outcome == .exited(0), let expiry = UsageJSON.jwtExpiry(renewed), expiry <= now() {
+                    renewalAttempts.record(renewed)
+                }
             }
         }
         if let expiry = UsageJSON.jwtExpiry(token), expiry <= now().addingTimeInterval(60) {
@@ -185,10 +195,7 @@ public struct CursorUsageCollector: Sendable {
         guard let response = http.post(url: usageURL, bearer: token, timeout: 10) else {
             return [finish(.failed(.network))]
         }
-        if response.status == 401 || response.status == 403 { return [finish(.failed(.signInRejected))] }
-        // Cursor answered: asking again soon would only add to the limit.
-        if response.status == 429 { return [finish(.failed(.rateLimited))] }
-        guard response.status == 200 else { return [finish(.failed(.network))] }
+        if let state = UsageHTTPStatus(response.status).state() { return [finish(state)] }
         guard let windows = CursorUsageParser.windows(usage: response.body) else {
             // A percentage outside 0...100 is a changed response, not "no usage" (audit B-11).
             return [finish(CursorUsageParser.hasOutOfRangePercent(usage: response.body)
@@ -200,7 +207,7 @@ public struct CursorUsageCollector: Sendable {
     /// Runs `cursor-agent status` once so a live browser session can renew the stored
     /// Keychain token, then re-reads the token. Its output is discarded — only the
     /// side effect on the Keychain matters. nil when no agent is installed.
-    private func refreshedToken() -> (token: String, outcome: UsageProcessResult.Outcome)? {
+    private func renew() -> (token: TokenLookup, outcome: UsageProcessResult.Outcome)? {
         guard let cursorAgent, !Task.isCancelled else { return nil }
         let request = UsageProcessRequest(
             executable: cursorAgent,
@@ -210,41 +217,41 @@ public struct CursorUsageCollector: Sendable {
             maxOutputBytes: 8 * 1024,
             timeout: 8)
         let outcome = runner.run(request).outcome
-        guard !Task.isCancelled, let token = token() else { return nil }
-        return (token, outcome)
+        return Task.isCancelled ? nil : (lookUpToken(), outcome)
     }
 
-    /// The Cursor sign-in token: a bounded Keychain probe first, then the bounded
-    /// auth-file read. A present-but-invalid or overflowing Keychain answer is
-    /// authoritative — it never falls through to a different file's account.
-    private func token() -> String? {
+    private enum TokenLookup {
+        case token(String)
+        case absent
+        /// The Keychain didn't say whether there is a sign-in.
+        case unreadable
+    }
+
+    /// The Cursor sign-in token: a bounded Keychain probe first, then — only when the Keychain has
+    /// no such item — the bounded auth-file read. A present-but-invalid or overflowing Keychain
+    /// answer is authoritative, and so is a lookup nobody answered: neither falls through to a
+    /// different file's account.
+    private func lookUpToken() -> TokenLookup {
         let request = UsageProcessRequest(
             executable: URL(fileURLWithPath: "/usr/bin/security"),
             arguments: ["find-generic-password", "-a", "cursor-user", "-s", "cursor-access-token", "-w"],
             environment: SystemClaudeAppControl.cleanEnvironment(from: ProcessInfo.processInfo.environment),
             workingDirectory: FileManager.default.temporaryDirectory,
             maxOutputBytes: 4098,
-            timeout: 3)
-        let result = runner.run(request)
-        switch result.outcome {
-        case .exited(0):
-            let raw = result.lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !raw.isEmpty {
-                // a nonempty answer that fails token validation is malformed — no fallback
-                return UsageJSON.token(raw)
-            }
-        case .outputLimit:
-            return nil // overflowed keychain value is authoritative-bad, not a file's account
-        default:
-            break // ordinary failure/empty -> file fallback below
+            timeout: KeychainItem.timeout)
+        switch KeychainItem(runner.run(request)) {
+        case .value(let raw): return UsageJSON.token(raw).map(TokenLookup.token) ?? .absent
+        case .tooLong, .cancelled: return .absent
+        case .unreadable: return .unreadable
+        case .missing: break
         }
-        guard !Task.isCancelled else { return nil } // cancelled: no file fallback (audit B-11)
+        guard !Task.isCancelled else { return .absent } // cancelled: no file fallback (audit B-11)
         let auth = home.appendingPathComponent(".cursor/auth.json")
         guard let data = credentials.read(auth),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = UsageJSON.token(object["accessToken"])
-        else { return nil }
-        return token
+        else { return .absent }
+        return .token(token)
     }
 }
 

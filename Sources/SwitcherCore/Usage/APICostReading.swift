@@ -79,12 +79,13 @@ public struct APICostReader: Sendable {
     private func send(_ request: UsageHTTPRequest) -> UsageHTTPResponse? { http.send(request) }
 
     private static func statusMap(_ status: Int) -> APICostReadState? {
-        switch status {
-        case 200: return nil
-        case 401: return .keyRejected
-        case 403: return .notEligible
-        case 429: return .rateLimited
-        default: return .network
+        switch UsageHTTPStatus(status) {
+        case .ok: return nil
+        case .signInRefused: return .keyRejected
+        case .forbidden: return .notEligible
+        case .rateLimited: return .rateLimited
+        case .timedOut, .serverError: return .network
+        case .changed: return .schemaChanged
         }
     }
 

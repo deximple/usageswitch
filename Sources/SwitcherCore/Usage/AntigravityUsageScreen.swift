@@ -454,7 +454,7 @@ public struct AntigravityUsageScreen: AntigravityUsageScreenReading {
     init(runner: any AntigravityPTYExecuting) { self.runner = runner }
 
     public func read(executable: URL?, now: Date) -> AntigravityScreenResult {
-        guard let executable else { return .failure(.failed(.network)) }
+        guard let executable else { return .failure(.unavailable(.cliMissing)) }
         let home = FileManager.default.homeDirectoryForCurrentUser
         var environment = UsageChildEnvironment.make(for: executable, home: home)
         environment["TERM"] = "xterm-256color"
@@ -467,7 +467,7 @@ public struct AntigravityUsageScreen: AntigravityUsageScreenReading {
         case .promptNotReady: return .failure(.unavailable(.schemaChanged))
         case .trustPrompt:
             return AntigravityScreenResult(state: .unavailable(.schemaChanged), windows: [], stoppedAtTrustPrompt: true)
-        case .failedToStart: return .failure(.failed(.network))
+        case .failedToStart: return .failure(UsageProcessResult.startFailure(of: executable))
         }
         guard let windows = Self.parse(result.output, now: now), !windows.isEmpty else {
             return .failure(.unavailable(.schemaChanged))

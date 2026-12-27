@@ -513,6 +513,14 @@ struct AntigravityScreenTests {
         #expect(!other.stoppedAtTrustPrompt)
     }
 
+    @Test("a CLI that is missing or would not start is not a dead connection")
+    func screenThatNeverStarted() {
+        let screen = AntigravityUsageScreen(runner: OutcomePTY(outcome: .failedToStart))
+        #expect(screen.read(executable: nil, now: Date()).state == .unavailable(.cliMissing))
+        #expect(screen.read(executable: URL(fileURLWithPath: "/usr/bin/true"), now: Date()).state == .failed(.cliFailedToStart))
+        #expect(screen.read(executable: URL(fileURLWithPath: "/nonexistent/agy"), now: Date()).state == .unavailable(.cliMissing))
+    }
+
     @Test("cursor movement, overwrite, erase controls, and alternate-screen clearing")
     func terminalControls() {
         var terminal = AntigravityVTScreenBuffer(columns: 12, rows: 3)

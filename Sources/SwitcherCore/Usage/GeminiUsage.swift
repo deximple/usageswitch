@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// Gemini CLI usage adapter: Keychain first, then the legacy bounded auth file,
-/// followed by loadCodeAssist -> retrieveUserQuota.
+/// Gemini CLI usage adapter: the Keychain's sign-in, or the legacy bounded auth file when it has none,
+/// then loadCodeAssist -> retrieveUserQuota.
 public struct GeminiUsageCollector: Sendable {
     public static let rowID = "gemini:current"
     public static let rowAccountRef = "current"
@@ -59,29 +59,26 @@ public struct GeminiUsageCollector: Sendable {
                         "-s", "gemini-cli-oauth", "-w"],
             environment: SystemClaudeAppControl.cleanEnvironment(from: environment),
             workingDirectory: FileManager.default.temporaryDirectory,
-            maxOutputBytes: 64 * 1024, timeout: 3))
-        switch keychain.outcome {
-        case .exited(0):
-            let raw = keychain.lines.joined(separator: "\n")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !raw.isEmpty {
-                guard let data = raw.data(using: .utf8),
-                      let object = UsageJSON.object(data),
-                      object["serverName"] as? String == "main-account",
-                      let token = object["token"] as? [String: Any],
-                      let expiry = UsageJSON.double(token["expiresAt"]),
-                      let access = UsageJSON.token(token["accessToken"]) else {
-                    return .unavailable(.schemaChanged)
-                }
-                guard expiry > now().timeIntervalSince1970 * 1000 else {
-                    return .expired(refreshToken: UsageJSON.token(token["refreshToken"]))
-                }
-                return .token(access)
+            maxOutputBytes: 64 * 1024, timeout: KeychainItem.timeout))
+        switch KeychainItem(keychain) {
+        case .value(let raw):
+            guard let data = raw.data(using: .utf8),
+                  let object = UsageJSON.object(data),
+                  object["serverName"] as? String == "main-account",
+                  let token = object["token"] as? [String: Any],
+                  let expiry = UsageJSON.double(token["expiresAt"]),
+                  let access = UsageJSON.token(token["accessToken"]) else {
+                return .unavailable(.schemaChanged)
             }
-        case .outputLimit:
-            return .unavailable(.schemaChanged)
-        default:
-            break
+            guard expiry > now().timeIntervalSince1970 * 1000 else {
+                return .expired(refreshToken: UsageJSON.token(token["refreshToken"]))
+            }
+            return .token(access)
+        case .tooLong: return .unavailable(.schemaChanged)
+        case .cancelled: return .unavailable(.refused)
+        // Not the same as no item: the file may hold another sign-in.
+        case .unreadable: return .failed(.credentialUnreadable)
+        case .missing: break
         }
         guard !Task.isCancelled else { return .unavailable(.refused) } // (audit B-11)
         guard let data = credentials.read(home.appendingPathComponent(".gemini/oauth_creds.json")) else {
@@ -121,11 +118,12 @@ public struct GeminiUsageCollector: Sendable {
             headers: ["Content-Type": "application/x-www-form-urlencoded"],
             body: body, timeout: 10)
         guard let response = http.send(request) else { return .failed(.network) }
-        switch response.status {
-        case 400, 401: return .unavailable(.signInExpired)
-        case 429: return .failed(.rateLimited)
-        case 200: break
-        default: return .failed(.network)
+        // How Google answers a refresh token it no longer takes: the stored sign-in has run out.
+        if response.status == 400 || response.status == 401 { return .unavailable(.signInExpired) }
+        switch UsageHTTPStatus(response.status).state() {
+        case .failed(let problem): return .failed(problem)
+        case .unavailable(let problem): return .unavailable(problem)
+        case nil, .ok, .notReporting: break
         }
         // Only access_token + expires_in are read; a rotated refresh_token/id_token is ignored.
         guard let object = UsageJSON.object(response.body),
@@ -166,12 +164,7 @@ public struct GeminiUsageCollector: Sendable {
             body: #"{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}"#.data(using: .utf8),
             timeout: 10)
         guard let a = http.send(meta) else { return [finish(.failed(.network))] }
-        switch a.status {
-        case 200: break
-        case 401, 403: return [finish(.failed(.signInRejected))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        if let state = UsageHTTPStatus(a.status).state() { return [finish(state)] }
         guard let assist = UsageJSON.object(a.body) else {
             return [finish(.unavailable(.schemaChanged))]
         }
@@ -196,12 +189,7 @@ public struct GeminiUsageCollector: Sendable {
         let quota = UsageHTTPRequest(url: Self.quotaURL, method: .post, headers: headers,
             body: try? JSONEncoder().encode(Body(project: project)), timeout: 10)
         guard let q = http.send(quota) else { return [finish(.failed(.network))] }
-        switch q.status {
-        case 200: break
-        case 401, 403: return [finish(.failed(.signInRejected))]
-        case 429: return [finish(.failed(.rateLimited))]
-        default: return [finish(.failed(.network))]
-        }
+        if let state = UsageHTTPStatus(q.status).state() { return [finish(state)] }
         let buckets: [[String: Any]]
         if let arr = try? JSONSerialization.jsonObject(with: q.body) as? [[String: Any]] {
             buckets = arr

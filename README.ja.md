@@ -168,7 +168,8 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 | **使用量の読み取りが拒否されました** | ツールのコマンドラインプログラムが使用量を返さずに終了しました。 | 次の更新で再試行します。続く場合はターミナルでツールを一度実行し、サインインと動作を確認してください。 |
 | **別のアカウントの使用量が返されたため表示しません** | 読み取り中にサインインが変わりました。UsageSwitch は別アカウントの数字を表示しません。 | 次の更新を待ちます。 |
 | **使用量を読み取れません — この *X* バージョンには UsageSwitch の更新が必要かもしれません** | ツールの応答形式が変わりました。 | 新しい UsageSwitch を確認、または[イシューを開く](https://github.com/deximple/usageswitch/issues)。 |
-| **使用量の読み取りがタイムアウトしました** · **サービスに接続できません** · **レート制限中 — 後でもう一度お試しください** | 一時的なネットワークまたはサービスの問題。 | 次の更新で再試行します。 |
+| **使用量の読み取りがタイムアウトしました** · **サービスに接続できません** · **サービス側で問題が発生しています — 後でもう一度お試しください** · **レート制限中 — 後でもう一度お試しください** | 一時的なネットワークまたはサービスの問題。 | 次の更新で再試行します。 |
+| **保存された *X* のサインインを読み取れませんでした** | キーチェーンの確認を拒否したか応答しなかった、キーチェーンがロックされている、またはツール自身のサインインファイルを読み取れなかった場合です。 | macOS にキーチェーンについて尋ねられたら、パスワードを入力し、**常に許可**があればそれを選びます。いずれの場合も次の更新で再試行します。 |
 | **コマンドラインツールが見つかりません** | ツールのコマンドラインプログラムがインストールされていないか `PATH` にありません。 | インストールするか、`PATH` を確認。 |
 | **管理設定があるため使用量を読み取れません** | この Mac の Claude Code 設定が組織によって管理されています。 | 想定内。UsageSwitch はそこでは使用量を読み取りません。 |
 | **リセット済み — 更新が必要** | 前回の読み取り以降に上限がリセットされました。 | ↻ をクリックするか少し待ちます。 |
@@ -199,9 +200,9 @@ UsageSwitch は、プロファイルのアカウント・組織 ID と CLI が�
 
 | ツール | 読み取るローカルサインイン | 接続するホスト | 補足 |
 |---|---|---|---|
-| Grok Build (Cursor) | Cursor のキーチェーン項目、続いて `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
+| Grok Build (Cursor) | Cursor のキーチェーン項目、ない場合は `~/.cursor/auth.json` | `api2.cursor.sh` | 更新ごとに 1 リクエスト。保存されたトークンが期限切れの場合、UsageSwitch はまず `cursor-agent status` を一度実行して cursor-agent 自身にサインインを更新させ、それでも期限切れならリクエストを送りません。ブラウザの `cursor-agent login` は約 60 日、API キーサインインは約 1 時間持ちます。Grok Bot とオンデマンド料金は読み取りません。 |
 | Grok | Grok CLI のサインインファイル（`~/.grok/auth.json`）。Grok 2.x の Cursor サインインでは `grok usage --json` を実行 | `cli-chat-proxy.grok.com`（1.x のみ、2.x は `grok` が処理） | 実験的。Cursor トークンを xAI へ送らず、`XAI_API_KEY` を解除します。 |
-| Gemini | Gemini CLI のキーチェーン項目、続いて `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
+| Gemini | Gemini CLI のキーチェーン項目、ない場合は `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | アクセストークンが期限切れの場合、UsageSwitch は保存済み更新トークンとインストール済み Gemini CLI 自身のサインインクライアントで、メモリにだけ保持する一時トークンを取得します。何も書き戻しません。更新ごとに最大 3 リクエスト。 |
 | Antigravity | agy 自身のサインインを使う公式 `agy usage --json` CLI（`usage --json` のない旧版 `agy` はホームフォルダの非表示ターミナル `/usage` にフォールバック） | なし（`agy` が処理） | UsageSwitch は agy のキーチェーン項目やトークンファイルを読み取らず、Google の API へ直接アクセスしません。旧版 `agy` は設定済みの MCP サーバーを含む通常の設定で起動し、UsageSwitch は agy のプロンプトに答えません。 |
 | Devin | Devin CLI の認証情報とバージョン | `server.codeium.com` | 対応する Devin CLI バージョンが必要。 |
 | OpenCode Go | OpenCode 2 の `opencode.db`（`credential` テーブル、読み取り専用）、ない場合は OpenCode 1 の `auth.json` | `opencode.ai` | Go プランのみ。他の OpenCode 使用量は対象外。書き込みやトークン更新をせず、有効な opencode.ai コンソールサインイン（ワークスペースを含む）または保存済みキーを読み取ります。 |

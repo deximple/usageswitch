@@ -117,9 +117,7 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
     /// the row adds neither that nor the general "not reporting". Anything else it has to say stays.
     private static func closing(_ usage: AccountUsage, awaiting: Bool, unlinked: Bool,
                                 enabledProviders: Set<UsageProvider>) -> Closing? {
-        let failure: Bool
-        if case .failed = usage.state { failure = true } else { failure = false }
-        let reason = UsageText.reason(for: usage).map { Closing.note($0, failure: failure) }
+        let reason = UsageText.reason(for: usage).map { Closing.note($0, failure: usage.state.readsAsFailure) }
         let refreshing = Closing.note(L10n.t(.usageRefreshing), failure: false)
 
         if usage.pinsAccountIdentity {

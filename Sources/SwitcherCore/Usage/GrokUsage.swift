@@ -170,12 +170,7 @@ public struct GrokUsageCollector: Sendable {
             URLQueryItem(name: "format", value: "credits")]),
             method: .get, headers: headers, timeout: 10)
         guard let r = http.send(request) else { return finish(.failed(.network), [], nil) }
-        switch r.status {
-        case 200: break
-        case 401, 403: return finish(.failed(.signInRejected), [], nil)
-        case 429: return finish(.failed(.rateLimited), [], nil)
-        default: return finish(.failed(.network), [], nil)
-        }
+        if let state = UsageHTTPStatus(r.status).state() { return finish(state, [], nil) }
         guard let root = UsageJSON.object(r.body) else {
             return finish(.unavailable(.schemaChanged), [], nil)
         }
