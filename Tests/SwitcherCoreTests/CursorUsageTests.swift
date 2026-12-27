@@ -591,9 +591,11 @@ extension CursorUsageTests {
                 : UsageProcessResult(lines: [], outcome: outcome)
         }
         let http = fakeHTTP(usage: UsageFixture.cursorSplit)
-        let state = agentCollector(home: home, runner: runner, http: http,
-                                   renewalAttempts: CursorRenewalAttemptCache()).collect().first?.state
-        #expect(state == .failed(.credentialUnreadable))
+        let row = agentCollector(home: home, runner: runner, http: http,
+                                 renewalAttempts: CursorRenewalAttemptCache()).collect().first
+        #expect(row?.state == .failed(.credentialUnreadable))
+        // Whose it is was read before the renewal.
+        #expect(row?.signInMark == UsageSignInMark.of(.cursor, expired))
         #expect(statusRuns(runner) == 1 && http.calls.isEmpty)
     }
 

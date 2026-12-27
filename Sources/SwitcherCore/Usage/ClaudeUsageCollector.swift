@@ -100,19 +100,33 @@ public struct ClaudeUsageCollector: Sendable {
                                   workingDirectory: workingDirectory, timeout: 60, now: now)
         guard case .signedIn(let before) = beforeStatus,
               let named = ClaudeDefaultCLI.accountID(of: before, among: accounts)
-        else { return finish(read, toolVersion: toolVersion, login: nil) }
-        let usage = finish(read, toolVersion: toolVersion, login: named)
+        else {
+            // Someone who is not saved is still someone: after a failed read the row must not hold the
+            // numbers of the account that was signed in before.
+            let someone = Self.mark(beforeStatus)
+            var usage = finish(read, toolVersion: toolVersion, login: someone)
+            usage.signInMark = someone
+            return usage
+        }
+        var usage = finish(read, toolVersion: toolVersion, login: named)
         let afterStatus = ClaudeProfileUsageCollector.defaultSignInStatus(
             runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
         guard case .signedIn(let after) = afterStatus,
               let accountID = ClaudeDefaultCLI.accountID(before: before, after: after, among: accounts)
         else {
-            if read.state == .notReporting, afterStatus == .signedOut {
-                return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
-            }
+            guard usage.state != .ok else { return usage }
+            // Signed out, the CLI leaves the limits out too; signed in as another, the failed read is theirs.
+            if afterStatus == .signedOut { return finish(.unavailable(.noSignIn), toolVersion: toolVersion) }
+            usage.signInMark = Self.mark(afterStatus)
             return usage
         }
         return usage.confirmedDefaultCLI(of: accountID)
+    }
+
+    /// The person the CLI named, as `UsageSignInMark` keeps one; nil when it named no one.
+    private static func mark(_ status: ClaudeProfileUsageCollector.DefaultSignInStatus) -> String? {
+        guard case .signedIn(let login?) = status else { return nil }
+        return UsageSignInMark.of(.claude, login.orgID, login.email.lowercased())
     }
 
     /// Who the default sign-in is, as the CLI itself reports it (`claude auth status --json`): its

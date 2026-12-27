@@ -30,12 +30,14 @@ struct UsageReadMergeTests {
     /// said otherwise: the row's id alone says whose it is.
     func row(_ state: UsageState, _ seconds: TimeInterval, of id: String = "claude:app:a__o",
              windows: [UsageWindow]? = nil, kind: UsageAuthentication = .unknown, login: String? = nil,
-             names account: String? = nil) -> AccountUsage {
+             names account: String? = nil, mark: String? = nil) -> AccountUsage {
         let provider = UsageProvider.allCases.first { id.hasPrefix($0.rawValue + ":") }!
-        return AccountUsage(id: id, provider: provider, accountRef: String(id.dropFirst(provider.rawValue.count + 1)),
-                            label: "L", plan: nil, windows: windows ?? (state == .ok ? [weekly()] : []), state: state,
-                            readAt: at(seconds), toolVersion: nil, authentication: kind, identityKey: login,
-                            defaultCLIAccountID: account)
+        var row = AccountUsage(id: id, provider: provider, accountRef: String(id.dropFirst(provider.rawValue.count + 1)),
+                               label: "L", plan: nil, windows: windows ?? (state == .ok ? [weekly()] : []), state: state,
+                               readAt: at(seconds), toolVersion: nil, authentication: kind, identityKey: login,
+                               defaultCLIAccountID: account)
+        row.signInMark = mark
+        return row
     }
 
     func merge(_ fresh: AccountUsage, _ previous: AccountUsage?, asked: Bool = false, _ seconds: TimeInterval) -> AccountUsage {
@@ -117,6 +119,16 @@ struct UsageReadMergeTests {
         #expect(merge(row(.failed(.timeout), 330, of: "codex:a", kind: .subscription, login: "other"), read, 330).windows.isEmpty)
         // A read that names nobody: its kind alone says it is not the subscription's.
         #expect(merge(row(.failed(.timeout), 330, of: "codex:a", kind: .apiKey), read, 330).windows.isEmpty)
+    }
+
+    @Test func aChangedMarkIsNotHeld() {
+        let id = "cursor:cursor"
+        #expect(merge(row(.failed(.network), 330, of: id, mark: "t2"), row(.ok, 0, of: id, mark: "t1"), 330).windows.isEmpty)
+        #expect(merge(row(.failed(.network), 330, of: id, mark: "t1"), row(.ok, 0, of: id, mark: "t1"), 330).isHeld)
+        // The sign-in could not be read this time: that says nothing about whose it is.
+        #expect(merge(row(.failed(.credentialUnreadable), 330, of: id), row(.ok, 0, of: id, mark: "t1"), 330).isHeld)
+        // A read the earlier one could not be told from: it said nothing about whose it was.
+        #expect(merge(row(.failed(.network), 330, of: id, mark: "t1"), row(.ok, 0, of: id), 330).windows.isEmpty)
     }
 
     /// Antigravity's read never sees a sign-in: the numbers stand while they are current, and nothing

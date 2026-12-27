@@ -50,14 +50,18 @@ public struct CopilotUsageCollector: Sendable {
     }
 
     public func collect() -> [AccountUsage] {
+        var mark: String?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = []) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .copilot, accountRef: Self.rowAccountRef,
-                         label: "GitHub Copilot", plan: nil, windows: windows,
-                         state: state, readAt: now(), toolVersion: nil)
+            var row = AccountUsage(id: Self.rowID, provider: .copilot, accountRef: Self.rowAccountRef,
+                                   label: "GitHub Copilot", plan: nil, windows: windows,
+                                   state: state, readAt: now(), toolVersion: nil)
+            row.signInMark = mark
+            return row
         }
         guard enabled else { return [] }
         guard cli != nil else { return [finish(.unavailable(.cliMissing))] }
         guard let token = authToken() else { return [finish(.unavailable(.noSignIn))] }
+        mark = UsageSignInMark.of(.copilot, token)
 
         let request = UsageHTTPRequest(url: Self.endpoint, method: .get,
             headers: ["Authorization": "token \(token)",

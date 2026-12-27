@@ -50,7 +50,7 @@ public struct OpenCodeUsageCollector: Sendable {
 
     private enum CredentialLookup {
         case found(Credential)
-        case expired
+        case expired(Credential)
         case none
         /// The database is there and did not open, or did not answer.
         case unreadable
@@ -97,7 +97,7 @@ public struct OpenCodeUsageCollector: Sendable {
         var bestOAuth: Credential?
         var bestGoKey: Credential?
         var bestSharedKey: Credential?
-        var sawExpiredOAuth = false
+        var expiredOAuth: Credential?
 
         for row in rows {
             guard row.count >= 2,
@@ -129,7 +129,7 @@ public struct OpenCodeUsageCollector: Sendable {
                 if let rawExpires = obj["expires"], !(rawExpires is NSNull) {
                     guard let expires = UsageJSON.double(rawExpires), expires >= 0 else { continue }
                     if expires > 0 && expires <= nowMs {
-                        sawExpiredOAuth = true
+                        if expiredOAuth == nil { expiredOAuth = Credential(token: access, workspace: workspace) }
                         continue
                     }
                 }
@@ -150,7 +150,7 @@ public struct OpenCodeUsageCollector: Sendable {
         if let best = bestOAuth ?? bestGoKey ?? bestSharedKey {
             return .found(best)
         }
-        return sawExpiredOAuth ? .expired : .none
+        return expiredOAuth.map(CredentialLookup.expired) ?? .none
     }
 
     /// OpenCode 1 fallback: `opencode-go`, then shared `opencode`, with `type: "api"`.
@@ -168,27 +168,33 @@ public struct OpenCodeUsageCollector: Sendable {
     }
 
     public func collect() -> [AccountUsage] {
+        var signIn: Credential?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = []) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .opencode, accountRef: Self.rowAccountRef,
-                         label: "OpenCode", plan: nil, windows: windows,
-                         state: state, readAt: now(), toolVersion: nil)
+            var row = AccountUsage(id: Self.rowID, provider: .opencode, accountRef: Self.rowAccountRef,
+                                   label: "OpenCode", plan: nil, windows: windows,
+                                   state: state, readAt: now(), toolVersion: nil)
+            row.signInMark = signIn.map { UsageSignInMark.of(.opencode, $0.token, $0.workspace ?? "") }
+            return row
         }
         func success(_ windows: [UsageWindow]) -> AccountUsage {
             // a successful Go quota read is subscription billing, not API-key metering
-            AccountUsage(id: Self.rowID, provider: .opencode, accountRef: Self.rowAccountRef,
-                         label: "OpenCode", plan: "Go", windows: windows,
-                         state: .ok, readAt: now(), toolVersion: nil,
-                         authentication: .subscription)
+            var row = finish(.ok, windows)
+            row.plan = "Go"
+            row.authentication = .subscription
+            return row
         }
         guard enabled else { return [] }
         let credential: Credential
         switch lookupCredential() {
         case .found(let found): credential = found
-        case .expired: return [finish(.unavailable(.signInExpired))]
+        case .expired(let found):
+            signIn = found
+            return [finish(.unavailable(.signInExpired))]
         case .none: return [finish(.unavailable(.noSignIn))]
         case .unreadable: return [finish(.failed(.credentialUnreadable))]
         case .changed: return [finish(.unavailable(.schemaChanged))]
         }
+        signIn = credential
         var headers = ["Authorization": "Bearer \(credential.token)", "Accept": "application/json"]
         if let workspace = credential.workspace {
             headers["x-opencode-org-id"] = workspace

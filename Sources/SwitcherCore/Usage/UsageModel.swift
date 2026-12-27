@@ -185,6 +185,9 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// CLI's own reading carries it (`ClaudeUsageCollector.collect(among:)`); nil when the CLI is
     /// none of the saved accounts, or could not say. Memory only: it is not in the snapshot.
     public internal(set) var defaultCLIAccountID: String?
+    /// What the read signed in with, as a hash (`UsageSignInMark`), on every row of a tool that has one —
+    /// a failed read's too. nil when no sign-in was seen. Memory only, like `identityKey`.
+    public internal(set) var signInMark: String?
     /// The failed read that came after the numbers this row shows. nil when the numbers are the last
     /// read's — and on a row without numbers, whose own state is that read's. Memory only.
     public internal(set) var attempt: UsageAttempt?

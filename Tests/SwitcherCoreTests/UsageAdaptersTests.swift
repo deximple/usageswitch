@@ -224,6 +224,36 @@ struct GeminiAdapterTests {
         #expect(creds.reads == 0 && http.requests.isEmpty)
     }
 
+    /// The access token lives about an hour; the refresh token behind it is what stays the same.
+    @Test("a renewed access token is the same sign-in, and a renewal that failed still says whose it was")
+    func aRenewedAccessTokenIsTheSameSignIn() throws {
+        struct Client: GeminiOAuthClientFinding {
+            func client(for cli: URL?) -> (id: String, secret: String)? { (id: "c", secret: "s") }
+        }
+        func read(_ access: String, refresh: String?, expired: Bool = false, renews: Bool = false) throws -> AccountUsage {
+            let runner = FakeUsageRunner(), second = refresh.map { #""refreshToken":"\#($0)","# } ?? ""
+            let keychain = #"{"serverName":"main-account","token":{"accessToken":"\#(access)",\#(second)"expiresAt":\#(expired ? 1 : 9999999999999)}}"#
+            runner.respond = { _ in UsageProcessResult(lines: [keychain], outcome: .exited(0)) }
+            // No answer is queued: every request fails as an outage does.
+            return try #require(GeminiUsageCollector(
+                enabled: true, http: SpyTransport(), credentials: SpyCredentials(), runner: runner, home: home,
+                refreshAllowed: renews, clientFinder: Client(),
+                now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect().first)
+        }
+        let first = try read("a1", refresh: "r")
+        #expect(first.state == .failed(.network) && first.signInMark?.count == 64)
+        #expect(try read("a2", refresh: "r").signInMark == first.signInMark)
+        let expired = try read("a1", refresh: "r", expired: true), renewing = try read("a1", refresh: "r", expired: true, renews: true)
+        #expect(expired.state == .unavailable(.signInExpired) && expired.signInMark == first.signInMark)
+        #expect(renewing.state == .failed(.network) && renewing.signInMark == first.signInMark)
+        #expect(try read("a1", refresh: "other").signInMark != first.signInMark)
+        // Without a refresh token the access token is all there is.
+        let alone = try read("a1", refresh: nil)
+        #expect(alone.signInMark?.count == 64 && alone.signInMark != first.signInMark)
+        #expect(try read("a1", refresh: nil, expired: true).signInMark == alone.signInMark)
+        #expect(try read("a2", refresh: nil).signInMark != alone.signInMark)
+    }
+
     @Test("encrypted file storage is unsupported and treated as no sign-in")
     func encryptedStorage() {
         let http = SpyTransport(); let creds = SpyCredentials(); let runner = FakeUsageRunner()
@@ -569,6 +599,24 @@ struct OpenCodeAdapterTests {
         #expect(rows.count == 1 && rows[0].state == .ok && rows[0].windows.count == 3)
         #expect(http.requests.first?.headers["Authorization"] == "Bearer oauth-access")
         #expect(http.requests.first?.headers["x-opencode-org-id"] == "wrk_team1")
+    }
+
+    @Test("OpenCode 2: one token in another workspace is another sign-in, and an expired one is still its own")
+    func openCode2WorkspaceIsPartOfTheSignIn() throws {
+        func read(_ workspace: String, at seconds: TimeInterval = 1_700_000_000) throws -> AccountUsage {
+            let (root, env) = try makeOpenCodeTempHome(logins: [
+                .oauth("oauth-access", workspace: workspace, expires: 1_700_003_600_000)])
+            defer { try? FileManager.default.removeItem(at: root) }
+            let http = SpyTransport()
+            http.queue = [UsageHTTPResponse(status: 503, body: Data())]
+            return try #require(OpenCodeUsageCollector(enabled: true, http: http, credentials: SpyCredentials(), home: root,
+                                                       environment: env, now: { Date(timeIntervalSince1970: seconds) })
+                .collect().first)
+        }
+        let one = try read("wrk_one"), other = try read("wrk_two"), later = try read("wrk_one", at: 1_700_007_200)
+        #expect(one.state == .failed(.serverError) && one.signInMark != nil && other.signInMark != nil)
+        #expect(one.signInMark != other.signInMark)
+        #expect(later.state == .unavailable(.signInExpired) && later.signInMark == one.signInMark)
     }
 
     @Test("OpenCode 2 stored keys prefer active opencode-go over inactive newer or shared opencode keys and legacy auth.json")

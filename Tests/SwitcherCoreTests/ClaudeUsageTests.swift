@@ -488,6 +488,38 @@ struct ClaudeUsageTests {
         #expect(usage.state == .ok)
     }
 
+    /// The CLI named another person than the numbers on the row belong to, and its limits could not be read:
+    /// those numbers are not held, whether or not that person is saved, and nor is "in use" on the old account.
+    @Test func aFailedReadOfSomeoneElseHoldsNoNumbers() throws {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home)
+        func read(_ statuses: String..., failing: Bool = true) -> AccountUsage {
+            let runner = signInRunner(statuses: statuses, usageOutcome: failing ? .timedOut : .stopped)
+            return collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home).collect(among: saved)
+        }
+        func row(_ fresh: AccountUsage, after previous: AccountUsage) -> AccountUsage {
+            UsageReadMerge.merged(fresh, onto: previous, now: readAt)
+        }
+        let me = statusJSON(), other = statusJSON(org: "org-2", email: "other@example.invalid")
+        let new = statusJSON(org: "org-9", email: "new@example.invalid"), out = statusJSON(loggedIn: false)
+        let mine = read(me, failing: false)
+        #expect(mine.state == .ok && mine.defaultCLIAccountID == "u1__org-1")
+        // The same person, or an answer that names no one.
+        #expect(row(read(me), after: mine).isHeld)
+        #expect(row(read(me, "not json"), after: mine).isHeld)
+        #expect(row(read("not json"), after: mine).isHeld)
+        // Someone who is not saved, someone else by the end of the read, no one by the end of it.
+        for (fresh, state) in [(read(new), UsageState.failed(.timeout)), (read(me, new), .failed(.timeout)),
+                               (read(me, other), .failed(.timeout)), (read(me, out), .unavailable(.noSignIn))] {
+            let shown = row(fresh, after: mine)
+            #expect(shown.state == state && shown.windows.isEmpty && shown.defaultCLIAccountID == nil)
+        }
+        // Two people who are not saved are told apart too.
+        let theirs = read(new, failing: false)
+        #expect(theirs.state == .ok && row(read(new), after: theirs).isHeld)
+        #expect(row(read(statusJSON(org: "org-8", email: "third@example.invalid")), after: theirs).windows.isEmpty)
+    }
+
     /// With no saved account there is nothing to compare an answer with, so the CLI is not asked.
     @Test func withNoSavedAccountTheCLIIsNotAskedWhoItIs() throws {
         let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }

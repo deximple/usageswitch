@@ -22,9 +22,11 @@ public enum UsageReadMerge {
         usage.state == .ok && usage.standsForNow(at: now) && usage.windows.contains { !$0.isStale(now: now) }
     }
 
-    /// Whether the two reads are known to be of one sign-in.
+    /// Whether the two reads are known to be of one sign-in: made with the same one, or naming the same person.
     static func isSameSignIn(_ fresh: AccountUsage, _ previous: AccountUsage) -> Bool {
-        guard sameKind(fresh, previous), let login = fresh.historyLogin else { return false }
+        guard sameKind(fresh, previous) else { return false }
+        if let mark = fresh.signInMark, mark == previous.signInMark { return true }
+        guard let login = fresh.historyLogin else { return false }
         return login == previous.historyLogin
     }
 
@@ -32,7 +34,7 @@ public enum UsageReadMerge {
     /// that could not say — the sign-in was not readable, `claude auth status` failed — is not another's.
     private static func isAnotherSignIn(_ fresh: AccountUsage, than previous: AccountUsage) -> Bool {
         guard !isSameSignIn(fresh, previous) else { return false }
-        return fresh.historyLogin != nil || !sameKind(fresh, previous)
+        return (fresh.signInMark ?? fresh.historyLogin) != nil || !sameKind(fresh, previous)
     }
 
     /// A subscription and an API key are two sign-ins; a read that could not tell which is neither's.
