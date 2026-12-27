@@ -196,6 +196,74 @@ struct APITests {
         #expect(try rate([(50, 10)]) == 0)
     }
 
+    /// After the learning data was deleted, what is on record starts inside the window: a week's total, or the middle
+    /// of two weeks, would speak for days nothing is known about. The average is of the time since, once that is a day.
+    @Test func aWeekIsNotTotalledBeforeAWeekIsOnRecord() throws {
+        let catalog = try SuggestionCatalog.bundled()
+        let key = APIKeyAccountKey(provider: .codex, accountKey: "acct-after-delete")
+        let coverage = SuggestionLogPass.coverageStartDay(firstPassDay: SuggestionRetention.utcDay(now))
+        func estimate(_ records: [SuggestionLogUsage], deleted days: Double) throws -> APIUsageEstimate {
+            try #require(APIUsageEstimator.estimate(records: records, apiKeyAccounts: [key], catalog: catalog, now: now,
+                coverageStartDay: coverage, countedFrom: now.addingTimeInterval(-86_400 * days))[.openai])
+        }
+        // $24 a day around the clock; it is ten in the morning.
+        for (days, week, fortnight) in [(0.1, false, false), (0.99, false, false), (1, false, false), (1.5, false, false),
+                                        (6.4, false, false), (6.5, true, false), (13.4, true, false), (13.5, true, true)] {
+            let records = try (0...13).compactMap { ago -> SuggestionLogUsage? in
+                let start = utc.startOfDay(for: now).addingTimeInterval(-86_400 * Double(ago))
+                let from = max(start, now.addingTimeInterval(-86_400 * days)), to = min(start.addingTimeInterval(86_400), now)
+                return from < to ? try spend(to.timeIntervalSince(from) / 3600, daysAgo: ago, key: key, catalog: catalog) : nil
+            }
+            let shown = try estimate(records, deleted: days)
+            #expect((shown.spendLast7DaysUSD != nil) == week, "\(days) days on record")
+            #expect((shown.medianDailyRate14DaysUSD != nil) == fortnight, "\(days) days on record")
+            // The seven days are six and today's ten hours: they are divided by seven, as without a deletion.
+            let rate: Double? = days < 1 ? nil : days < 6.5 ? 24 : 22
+            #expect(shown.dailyRateUSD.map { $0.rounded() } == rate.map { $0.rounded() }, "\(days) days on record")
+            #expect(shown.spendIsComplete && !shown.isReadingLogs)
+        }
+        // Used today for the first time since: a deletion hides whether it was in use before, so the quiet days count.
+        // With the seven days all on record again it is like any account whose use began today.
+        for (days, rate) in [(3.5, 4.0), (6.4, 2.1875), (6.5, 14), (34, 14)] {
+            let rested = try estimate([try spend(14, daysAgo: 0, key: key, catalog: catalog)], deleted: days)
+            #expect(abs(try #require(rested.dailyRateUSD) - rate) < 0.01, "deleted \(days) days ago")
+        }
+    }
+
+    /// Logs a pass left unread, or a pass that failed: no figure, whatever is on record.
+    @Test func aPassThatLeftLogsUnreadGivesNoFigure() throws {
+        let catalog = try SuggestionCatalog.bundled()
+        let key = APIKeyAccountKey(provider: .codex, accountKey: "acct-unread")
+        func isComplete(_ pass: SuggestionLogPass) throws -> Bool {
+            let estimate = try #require(APIUsageEstimator.estimate(
+                records: [try spend(14, daysAgo: 0, key: key, catalog: catalog)], apiKeyAccounts: [key],
+                catalog: catalog, now: now, pass: pass)[.openai])
+            #expect(estimate.isReadingLogs == !estimate.spendIsComplete)
+            return estimate.spendIsComplete
+        }
+        #expect(try isComplete(SuggestionLogPass(records: [], bytesRead: 0)))
+        #expect(try !isComplete(SuggestionLogPass(records: [], bytesRead: 0, pendingBytes: 1, pendingAccounts: [key])))
+        #expect(try !isComplete(SuggestionLogPass(records: [], bytesRead: 0, failed: true)))
+    }
+
+    /// A balance entered after the deletion needs only what came after it, that same day too: what was spent before it
+    /// is in its baseline. One from before the deletion, or a month that began before it, lost its start.
+    @Test func aBalanceEnteredAfterADeletionIsCountedFromThere() {
+        let deleted = now.addingTimeInterval(-3600)
+        let spending = [APIDailySpend(day: SuggestionRetention.utcDay(now), amountUSD: 5)]
+        func left(_ budget: APIBudget, _ countedFrom: Date?) -> Double? {
+            APIBudgetMath.remaining(budget, spending: spending, now: now,
+                                    coverageStartDay: SuggestionLogPass.coverageStartDay(
+                                        firstPassDay: SuggestionRetention.utcDay(now)), countedFrom: countedFrom)
+        }
+        #expect(left(.balance(amountUSD: 100, asOf: deleted.addingTimeInterval(60), asOfDaySpentUSD: 2), deleted) == 97)
+        #expect(left(.balance(amountUSD: 100, asOf: deleted, asOfDaySpentUSD: 0), deleted) == 95)
+        #expect(left(.balance(amountUSD: 100, asOf: deleted.addingTimeInterval(-1), asOfDaySpentUSD: 2), deleted) == nil)
+        let month = APIBudget.quota(amountUSD: 100, resetDayOfMonth: utc.component(.day, from: now))
+        #expect(left(month, deleted) == nil && left(month, nil) == 95)
+        #expect(left(month, utc.startOfDay(for: now)) == 95)
+    }
+
     @Test func vendorsWithoutALogReaderAreMarkedNotEstimable() throws {
         let catalog = try SuggestionCatalog.bundled()
         let e = APIUsageEstimator.estimate(records: [], apiKeyAccounts: [
@@ -233,7 +301,8 @@ struct APITests {
         let inputPrice = try price("inputPricePerMTok")
         let cachedReadPrice = try price("cachedReadPricePerMTok")
         let outputPrice = try price("outputPricePerMTok")
-        let inputCost: Double = 1_200_000 * inputPrice / 1_000_000
+        // 200,000 of it written to a five-minute cache, at 1.25 times the price.
+        let inputCost: Double = 1_250_000 * inputPrice / 1_000_000
         let cachedCost: Double = 100_000 * cachedReadPrice / 1_000_000
         let outputCost: Double = 500_000 * outputPrice / 1_000_000
         let expected: Double = inputCost + cachedCost + outputCost
@@ -395,7 +464,7 @@ struct APITests {
         let day = SuggestionRetention.utcDay(occurredAt)
         let record = SuggestionLogUsage(day: day, provider: .claude,
             accountRef: "acct-0123456789abcdef", model: "claude-fable-5-1",
-            effort: "high", turns: 1, inputTokens: 100, cachedInputTokens: 10,
+            effort: "high", turns: 1, inputTokens: 100, cachedInputTokens: 10, cachedCreation1hTokens: 0,
             outputTokens: 20, reasoningTokens: 0, toolVersion: nil,
             lastUsedAt: occurredAt)
         try SuggestionStorage.appendLines([record], component: "log-usage", day: day,

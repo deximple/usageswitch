@@ -97,7 +97,7 @@ struct SuggestionLogReaderTests {
         #expect(!cursorText.contains(file.path))
         let cursorObject = try #require(JSONSerialization.jsonObject(with: Data(cursorText.utf8))
             as? [String: Any])
-        #expect(Set(cursorObject.keys) == ["accounts", "cursors", "firstPassDay"])
+        #expect(Set(cursorObject.keys) == ["accounts", "cursors", "firstPassDay", "version"])
         // Accounts are kept only under the salted key the usage records use.
         let accountKeys = try #require((cursorObject["accounts"] as? [String: Any])?.keys)
         #expect(accountKeys.map { $0 } == ["claude:" + (try #require(logReader.accountRefKey(for: "jay.song@example.com")))])
@@ -737,10 +737,8 @@ struct SuggestionLogReaderTests {
         try write(claudeLine(id: "mode", input: 12) + "\n"
                   + claudeLine(id: "mode-next", input: 13) + "\n",
                   to: file, modifiedAt: now)
-        let env = environment(root)
-        let fs = SafeFS(env: env)
-        let directory = env.storeDir.appendingPathComponent("suggestion")
-        try fs.createDirectory(directory)
+        let directory = environment(root).storeDir.appendingPathComponent("suggestion")
+        _ = reader(root).read(roots: [], now: now)
         let firstPart = directory.appendingPathComponent(
             "log-usage-\(SuggestionRetention.utcDay(now)).jsonl")
         try Data(repeating: 120, count: 1_048_577).write(to: firstPart)

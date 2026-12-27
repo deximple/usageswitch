@@ -322,7 +322,7 @@ extension Strings {
         .suggestionTaskReasoning: "Maximum reasoning",
         .suggestionQuietSignalSetting: "Show the Guide indicator",
         .suggestionFlushTitle: "Flush learning data",
-        .suggestionFlushMessage: "Delete locally stored suggestion and usage-learning data? Your mode and task preferences will be kept.",
+        .suggestionFlushMessage: "Delete locally stored suggestion and usage-learning data? Your mode and task preferences will be kept. The spend estimate on the API tab starts over: a prepaid balance has to be entered again, and what is left of a monthly quota shows from its next reset day.",
         .suggestionFlushConfirm: "Flush",
         .suggestionFlushFailure: "Learning data could not be removed.",
         .suggestionUrgentTitle: "Use Urgent mode?",

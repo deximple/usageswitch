@@ -118,6 +118,7 @@ public final class SuggestionStateStore: @unchecked Sendable {
     private let lastObservationsFile: URL
     private let heartbeatFile: URL
     private let shownFile: URL
+    private let deletedFile: URL
     private let fs: SafeFS
     private let reader: BoundedReader
     private let accountReferences: SuggestionAccountReference
@@ -142,6 +143,7 @@ public final class SuggestionStateStore: @unchecked Sendable {
         lastObservationsFile = directory.appendingPathComponent("last-observations.json")
         heartbeatFile = directory.appendingPathComponent("last-active-at.json")
         shownFile = directory.appendingPathComponent("last-shown.json")
+        deletedFile = env.learningDeletedFile
         self.fs = fs
         self.reader = reader
         accountReferences = SuggestionAccountReference(env: env, fs: fs)
@@ -290,9 +292,15 @@ public final class SuggestionStateStore: @unchecked Sendable {
         }
     }
 
-    public func flush() throws {
+    /// The tools' own logs still hold the last two weeks. Nothing in them from before `now` is counted again
+    /// (`SuggestionLogReader`), and that is written down first: it holds should the app stop halfway.
+    public func flush(now: Date = Date()) throws {
         lock.lock()
         defer { lock.unlock() }
+        try fs.createDirectory(deletedFile.deletingLastPathComponent())
+        try fs.write(JSONEncoder().encode(now), to: deletedFile)
+        // Without this file nothing that was counted stands: what is left behind then is not counted either.
+        try fs.remove(directory.appendingPathComponent(SuggestionLogReader.cursorFileName))
         try fs.remove(directory)
         try fs.createDirectory(directory)
         try accountReferences.rotateSalt()

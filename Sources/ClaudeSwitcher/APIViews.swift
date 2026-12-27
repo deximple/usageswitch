@@ -188,10 +188,12 @@ struct APIContent: View {
                 Text(L10n.t(.apiNotEstimable))
                     .font(Theme.caption).foregroundStyle(Theme.inkMuted)
             } else if hasAPIKeyAccount, !actualOK {
-                if let spend = estimate?.spendLast7DaysUSD,
-                   let dailyRate = estimate?.dailyRateUSD {
-                    Text(L10n.t(.apiEstimate, usd(spend)))
-                        .font(Theme.caption).foregroundStyle(Theme.inkMuted)
+                if let dailyRate = estimate?.dailyRateUSD {
+                    // Left out until a week is on record after the learning data was deleted.
+                    if let spend = estimate?.spendLast7DaysUSD {
+                        Text(L10n.t(.apiEstimate, usd(spend)))
+                            .font(Theme.caption).foregroundStyle(Theme.inkMuted)
+                    }
                     Text(L10n.t(.apiDailyRate, usd(dailyRate)))
                         .font(Theme.caption).foregroundStyle(Theme.inkMuted)
                     if let remaining = usage.apiBudgetRemaining(for: vendor),
@@ -339,12 +341,12 @@ private struct APIBudgetRow: View {
         APIBudgetMath.balanceBaseline(usage.apiUsageEstimates[vendor], at: Date())
     }
 
-    /// Why a balance can't be saved yet, unless the vendor section already says it: with no week
-    /// figure it shows "still reading" or "no price"; with one, only this row can explain.
+    /// Why a balance can't be saved yet, unless the vendor section already says it: with no daily rate it
+    /// says that logs are still being read, or that they or a price are missing; with one, only this row can.
     private var balanceNote: L10nKey? {
         guard balanceBaseline == nil else { return nil }
         guard let estimate = usage.apiUsageEstimates[vendor] else { return .apiEstimatesLoading }
-        return estimate.spendLast7DaysUSD != nil ? .apiNoPrice : nil
+        return estimate.dailyRateUSD != nil ? .apiNoPrice : nil
     }
 
     var body: some View {

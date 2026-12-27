@@ -458,11 +458,8 @@ final class UsageModel: ObservableObject {
     }
 
     func apiBudgetRemaining(for vendor: APIVendor, now: Date = Date()) -> Double? {
-        guard let budget = settings.apiBudget(for: vendor),
-              let estimate = apiUsageEstimates[vendor],
-              estimate.hasAPIKeyAccounts, estimate.spendIsComplete else { return nil }
-        return APIBudgetMath.remaining(budget, spending: estimate.dailySpend, now: now,
-                                       coverageStartDay: estimate.coverageStartDay)
+        guard let budget = settings.apiBudget(for: vendor) else { return nil }
+        return APIBudgetMath.remaining(budget, estimate: apiUsageEstimates[vendor], now: now)
     }
 
     /// The API money left beside a subscription account that has (nearly) run out, counted the way
@@ -984,7 +981,7 @@ final class UsageModel: ObservableObject {
         suggestionStore = stateStore
         let backgroundTask = Task.detached(priority: .utility) {
             let pass = reader.read(roots: roots, now: now, priorityAccountRefs: priorityAccountRefs)
-            for record in reader.recentRecords(now: now) {
+            for record in reader.recentRecords(now: now) where record.helper != true {
                 guard !Task.isCancelled else { break }
                 guard let observedAt = record.lastUsedAt else { continue }
                 let candidate = SuggestionCandidate(provider: record.provider,
@@ -993,10 +990,7 @@ final class UsageModel: ObservableObject {
             }
             let estimates = catalog.map {
                 APIUsageEstimator.estimate(records: reader.recentRecords(now: now, days: 35),
-                                           apiKeyAccounts: apiKeyAccounts, catalog: $0, now: now,
-                                           incompleteAccounts: pass.failed ? apiKeyAccounts : pass.pendingAccounts,
-                                           coverageStartDay: SuggestionLogPass.coverageStartDay(
-                                               firstPassDay: pass.firstPassDay))
+                                           apiKeyAccounts: apiKeyAccounts, catalog: $0, now: now, pass: pass)
             } ?? [:]
             return (reader.recentSummary(now: now), estimates, pass.failed || pass.pendingBytes > 0)
         }

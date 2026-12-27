@@ -24,6 +24,8 @@ public struct SuggestionLogUsage: Codable, Equatable, Sendable {
     public let inputTokens: Int64
     public let cachedInputTokens: Int64
     public let cachedCreationTokens: Int64?
+    /// The part of `cachedCreationTokens` kept for an hour; the rest is kept five minutes.
+    public let cachedCreation1hTokens: Int64?
     public let outputTokens: Int64
     public let reasoningTokens: Int64
     public let toolVersion: String?
@@ -31,12 +33,14 @@ public struct SuggestionLogUsage: Codable, Equatable, Sendable {
     /// True when the session log itself shows a subscription sign-in (a Codex `plan_type`);
     /// nil when the log carries no sign-in marker.
     public let subscription: Bool?
+    /// True for a response of an agent the conversation started, nil for the conversation itself.
+    public let helper: Bool?
 
     public init(day: String, provider: UsageProvider, accountRef: String, model: String,
                 effort: String?, turns: Int, inputTokens: Int64, cachedInputTokens: Int64,
-                cachedCreationTokens: Int64 = 0,
+                cachedCreationTokens: Int64 = 0, cachedCreation1hTokens: Int64? = nil,
                 outputTokens: Int64, reasoningTokens: Int64, toolVersion: String?,
-                lastUsedAt: Date? = nil, subscription: Bool? = nil) {
+                lastUsedAt: Date? = nil, subscription: Bool? = nil, helper: Bool? = nil) {
         self.day = day
         self.provider = provider
         self.accountRef = accountRef
@@ -46,12 +50,18 @@ public struct SuggestionLogUsage: Codable, Equatable, Sendable {
         self.inputTokens = inputTokens
         self.cachedInputTokens = cachedInputTokens
         self.cachedCreationTokens = cachedCreationTokens
+        self.cachedCreation1hTokens = cachedCreation1hTokens
         self.outputTokens = outputTokens
         self.reasoningTokens = reasoningTokens
         self.toolVersion = toolVersion
         self.lastUsedAt = lastUsedAt
         self.subscription = subscription
+        self.helper = helper
     }
+
+    /// A Claude line from before 2.7.0. Those counted copied responses twice and left out the agents a
+    /// conversation started, so the logs were read again; every later line says how its cache was kept.
+    var countedAgain: Bool { provider == .claude && cachedCreation1hTokens == nil }
 }
 
 public struct SuggestionLogSummary: Sendable {
@@ -92,7 +102,7 @@ public struct SuggestionLogSummary: Sendable {
         let firstDay = SuggestionRetention.utcDay(now.addingTimeInterval(-24 * 60 * 60))
         var effortCounts: [EffortKey: Int] = [:]
         var modelCounts: [UsageKey: Int] = [:]
-        for record in records where record.turns > 0
+        for record in records where record.turns > 0 && record.helper != true
             && record.day >= firstDay && record.day <= today
             && !record.accountRef.isEmpty && !record.model.isEmpty {
             let effortKey = EffortKey(accountRef: record.accountRef, effort: record.effort)
@@ -145,11 +155,14 @@ public struct SuggestionLogPass: Equatable, Sendable {
     public let firstPassDay: String?
     /// The pass could not complete: stored spend is partial and the estimator must not call it final.
     public let failed: Bool
+    /// When the learning data was last deleted; nothing older is in the store.
+    public let countedFrom: Date?
 
     public init(records: [SuggestionLogUsage], bytesRead: Int, pendingBytes: Int = 0,
                 pendingAccounts: Set<APIKeyAccountKey> = [], firstPassDay: String? = nil,
-                failed: Bool = false) {
+                countedFrom: Date? = nil, failed: Bool = false) {
         self.failed = failed
+        self.countedFrom = countedFrom
         self.records = records
         self.bytesRead = bytesRead
         self.pendingBytes = pendingBytes
@@ -172,7 +185,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
     /// A cursor is dropped this long after its file was last eligible. Longer than the 35 days
     /// the spend estimate looks back, so a file read again later cannot be counted twice inside it.
     static let cursorRetention: TimeInterval = 45 * 24 * 60 * 60
-    static let maximumCursorFileBytes = 4 * 1_048_576
+    /// How far each log was read. What was counted stands only as long as this file does.
+    static let cursorFileName = "log-cursors.json"
+    /// Some 180 bytes for each of Claude's logs, and every agent has one of its own.
+    static let maximumCursorFileBytes = 16 * 1_048_576
     private static let pendingMessageIdleTime: TimeInterval = 10 * 60
 
     private struct PendingClaudeMessage: Codable {
@@ -185,6 +201,9 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let outputTokens: Int64
         let cacheReadInputTokens: Int64
         let cacheCreationInputTokens: Int64
+        /// Nil, like the next one, in a cursor file from before 2.7.0.
+        let cacheCreation1hInputTokens: Int64?
+        let responseKey: UInt64?
     }
 
     private struct Cursor: Codable {
@@ -196,6 +215,8 @@ public final class SuggestionLogReader: @unchecked Sendable {
         var codexToolVersion: String?
         var codexSubscription: Bool?
         var claudePending: PendingClaudeMessage?
+        /// The file was read up to somewhere in the copy a forked agent's log starts with.
+        var claudeForkHead: Bool?
         /// When the file was last among the eligible files of a pass.
         var lastSeenAt: Date?
     }
@@ -207,7 +228,16 @@ public final class SuggestionLogReader: @unchecked Sendable {
         var lastSeenAt: Date
     }
 
+    /// Raised when the way Claude's responses are counted changes: its logs are then counted once more. The next
+    /// time, the list of counted responses and the lines of this version have to go too. This time neither was
+    /// there, or 2.6.x ran in between: then the list still holds, and keeps them from being counted twice.
+    private static let countingVersion = 2
+
     private struct FileCursorState: Codable {
+        /// Nil in a cursor file from before 2.7.0.
+        var version: Int? = SuggestionLogReader.countingVersion
+        /// When the learning data was deleted; nothing older is counted again.
+        var countFrom: Date?
         var cursors: [String: Cursor]
         var firstPassDay: String?
         /// Keyed by provider and salted account key. Nil in a cursor file from before 2.5.1.
@@ -232,6 +262,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let url: URL
         let root: SuggestionLogRoot
         let modifiedAt: Date
+        let helper: Bool
     }
 
     private struct FileInfo {
@@ -248,6 +279,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let effort: String?
         let toolVersion: String?
         let subscription: Bool?
+        let helper: Bool?
     }
 
     private struct Totals {
@@ -255,6 +287,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
         var inputTokens: Int64 = 0
         var cachedInputTokens: Int64 = 0
         var cachedCreationTokens: Int64 = 0
+        var cachedCreation1hTokens: Int64 = 0
         var outputTokens: Int64 = 0
         var reasoningTokens: Int64 = 0
         var lastUsedAt: Date?
@@ -264,6 +297,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
             inputTokens = Self.add(inputTokens, usage.inputTokens)
             cachedInputTokens = Self.add(cachedInputTokens, usage.cachedInputTokens)
             cachedCreationTokens = Self.add(cachedCreationTokens, usage.cachedCreationTokens)
+            cachedCreation1hTokens = Self.add(cachedCreation1hTokens, usage.cachedCreation1hTokens)
             outputTokens = Self.add(outputTokens, usage.outputTokens)
             reasoningTokens = Self.add(reasoningTokens, usage.reasoningTokens)
             lastUsedAt = max(lastUsedAt ?? usage.occurredAt, usage.occurredAt)
@@ -289,6 +323,11 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let reasoningTokens: Int64
         let toolVersion: String?
         var subscription: Bool? = nil
+        var cachedCreation1hTokens: Int64 = 0
+        var helper: Bool? = nil
+        /// Names the response across files: a resumed conversation copies its earlier responses.
+        var responseKey: UInt64? = nil
+        var hasTokens: Bool { inputTokens > 0 || cachedInputTokens > 0 || cachedCreationTokens > 0 || outputTokens > 0 }
     }
 
     private struct ClaudeLine: Decodable {
@@ -298,6 +337,11 @@ public final class SuggestionLogReader: @unchecked Sendable {
                 let output_tokens: Int64?
                 let cache_read_input_tokens: Int64?
                 let cache_creation_input_tokens: Int64?
+                let cache_creation: CacheCreation?
+            }
+            struct CacheCreation: Decodable {
+                let ephemeral_1h_input_tokens: Int64?
+                let ephemeral_5m_input_tokens: Int64?
             }
 
             let id: String?
@@ -310,6 +354,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let effort: String?
         let perTurnEffort: String?
         let version: String?
+        let requestId: String?
         let message: Message?
     }
 
@@ -355,11 +400,15 @@ public final class SuggestionLogReader: @unchecked Sendable {
     private let cursorFile: URL
     private let fs: SafeFS
     private let boundedReader: BoundedReader
+    private let deletedFile: URL
     private let accountReferences: SuggestionAccountReference
     private let usageStore: SuggestionLogUsageStore
     private let catalog: SuggestionCatalog?
     private let readBudget: Int
     private let lock = NSLock()
+    private let counted: SuggestionCountedResponses
+    /// What the cursor file holds, as last read or written here.
+    private var savedCursors: Data?
     /// Test seam: runs before the cursor file is written, so a test can make that write fail.
     var cursorSaveFault: (@Sendable () throws -> Void)?
 
@@ -367,12 +416,14 @@ public final class SuggestionLogReader: @unchecked Sendable {
                 reader: BoundedReader = .shared, readBudget: Int = SuggestionLogReader.maximumReadBytes) {
         self.readBudget = readBudget
         directory = env.storeDir.appendingPathComponent("suggestion", isDirectory: true)
-        cursorFile = directory.appendingPathComponent("log-cursors.json")
+        cursorFile = directory.appendingPathComponent(Self.cursorFileName)
+        deletedFile = env.learningDeletedFile
         self.fs = fs
         boundedReader = reader
         accountReferences = SuggestionAccountReference(env: env, fs: fs)
         usageStore = SuggestionLogUsageStore(directory: directory, fs: fs, reader: reader)
         self.catalog = catalog
+        counted = SuggestionCountedResponses(directory: directory, fs: fs, reader: reader)
     }
 
     public func accountRefKey(for rawAccountRef: String) -> String? {
@@ -398,8 +449,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
         SuggestionRetention.prune(directory: directory, fs: fs, now: now)
         var state: FileCursorState
         switch loadCursors() {
-        case .missing: state = FileCursorState(cursors: [:], firstPassDay: SuggestionRetention.utcDay(now),
-                                               accounts: [:])
+        case .missing:
+            // New, or lost: every log is read from the start, and what had been counted from them goes.
+            usageStore.removeAll()
+            state = FileCursorState(version: nil, cursors: [:], firstPassDay: SuggestionRetention.utcDay(now), accounts: [:])
         case .loaded(let loaded):
             state = loaded
             // A 2.1.4 cursor file has no first-pass day: coverage is unknown and could hide a
@@ -416,31 +469,89 @@ public final class SuggestionLogReader: @unchecked Sendable {
             usageStore.removeAll()
             return SuggestionLogPass(records: [], bytesRead: 0, failed: true)
         }
+        // Without totals nothing is counted, whatever is remembered: the folder may have gone while the app ran.
+        if usageStore.isEmpty { counted.removeAll() }
+        if state.version != Self.countingVersion {
+            // New, or as 2.6.x writes it: that one does not know of a deletion, and counts the days before it again.
+            do { state.countFrom = try deletedAt(now: now) } catch {
+                return SuggestionLogPass(records: [], bytesRead: 0, failed: true)
+            }
+            if let from = state.countFrom { usageStore.removeAll(before: SuggestionRetention.utcDay(from)) }
+            // Counted the old way: Claude's logs are read again from the start, over as many passes as
+            // it takes. What was stored for them is ignored (`SuggestionLogUsage.countedAgain`); Codex is
+            // counted as before and stays: its cursors name the CLI's version, and the model once anything
+            // was counted. Not only this pass's files: right after launch a saved account's profile is not
+            // among them (`SuggestionLogRootPolicy`).
+            state.cursors = state.cursors.filter { $0.value.codexToolVersion != nil || $0.value.codexModel != nil }
+            state.accounts = state.accounts?.filter { !$0.key.hasPrefix("claude:") }
+            state.version = Self.countingVersion
+        }
         var cursors = state.cursors
+        // Only the day is kept: a time would change the whole file on every pass.
+        let seenOn = SuggestionRetention.date(utcDay: SuggestionRetention.utcDay(now)) ?? now
         let files = eligibleFiles(roots: roots, now: now, priorityAccountRefs: priorityAccountRefs)
+        // Not while there is no log to read: the clock may be the one that is far behind, with every log from the future.
+        if !files.isEmpty {
+            if let deleted = state.countFrom, deleted > now {
+                // The clock was ahead at the deletion, or has been set back since. Counting goes on from now, and the
+                // logs not read since the deletion are taken as read: a clock set back comes by their time again.
+                for log in eligibleFiles(roots: roots, now: now, ages: -.infinity...Self.maximumFileAge,
+                                         priorityAccountRefs: []) {
+                    guard let pathKey = Self.pathKey(log.url.path), cursors[pathKey] == nil,
+                          let info = Self.fileInfo(log.url) else { continue }
+                    cursors[pathKey] = Cursor(inode: info.inode, offset: info.size)
+                }
+                state.countFrom = now
+            }
+            Self.takeBackDaysToCome(in: &state, now: now)
+        }
         var remaining = readBudget
         var totalRead = 0
         var totals: [UsageKey: Totals] = [:]
         var unread: [String: Unread] = [:]
+        counted.prune(now: now)
+        let list = counted.load()
+        var seen = list ?? []
+        var newlySeen: [UInt64] = []
+        /// A response is counted once: with the numbers, and for the account, of the file it is met in first.
+        func count(_ usage: ParsedUsage) {
+            if let from = state.countFrom, usage.occurredAt < from { return }
+            if let key = usage.responseKey {
+                // Without numbers it does not stand for the response, which may still come with them.
+                let own = usage.hasTokens ? key : ~key
+                guard !seen.contains(key), seen.insert(own).inserted else { return }
+                newlySeen.append(own)
+            }
+            accumulate(usage, into: &totals)
+        }
 
         for file in files {
             guard !Task.isCancelled,
                   let pathKey = Self.pathKey(file.url.path),
                   let accountRef = accountReferences.key(for: file.root.accountRef),
                   let info = Self.fileInfo(file.url) else { continue }
+            // Not written to since the deletion: there is nothing in it to count.
+            if let from = state.countFrom, info.modifiedAt < from { continue }
             var cursor = cursors[pathKey] ?? Cursor(inode: info.inode, offset: 0)
+            // On a new Mac, or from a backup, the same log is another file. Claude's is read again, against the list.
+            if file.root.provider == .codex { cursor.inode = info.inode }
             if cursor.inode != info.inode || info.size < cursor.offset {
                 cursor = Cursor(inode: info.inode, offset: 0)
             }
-            cursor.lastSeenAt = now
+            cursor.lastSeenAt = seenOn
             let unreadKey = "\(pathKey)\u{0}\(accountRef)"
             unread[unreadKey] = Unread(bytes: info.size - cursor.offset,
                 account: APIKeyAccountKey(provider: file.root.provider, accountKey: accountRef))
+            // Claude's responses are only counted against the list; its logs wait until it can be read.
+            guard list != nil || file.root.provider != .claude else {
+                cursors[pathKey] = cursor
+                continue
+            }
             guard cursor.offset < info.size else {
                 if file.root.provider == .claude,
                    now.timeIntervalSince(info.modifiedAt) > Self.pendingMessageIdleTime,
                    let pending = cursor.claudePending {
-                    accumulate(claudeUsage(from: pending, accountRef: accountRef), into: &totals)
+                    count(claudeUsage(from: pending, accountRef: accountRef, helper: file.helper))
                     cursor.claudePending = nil
                 }
                 cursors[pathKey] = cursor
@@ -465,7 +576,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
                 // A message is final only once the whole quiet file is read: a read cut short by the
                 // budget may stop between two lines of the same message (audit G-07).
                 (nextCursor, parsed) = processClaude(
-                    data, cursor: cursor, accountRef: accountRef,
+                    data, cursor: cursor, accountRef: accountRef, helper: file.helper,
                     finalizePending: now.timeIntervalSince(info.modifiedAt) > Self.pendingMessageIdleTime
                         && UInt64(data.count) == info.size - cursor.offset)
             case .codex:
@@ -480,9 +591,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
             // Read to the end: whatever is left is an unfinished last line, not a backlog.
             let reachedEnd = UInt64(data.count) == info.size - cursor.offset
             unread[unreadKey]?.bytes = reachedEnd || info.size <= nextCursor.offset ? 0 : info.size - nextCursor.offset
-            for parsedUsage in parsed {
-                accumulate(parsedUsage, into: &totals)
-            }
+            parsed.forEach(count)
         }
 
         let records = totals.map { key, value in
@@ -490,9 +599,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
                                model: key.model, effort: key.effort, turns: value.turns,
                                inputTokens: value.inputTokens, cachedInputTokens: value.cachedInputTokens,
                                cachedCreationTokens: value.cachedCreationTokens,
+                               cachedCreation1hTokens: key.provider == .claude ? value.cachedCreation1hTokens : nil,
                                outputTokens: value.outputTokens, reasoningTokens: value.reasoningTokens,
                                toolVersion: key.toolVersion, lastUsedAt: value.lastUsedAt,
-                               subscription: key.subscription)
+                               subscription: key.subscription, helper: key.helper)
         }.sorted {
             ($0.day, $0.provider.rawValue, $0.accountRef, $0.model, $0.effort ?? "", $0.toolVersion ?? "")
                 < ($1.day, $1.provider.rawValue, $1.accountRef, $1.model, $1.effort ?? "", $1.toolVersion ?? "")
@@ -501,13 +611,17 @@ public final class SuggestionLogReader: @unchecked Sendable {
         guard !Task.isCancelled else { return SuggestionLogPass(records: [], bytesRead: totalRead, failed: true) }
         // Records and cursors go together: if either write fails, neither is kept and the next pass
         // reads the same bytes again.
-        guard let appended = usageStore.append(records) else {
+        guard var appended = usageStore.append(records) else {
+            return SuggestionLogPass(records: [], bytesRead: 0, firstPassDay: state.firstPassDay, failed: true)
+        }
+        do { if let entry = try counted.append(newlySeen, now: now) { appended.append(entry) } } catch {
+            SuggestionStorage.rollBack(appended, fs: fs)
             return SuggestionLogPass(records: [], bytesRead: 0, firstPassDay: state.firstPassDay, failed: true)
         }
         // Old cursor files have no `lastSeenAt`; their clock starts now.
         state.cursors = cursors.compactMapValues { cursor in
             var kept = cursor
-            if kept.lastSeenAt == nil { kept.lastSeenAt = now }
+            if kept.lastSeenAt == nil { kept.lastSeenAt = seenOn }
             return now.timeIntervalSince(kept.lastSeenAt ?? now) > Self.cursorRetention ? nil : kept
         }
         let pending = unread.values.filter { $0.bytes > 0 }
@@ -518,10 +632,20 @@ public final class SuggestionLogReader: @unchecked Sendable {
             SuggestionStorage.rollBack(appended, fs: fs)
             return SuggestionLogPass(records: [], bytesRead: 0, firstPassDay: state.firstPassDay, failed: true)
         }
+        if list != nil { counted.keep(seen) }
         return SuggestionLogPass(
             records: records, bytesRead: totalRead,
             pendingBytes: Int(clamping: pending.reduce(UInt64(0)) { $0 &+ $1.bytes }),
-            pendingAccounts: pendingAccounts, firstPassDay: completeFromDay)
+            pendingAccounts: pendingAccounts, firstPassDay: completeFromDay, countedFrom: state.countFrom)
+    }
+
+    /// A day still to come is from when the clock was ahead: it is now, not then.
+    private static func takeBackDaysToCome(in state: inout FileCursorState, now: Date) {
+        let today = SuggestionRetention.utcDay(now)
+        if let day = state.firstPassDay, day > today { state.firstPassDay = today }
+        for (id, coverage) in state.accounts ?? [:] where (coverage.completeFromDay ?? today) > today {
+            state.accounts?[id]?.completeFromDay = nil
+        }
     }
 
     /// Records when each account's logs were read and returns the day the usage behind a spend
@@ -546,12 +670,17 @@ public final class SuggestionLogReader: @unchecked Sendable {
             if now.timeIntervalSince(coverage.lastSeenAt) > Self.maximumFileAge {
                 coverage.completeFromDay = nil
             }
-            coverage.lastSeenAt = now
+            // To the hour where a budget depends on it, else to the day: at every pass it alone would have the
+            // whole file written again.
+            let isPriority = priorityAccountRefs.contains(root.accountRef)
+            if abs(now.timeIntervalSince(coverage.lastSeenAt)) >= (isPriority ? 3_600 : 86_400) {
+                coverage.lastSeenAt = now
+            }
             if coverage.completeFromDay == nil, !pendingAccounts.contains(account) {
                 coverage.completeFromDay = today
             }
             accounts[id] = coverage
-            if priorityAccountRefs.contains(root.accountRef) {
+            if isPriority {
                 priorityDays.append(coverage.completeFromDay ?? today)
             }
         }
@@ -580,7 +709,22 @@ public final class SuggestionLogReader: @unchecked Sendable {
         case .timedOut, .unreadable: return .stalled
         case .data(let data):
             guard let state = try? JSONDecoder().decode(FileCursorState.self, from: data) else { return .unreadable }
+            savedCursors = data
             return .loaded(state)
+        }
+    }
+
+    /// When the learning data was last deleted (`SuggestionStateStore.flush`); nil if it never was, and now if the
+    /// file no longer says when. Throws when the read stalled: the next pass asks again.
+    private func deletedAt(now: Date) throws -> Date? {
+        var attributes = stat()
+        if lstat(deletedFile.path, &attributes) != 0, errno == ENOENT { return nil }
+        switch boundedReader.read(atPath: deletedFile.path, using: { path in
+            BoundedReader.readBounded(path, limit: 64, allowBinary: true)
+        }) {
+        case .timedOut: throw SwitcherError.io("read \(deletedFile.lastPathComponent)")
+        case .unreadable: return now
+        case .data(let data): return (try? JSONDecoder().decode(Date.self, from: data)) ?? now
         }
     }
 
@@ -588,10 +732,14 @@ public final class SuggestionLogReader: @unchecked Sendable {
         try cursorSaveFault?()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try fs.write(try encoder.encode(state), to: cursorFile)
+        let data = try encoder.encode(state)
+        guard data != savedCursors || !FileManager.default.fileExists(atPath: cursorFile.path) else { return }
+        try fs.write(data, to: cursorFile)
+        savedCursors = data
     }
 
-    private func eligibleFiles(roots: [SuggestionLogRoot], now: Date,
+    /// - Parameter ages: how long ago a log was last written to; less than nothing for one from the future.
+    private func eligibleFiles(roots: [SuggestionLogRoot], now: Date, ages: ClosedRange<TimeInterval> = 0...maximumFileAge,
                                priorityAccountRefs: Set<String>) -> [LogFile] {
         var files: [LogFile] = []
         var seen = Set<String>()
@@ -606,7 +754,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
                     let candidates = (try? FileManager.default.contentsOfDirectory(
                         at: project, includingPropertiesForKeys: nil)) ?? []
                     for candidate in candidates where candidate.lastPathComponent.hasSuffix(".jsonl") {
-                        add(candidate, root: root, now: now, seen: &seen, into: &files)
+                        guard add(candidate, root: root, now: now, ages: ages, seen: &seen, into: &files) else { continue }
+                        for helper in Self.helperLogs(of: candidate) {
+                            add(helper, root: root, helper: true, now: now, ages: ages, seen: &seen, into: &files)
+                        }
                     }
                 }
             case .codex:
@@ -624,18 +775,19 @@ public final class SuggestionLogReader: @unchecked Sendable {
                     }
                     let name = candidate.lastPathComponent
                     guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl") else { continue }
-                    add(candidate, root: root, now: now, seen: &seen, into: &files)
+                    add(candidate, root: root, now: now, ages: ages, seen: &seen, into: &files)
                 }
             default:
                 continue
             }
         }
-        // Accounts a spend estimate depends on first, then newest first, so a backlog is worked
-        // off where it matters most.
+        // Accounts a spend estimate depends on first, then what the person ran before what agents did (the
+        // Guide's line is about that), then newest first, so a backlog is worked off where it matters most.
         return files.sorted { lhs, rhs in
             let lhsPriority = priorityAccountRefs.contains(lhs.root.accountRef)
             let rhsPriority = priorityAccountRefs.contains(rhs.root.accountRef)
             if lhsPriority != rhsPriority { return lhsPriority }
+            if lhs.helper != rhs.helper { return rhs.helper }
             if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt > rhs.modifiedAt }
             return lhs.url.path == rhs.url.path
                 ? lhs.root.accountRef < rhs.root.accountRef
@@ -643,42 +795,69 @@ public final class SuggestionLogReader: @unchecked Sendable {
         }
     }
 
-    private func add(_ url: URL, root: SuggestionLogRoot, now: Date,
-                     seen: inout Set<String>, into files: inout [LogFile]) {
-        guard let info = Self.fileInfo(url) else { return }
-        let age = now.timeIntervalSince(info.modifiedAt)
-        guard age >= 0, age <= Self.maximumFileAge else { return }
-        let unique = "\(url.path)\u{0}\(root.provider.rawValue)\u{0}\(root.accountRef)"
-        guard seen.insert(unique).inserted else { return }
-        files.append(LogFile(url: url, root: root, modifiedAt: info.modifiedAt))
+    /// `<session>/subagents/agent-*.jsonl` and `<session>/subagents/workflows/<run>/agent-*.jsonl`.
+    /// Every folder on the way is looked at by itself: a link in its place is not followed.
+    private static func helperLogs(of session: URL) -> [URL] {
+        func contents(_ folder: URL) -> [URL] {
+            guard isDirectory(folder) else { return [] }
+            return (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        }
+        let own = session.deletingPathExtension()
+        let agents = own.appendingPathComponent("subagents", isDirectory: true)
+        guard isDirectory(own), isDirectory(agents) else { return [] }
+        let runs = contents(agents.appendingPathComponent("workflows", isDirectory: true))
+        return ([agents] + runs).flatMap(contents).filter {
+            $0.lastPathComponent.hasPrefix("agent-") && $0.lastPathComponent.hasSuffix(".jsonl")
+        }
     }
 
-    private func processClaude(_ data: Data, cursor: Cursor, accountRef: String,
+    @discardableResult
+    private func add(_ url: URL, root: SuggestionLogRoot, helper: Bool = false, now: Date, ages: ClosedRange<TimeInterval>,
+                     seen: inout Set<String>, into files: inout [LogFile]) -> Bool {
+        guard let info = Self.fileInfo(url) else { return false }
+        guard ages.contains(now.timeIntervalSince(info.modifiedAt)) else { return false }
+        let unique = "\(url.path)\u{0}\(root.provider.rawValue)\u{0}\(root.accountRef)"
+        guard seen.insert(unique).inserted else { return true }
+        files.append(LogFile(url: url, root: root, modifiedAt: info.modifiedAt, helper: helper))
+        return true
+    }
+
+    private func processClaude(_ data: Data, cursor: Cursor, accountRef: String, helper: Bool,
                                finalizePending: Bool) -> (Cursor, [ParsedUsage]) {
         let (lines, next) = completeLines(data, cursor: cursor)
         let decoder = JSONDecoder()
         var pending = cursor.claudePending
+        // A forked agent's log starts with a copy of the response that started it, up to the first line
+        // addressed to the agent. That one is the conversation's.
+        var forkHead = cursor.claudeForkHead ?? false
         var finalized: [ParsedUsage] = []
         var anonymous: [ParsedUsage] = []
 
         for line in lines {
-            guard let decoded = try? decoder.decode(ClaudeLine.self, from: line),
-                  decoded.type == "assistant",
-                  let message = decoded.message else { continue }
+            guard let decoded = try? decoder.decode(ClaudeLine.self, from: line) else { continue }
+            if decoded.type == "fork-context-ref" { forkHead = helper } else if decoded.type == "user" { forkHead = false }
+            guard decoded.type == "assistant", !forkHead, let message = decoded.message else { continue }
             let idHash = message.id.flatMap { nonEmpty($0) == nil ? nil : Self.sha256Hex($0) }
             if let idHash, let existingPending = pending, existingPending.idHash != idHash {
-                finalized.append(claudeUsage(from: existingPending, accountRef: accountRef))
+                finalized.append(claudeUsage(from: existingPending, accountRef: accountRef, helper: helper))
                 pending = nil
             }
             guard
                   let timestamp = decoded.timestamp,
                   let date = parseTimestamp(timestamp),
-                  let rawModel = nonEmpty(message.model),
+                  // Lines the tool writes itself (an error, an interruption) name no real model.
+                  let rawModel = nonEmpty(message.model), rawModel != "<synthetic>",
                   let usage = message.usage else { continue }
             let tokens = [usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens,
                           usage.cache_creation_input_tokens]
             guard tokens.contains(where: { $0 != nil }),
                   tokens.compactMap({ $0 }).allSatisfy({ $0 >= 0 }) else { continue }
+            if tokens.allSatisfy({ ($0 ?? 0) == 0 }) {
+                // A copy can have its numbers taken out. What the cache kept is still broken down beside them, or the
+                // response is right before it. Otherwise it is a service that reports no numbers.
+                let kept = usage.cache_creation.map { max($0.ephemeral_1h_input_tokens ?? 0, $0.ephemeral_5m_input_tokens ?? 0) }
+                if (kept ?? 0) > 0 || (pending != nil && pending?.idHash == idHash) { continue }
+            }
             let messageFields = PendingClaudeMessage(
                 idHash: idHash ?? "",
                 model: safeModel(rawModel),
@@ -688,24 +867,30 @@ public final class SuggestionLogReader: @unchecked Sendable {
                 inputTokens: usage.input_tokens ?? 0,
                 outputTokens: usage.output_tokens ?? 0,
                 cacheReadInputTokens: usage.cache_read_input_tokens ?? 0,
-                cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0)
+                cacheCreationInputTokens: usage.cache_creation_input_tokens ?? 0,
+                cacheCreation1hInputTokens: min(max(0, usage.cache_creation?.ephemeral_1h_input_tokens ?? 0),
+                                                usage.cache_creation_input_tokens ?? 0),
+                responseKey: message.id.flatMap(nonEmpty).map {
+                    SuggestionCountedResponses.key(messageID: $0, requestID: decoded.requestId)
+                })
             if idHash != nil {
                 pending = messageFields
             } else {
-                anonymous.append(claudeUsage(from: messageFields, accountRef: accountRef))
+                anonymous.append(claudeUsage(from: messageFields, accountRef: accountRef, helper: helper))
             }
         }
         if finalizePending, let pendingToFinalize = pending {
-            finalized.append(claudeUsage(from: pendingToFinalize, accountRef: accountRef))
+            finalized.append(claudeUsage(from: pendingToFinalize, accountRef: accountRef, helper: helper))
             pending = nil
         }
         var updated = next
         updated.claudePending = pending
+        updated.claudeForkHead = forkHead ? true : nil
         return (updated, anonymous + finalized)
     }
 
     private func claudeUsage(from pending: PendingClaudeMessage,
-                             accountRef: String) -> ParsedUsage {
+                             accountRef: String, helper: Bool) -> ParsedUsage {
         ParsedUsage(
             day: SuggestionRetention.utcDay(pending.timestamp), occurredAt: pending.timestamp, provider: .claude,
             accountRef: accountRef, model: pending.model, effort: pending.effort,
@@ -713,7 +898,9 @@ public final class SuggestionLogReader: @unchecked Sendable {
             cachedInputTokens: pending.cacheReadInputTokens,
             cachedCreationTokens: pending.cacheCreationInputTokens,
             outputTokens: pending.outputTokens, reasoningTokens: 0,
-            toolVersion: pending.toolVersion)
+            toolVersion: pending.toolVersion,
+            cachedCreation1hTokens: pending.cacheCreation1hInputTokens ?? 0,
+            helper: helper ? true : nil, responseKey: pending.responseKey)
     }
 
     private func accumulate(_ parsedUsage: ParsedUsage,
@@ -721,7 +908,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
         let key = UsageKey(day: parsedUsage.day, provider: parsedUsage.provider,
                            accountRef: parsedUsage.accountRef, model: parsedUsage.model,
                            effort: parsedUsage.effort, toolVersion: parsedUsage.toolVersion,
-                           subscription: parsedUsage.subscription)
+                           subscription: parsedUsage.subscription, helper: parsedUsage.helper)
         totals[key, default: Totals()].add(parsedUsage)
     }
 
@@ -960,14 +1147,25 @@ private final class SuggestionLogUsageStore {
         }
     }
 
-    /// Removes every stored usage file, current and archived.
-    func removeAll() {
+    /// Removes the stored usage files, current and archived: all of them, or those of the days before one.
+    func removeAll(before firstKept: String? = nil) {
         let archiveDirectory = directory.appendingPathComponent("archive", isDirectory: true)
         for folder in [directory, archiveDirectory] {
             let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            for file in files where Self.day(in: file.lastPathComponent) != nil {
+            for file in files {
+                guard let day = Self.day(in: file.lastPathComponent), firstKept.map({ day < $0 }) ?? true else { continue }
                 try? fs.remove(file)
             }
+        }
+    }
+
+    /// Whether there is no stored usage file, current or archived. A folder that cannot be looked at is not empty.
+    var isEmpty: Bool {
+        [directory, directory.appendingPathComponent("archive", isDirectory: true)].allSatisfy { folder in
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+                return !FileManager.default.fileExists(atPath: folder.path)
+            }
+            return !names.contains { Self.day(in: $0) != nil }
         }
     }
 
@@ -1015,7 +1213,8 @@ private final class SuggestionLogUsageStore {
                 if data[index] == 10 {
                     let range = start..<index
                     if range.count <= SuggestionStorage.maximumLineBytes,
-                       let record = try? decoder.decode(SuggestionLogUsage.self, from: Data(data[range])) {
+                       let record = try? decoder.decode(SuggestionLogUsage.self, from: Data(data[range])),
+                       !record.countedAgain {
                         records.append(record)
                     }
                     start = data.index(after: index)
@@ -1057,5 +1256,74 @@ private struct SuggestionLogReaderFileInfo {
               (attributes.st_mode & S_IFMT) == S_IFREG,
               attributes.st_size >= 0 else { return nil }
         return SuggestionLogReaderFileInfo(size: UInt64(attributes.st_size))
+    }
+}
+
+/// The responses already counted, as `seen-<day>.jsonl`: one short hash a line, no ID, dropped after
+/// 45 days. Without it a response copied into a resumed conversation's file is counted again.
+private final class SuggestionCountedResponses {
+    private static let retention: TimeInterval = 45 * 86_400
+    /// A file takes no more lines past a megabyte, so only one pass's worth can go over it.
+    private static let maximumFileBytes = 4 * SuggestionStorage.maximumJSONLBytes
+    private let directory: URL
+    private let fs: SafeFS
+    private let reader: BoundedReader
+    /// Tens of thousands on a busy Mac: as numbers they take a fifth of what the text would.
+    private var keys: Set<UInt64>?
+
+    init(directory: URL, fs: SafeFS, reader: BoundedReader) {
+        self.directory = directory
+        self.fs = fs
+        self.reader = reader
+    }
+
+    /// The first 64 bits of the SHA-256 of both IDs, written as 16 hex digits in the list.
+    static func key(messageID: String, requestID: String?) -> UInt64 {
+        SHA256.hash(data: Data("\(messageID)|\(requestID ?? "")".utf8)).prefix(8).reduce(0) { $0 << 8 | UInt64($1) }
+    }
+
+    /// Nil when the folder or a file that is there could not be read: counting without it would count twice.
+    func load() -> Set<UInt64>? {
+        if let keys { return keys }
+        guard let files = files() else { return nil }
+        var loaded = Set<UInt64>()
+        for (file, _) in files {
+            guard case let .data(data) = reader.read(atPath: file.path, using: {
+                BoundedReader.readBounded($0, limit: Self.maximumFileBytes, allowBinary: true)
+            }) else { return nil }
+            for line in data.split(separator: 10) where line.count == 18 {
+                if let key = UInt64(String(decoding: line.dropFirst().dropLast(), as: UTF8.self), radix: 16) {
+                    loaded.insert(key)
+                }
+            }
+        }
+        keys = loaded
+        return loaded
+    }
+
+    func append(_ new: [UInt64], now: Date) throws -> SuggestionStorage.Appended? {
+        try SuggestionStorage.appendLines(new.map { String(format: "%016llx", $0) }, component: "seen",
+                                          day: SuggestionRetention.utcDay(now), directory: directory, fs: fs)
+    }
+
+    func keep(_ all: Set<UInt64>) { keys = all }
+
+    func prune(now: Date) {
+        for (file, day) in files() ?? [] where SuggestionRetention.date(utcDay: day).map({
+            now.timeIntervalSince($0) > Self.retention }) ?? true { try? fs.remove(file) }
+    }
+
+    func removeAll() {
+        keys = nil
+        for (file, _) in files() ?? [] { try? fs.remove(file) }
+    }
+
+    private func files() -> [(URL, String)]? {
+        (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))?
+            .compactMap { file in
+                let name = file.lastPathComponent
+                guard name.hasPrefix("seen-"), name.hasSuffix(".jsonl") else { return nil }
+                return (file, String(name.dropFirst("seen-".count).prefix(10)))
+            }
     }
 }

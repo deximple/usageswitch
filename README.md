@@ -242,10 +242,10 @@ Forecasts are estimates from the readings already shown. The Guide only suggests
 
 <br>
 
-- **Reads:** your usage readings, plus model, effort, timestamp and token-count fields from local Claude Code and Codex session logs. Conversation content is never read.
+- **Reads:** your usage readings, plus the model, effort, timestamp and token-count fields and the message and request IDs in local Claude Code and Codex session logs. Conversation content is never read.
 - **Model data:** a fixed model catalog that ships inside the app. Nothing is downloaded at runtime.
-- **Keeps:** small local learning files keyed by salted account hashes — no names, emails or content. Raw files are archived after 14 days and deleted after 180 days.
-- **Delete:** **⚙︎ › Flush learning data** removes them now. Your mode and task settings stay.
+- **Keeps:** small local learning files keyed by salted account hashes — no names, emails or content. Raw files are archived after 14 days and deleted after 180 days. A short hash of each Claude response already counted stays for 45 days, so that a copy is not counted again.
+- **Delete:** **⚙︎ › Flush learning data** removes them now. Your mode and task settings stay. The API tab's spend estimate starts over: a prepaid balance has to be entered again, and what is left of a monthly quota shows from its next reset day.
 
 </details>
 
@@ -300,7 +300,7 @@ Everything lives in the **⚙︎** menu.
 | Usage Alerts · Warn when usage reaches | Sends a macOS notification when a limit passes 70 %, 80 % (default) or 90 % used. |
 | Show the Guide indicator | The dot next to **Guide** when a suggestion is ready. |
 | Usage Connections | Turns each optional tool on or off; a tool turned off leaves the usage list. Lists only tools found on this Mac. |
-| Flush learning data | Deletes the Guide's local learning files. |
+| Flush learning data | Deletes the Guide's local learning files. The API tab's spend estimate starts over. |
 | Show Data Folder in Finder | Opens `~/Library/Application Support/com.jaysong.usageswitch/`. |
 | Check for Updates… | Checks the update feed when the updater is enabled; otherwise opens the releases page in your browser. |
 

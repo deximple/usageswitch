@@ -322,7 +322,7 @@ extension Strings {
         .suggestionTaskReasoning: "추론 극대화",
         .suggestionQuietSignalSetting: "가이드 표시기 표시",
         .suggestionFlushTitle: "학습 데이터 삭제",
-        .suggestionFlushMessage: "기기에 저장된 제안 및 사용량 학습 데이터를 삭제할까요? 모드와 작업 선호도는 유지됩니다.",
+        .suggestionFlushMessage: "기기에 저장된 제안 및 사용량 학습 데이터를 삭제할까요? 모드와 작업 선호도는 유지됩니다. API 탭의 지출 추정은 처음부터 다시 시작합니다. 선불 잔액은 다시 입력해야 하고, 월간 한도의 남은 금액은 다음 재설정일부터 나옵니다.",
         .suggestionFlushConfirm: "삭제",
         .suggestionFlushFailure: "학습 데이터를 삭제하지 못했습니다.",
         .suggestionUrgentTitle: "긴급 모드를 사용할까요?",
