@@ -74,6 +74,17 @@ struct UsageReadMergeTests {
         #expect(display(out, 601) == .lastKnown && out.spokenState(now: at(601)) == .failed(.network))
     }
 
+    /// The file is written when the slowest tool has answered. The numbers may have stopped being current by then.
+    @Test func theSnapshotDoesNotCallOldNumbersARead() {
+        let out = merge(row(.failed(.network), 330), row(.ok, 0), 330)
+        func written(_ seconds: TimeInterval) -> UsageSnapshot.Account {
+            UsageSnapshot(usages: [out], generatedAt: at(seconds), showEmails: false).accounts[0]
+        }
+        #expect(written(600).state == "ok" && written(600).problem == nil)
+        #expect(written(601).state == "failed" && written(601).problem == "network")
+        #expect(written(601).readAt == at(0) && written(601).windows.map(\.usedPercent) == [40])
+    }
+
     @Test func aSecondFailureDoesNotShortenIt() {
         let one = merge(row(.failed(.network), 330), row(.ok, 0), 330)
         let two = merge(row(.failed(.timeout), 390), one, 390)

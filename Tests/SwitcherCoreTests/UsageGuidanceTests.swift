@@ -542,6 +542,32 @@ struct UsageAlertTests {
         #expect(round(own: 79, cli: 83, showing: cli, after: unseen.alerted).alerts.map(\.usage.id) == [cli])
     }
 
+    /// Limits of two accounts can reset at the same moment. The default CLI was warned about as one of them and is then
+    /// signed in as the other, near its limit too: that is warned about, once, though its own profile can't be read
+    /// just then. A read that could not say who the CLI is signed in as is not another account's.
+    @Test func aWarningIsForOneAccount() {
+        let cli = "claude:cli", own = "claude:app:b"
+        func reading(_ id: String, as account: String? = nil, state: UsageState = .ok) -> AccountUsage {
+            var usage = usage([window(10080, used: 90, resetsAt: future)], id: id, state: state)
+            usage.defaultCLIAccountID = account
+            return usage
+        }
+        func round(_ usages: [AccountUsage], _ standIns: [String: String] = [:], after alerted: [String: UsageAlerts.Mark])
+            -> (alerts: [UsageAlerts.Alert], alerted: [String: UsageAlerts.Mark]) {
+            UsageAlerts.update(usages: usages, threshold: 80, alerted: alerted, standIns: standIns, now: epoch)
+        }
+        let first = round([reading(cli, as: "a")], after: [:])
+        #expect(first.alerts.count == 1)
+        #expect(round([reading(cli, as: "a")], after: first.alerted).alerts.isEmpty)
+        #expect(round([reading(cli)], after: first.alerted).alerts.isEmpty)
+        let other = round([reading(cli, as: "b"), reading(own, state: .failed(.network))], [own: cli], after: first.alerted)
+        #expect(other.alerts.map(\.usage.id) == [cli])
+        let back = round([reading(cli, as: "b"), reading(own)], [cli: own], after: other.alerted)
+        #expect(back.alerts.isEmpty)
+        // Warned about on its own profile while the CLI read it too: the CLI's mark is that account's as well.
+        #expect(round([reading(cli, as: "a")], after: back.alerted).alerts.map(\.usage.id) == [cli])
+    }
+
     // MARK: - Audit A-07
 
     @Test func aFailedReadBetweenTwoReadingsDoesNotRearm() {
@@ -701,12 +727,13 @@ struct UsageAlertStoreTests {
     @Test func theFileHoldsOnlyOpaqueKeys() throws {
         let sb = try Sandbox(); defer { sb.remove() }
         let store = UsageAlertStore(env: sb.env, fs: sb.fs)
-        try store.save(UsageAlertState(threshold: 85, marks: ["codex:m-1a2b3c4d/weekly/": .init()]))
+        let mark = UsageAlerts.Mark(resetsAt: Date(timeIntervalSinceNow: 3600), account: "whose")
+        try store.save(UsageAlertState(threshold: 85, marks: ["codex:m-1a2b3c4d/weekly/": mark]))
         let text = String(decoding: try Data(contentsOf: sb.env.usageAlertsFile), as: UTF8.self)
         let object = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         #expect(Set(object.keys) == ["threshold", "marks"])
         #expect(!text.contains("@"))
-        #expect(!text.contains("label"))
+        #expect(!text.contains("label") && !text.contains("whose"))
     }
 }
 

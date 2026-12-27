@@ -18,7 +18,18 @@ public enum UsageAlerts {
     /// What a warned window looked like when the mark was taken.
     public struct Mark: Codable, Equatable, Sendable {
         public var resetsAt: Date?
-        public init(resetsAt: Date? = nil) { self.resetsAt = resetsAt }
+        /// The saved account the default CLI was signed in as when it read the limit; it can be another one by the
+        /// next read. In memory only: the file names no account but by its keys.
+        public var account: String?
+        public init(resetsAt: Date? = nil, account: String? = nil) { self.resetsAt = resetsAt; self.account = account }
+
+        private enum CodingKeys: String, CodingKey { case resetsAt }
+
+        /// Whether it still counts for `window` of `usage`. A mark or a reading without a reset names no other cycle.
+        fileprivate func holds(for window: UsageWindow, of usage: AccountUsage) -> Bool {
+            if let account, let current = usage.defaultCLIAccountID, account != current { return false }
+            return UsageCycle.sameReset(resetsAt, window.resetsAt) ?? true
+        }
     }
 
     public struct Alert: Equatable, Sendable {
@@ -59,10 +70,9 @@ public enum UsageAlerts {
             for window in usage.windows where !window.isStale(now: now) {
                 let key = UsagePriority.key(usage, window)
                 let stored = alerted[key]
-                // A mark or a reading without a reset names no other cycle, so the mark holds.
-                let sameCycle = stored.map { UsageCycle.sameReset($0.resetsAt, window.resetsAt) ?? true } ?? false
+                let sameCycle = stored?.holds(for: window, of: usage) ?? false
                 if UsageBarPalette.isAtWarningLine(usedPercent: window.usedPercent, warnAt: threshold) {
-                    next[key] = Mark(resetsAt: window.resetsAt)
+                    next[key] = Mark(resetsAt: window.resetsAt, account: usage.defaultCLIAccountID)
                     if !sameCycle {
                         alerts.append(Alert(key: key, usage: usage, window: window,
                                             emptied: UsageBarPalette.isUsedUp(usedPercent: window.usedPercent)))
@@ -76,8 +86,9 @@ public enum UsageAlerts {
             }
         }
         for (other, shown) in standIns {
+            let account = usages.first { $0.id == other }?.defaultCLIAccountID
             for (key, mark) in next where key.hasPrefix(shown + "/") {
-                next[other + key.dropFirst(shown.count)] = mark
+                next[other + key.dropFirst(shown.count)] = Mark(resetsAt: mark.resetsAt, account: account)
             }
         }
         return (alerts, next)

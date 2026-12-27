@@ -478,9 +478,8 @@ final class UsageModel: ObservableObject {
               let remaining = APIBudgetMath.budgetRemaining(
                   budget, vendor: vendor, estimate: apiUsageEstimates[vendor],
                   actual: apiActualSpends[vendor], now: now),
-              shownWindows.contains(where: {
-                  APIBudgetMath.showUsageListBalance(usedPercent: $0.usedPercent, remainingUSD: remaining)
-              }) else { return nil }
+              APIBudgetMath.showUsageListBalance(windows: shownWindows, remainingUSD: remaining, now: now)
+        else { return nil }
         return remaining
     }
 

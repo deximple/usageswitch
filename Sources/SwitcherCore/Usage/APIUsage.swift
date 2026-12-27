@@ -452,6 +452,13 @@ public enum APIBudgetMath {
             && remainingUSD.map { $0.isFinite && $0 > 0 } == true
     }
 
+    /// Beside a row that shows `windows`. One that has reset since it was read says nothing about what is left.
+    public static func showUsageListBalance(windows: [UsageWindow], remainingUSD: Double?, now: Date) -> Bool {
+        windows.contains {
+            !$0.isStale(now: now) && showUsageListBalance(usedPercent: $0.usedPercent, remainingUSD: remainingUSD)
+        }
+    }
+
     public static func showSubscriptionRoom(dailyRateUSD: Double?, medianDailyRateUSD: Double?,
                                             subscriptionWindows: [UsageWindow]) -> Bool {
         guard let dailyRateUSD, let medianDailyRateUSD,
