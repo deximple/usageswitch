@@ -322,7 +322,7 @@ extension Strings {
         .suggestionTaskReasoning: "Máximo razonamiento",
         .suggestionQuietSignalSetting: "Mostrar el indicador de Guía",
         .suggestionFlushTitle: "Borrar datos de aprendizaje",
-        .suggestionFlushMessage: "¿Eliminar los datos locales de sugerencias y aprendizaje del uso? Se conservarán las preferencias de modo y tarea.",
+        .suggestionFlushMessage: "¿Eliminar los datos locales de sugerencias y aprendizaje del uso? Se conservarán las preferencias de modo y tarea. La estimación de gasto de la pestaña API empieza de nuevo: hay que volver a introducir el saldo prepago, y lo que queda de una cuota mensual se muestra desde su próximo día de reinicio.",
         .suggestionFlushConfirm: "Borrar",
         .suggestionFlushFailure: "No se pudieron eliminar los datos de aprendizaje.",
         .suggestionUrgentTitle: "¿Usar el modo urgente?",

@@ -322,7 +322,7 @@ extension Strings {
         .suggestionTaskReasoning: "推論を最大限に",
         .suggestionQuietSignalSetting: "ガイドのインジケーターを表示",
         .suggestionFlushTitle: "学習データを消去",
-        .suggestionFlushMessage: "このデバイスに保存された提案と使用量の学習データを削除しますか？モードとタスクの設定は保持されます。",
+        .suggestionFlushMessage: "このデバイスに保存された提案と使用量の学習データを削除しますか？モードとタスクの設定は保持されます。API タブの支出推定は最初からやり直しになります。プリペイド残高は入力し直す必要があり、月間上限の残額は次のリセット日から表示されます。",
         .suggestionFlushConfirm: "消去",
         .suggestionFlushFailure: "学習データを削除できませんでした。",
         .suggestionUrgentTitle: "緊急モードを使いますか？",

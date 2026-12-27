@@ -97,7 +97,7 @@ struct SuggestionLogReaderTests {
         #expect(!cursorText.contains(file.path))
         let cursorObject = try #require(JSONSerialization.jsonObject(with: Data(cursorText.utf8))
             as? [String: Any])
-        #expect(Set(cursorObject.keys) == ["accounts", "cursors", "firstPassDay"])
+        #expect(Set(cursorObject.keys) == ["accounts", "cursors", "firstPassDay", "version"])
         // Accounts are kept only under the salted key the usage records use.
         let accountKeys = try #require((cursorObject["accounts"] as? [String: Any])?.keys)
         #expect(accountKeys.map { $0 } == ["claude:" + (try #require(logReader.accountRefKey(for: "jay.song@example.com")))])

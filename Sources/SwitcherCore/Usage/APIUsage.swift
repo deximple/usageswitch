@@ -170,11 +170,14 @@ public struct APIUsageEstimate: Equatable, Sendable {
     public let isEstimable: Bool
     /// The first UTC day the stored usage is complete from, when known.
     public let coverageStartDay: String?
+    /// When the learning data was last deleted; nothing older is in the figures.
+    public let countedFrom: Date?
 
     public init(hasAPIKeyAccounts: Bool, spendIsComplete: Bool, spendLast7DaysUSD: Double?,
                 dailyRateUSD: Double?, medianDailyRate14DaysUSD: Double?,
                 dailySpend: [APIDailySpend], isReadingLogs: Bool = false,
-                isEstimable: Bool = true, coverageStartDay: String? = nil) {
+                isEstimable: Bool = true, coverageStartDay: String? = nil, countedFrom: Date? = nil) {
+        self.countedFrom = countedFrom
         self.isReadingLogs = isReadingLogs
         self.isEstimable = isEstimable
         self.coverageStartDay = coverageStartDay
@@ -193,10 +196,14 @@ public enum APIUsageEstimator {
     ///     them gets no spend figures: a partial sum would look like a complete one.
     ///   - coverageStartDay: the first day the stored usage is complete from, passed through for
     ///     `APIBudgetMath.remaining`.
+    ///   - countedFrom: when the learning data was deleted, passed through too. While that lies inside the
+    ///     last 7 or 14 days, the total or the median of those days is nil (a partial one would look
+    ///     complete), and the daily rate is over the time since, nil until that is a day.
     public static func estimate(records: [SuggestionLogUsage], apiKeyAccounts: Set<APIKeyAccountKey>,
                                 catalog: SuggestionCatalog, now: Date,
                                 incompleteAccounts: Set<APIKeyAccountKey> = [],
-                                coverageStartDay: String? = nil) -> [APIVendor: APIUsageEstimate] {
+                                coverageStartDay: String? = nil,
+                                countedFrom: Date? = nil) -> [APIVendor: APIUsageEstimate] {
         let today = SuggestionRetention.utcDay(now)
         let calendar = utcCalendar
         let startOfToday = calendar.startOfDay(for: now)
@@ -204,6 +211,7 @@ public enum APIUsageEstimator {
         let firstBudget = calendar.date(byAdding: .day, value: -34, to: startOfToday) ?? now
         let firstRecentDay = SuggestionRetention.utcDay(firstRecent)
         let firstBudgetDay = SuggestionRetention.utcDay(firstBudget)
+        let deletedOn = countedFrom.map(SuggestionRetention.utcDay) ?? ""
         var result: [APIVendor: APIUsageEstimate] = [:]
 
         for vendor in APIVendor.allCases {
@@ -246,20 +254,35 @@ public enum APIUsageEstimator {
             // seven days count: an account that rested for weeks is not a new one. The log coverage
             // can't stand in for the first day — it starts 13 days behind the first pass, always
             // before the window.
-            let coveredDays = usedBeforeWindow
-                ? 7 : days.prefix(7).lastIndex { daily[$0] != nil }.map { $0 + 1 } ?? 7
+            var coveredDays = Double(usedBeforeWindow
+                ? 7 : days.prefix(7).lastIndex { daily[$0] != nil }.map { $0 + 1 } ?? 7)
+            // A deletion inside those seven days hides whether it was in use before; it is taken to have
+            // been, and the time since is all there is to go by.
+            if let countedFrom, deletedOn >= firstSeven {
+                coveredDays = now.timeIntervalSince(countedFrom) / 86_400
+            }
             result[vendor] = APIUsageEstimate(
                 hasAPIKeyAccounts: !accounts.isEmpty,
                 spendIsComplete: !unknownBudgetPrice,
-                spendLast7DaysUSD: sevenDayValue,
-                dailyRateUSD: sevenDayValue.map { $0 / Double(coveredDays) },
-                medianDailyRate14DaysUSD: unknownRecentPrice ? nil : median,
+                spendLast7DaysUSD: deletedOn >= firstSeven ? nil : sevenDayValue,
+                dailyRateUSD: coveredDays < 1 ? nil : sevenDayValue.map { $0 / coveredDays },
+                medianDailyRate14DaysUSD: unknownRecentPrice || deletedOn >= firstRecentDay ? nil : median,
                 dailySpend: unknownBudgetPrice ? [] : daily.keys.sorted()
                     .map { APIDailySpend(day: $0, amountUSD: daily[$0] ?? 0) },
                 isReadingLogs: isReadingLogs, isEstimable: vendor.hasLogReader,
-                coverageStartDay: coverageStartDay)
+                coverageStartDay: coverageStartDay, countedFrom: countedFrom)
         }
         return result
+    }
+
+    /// The estimate after one pass over the logs, which knows what of it is unread and from when it counts.
+    public static func estimate(records: [SuggestionLogUsage], apiKeyAccounts: Set<APIKeyAccountKey>,
+                                catalog: SuggestionCatalog, now: Date,
+                                pass: SuggestionLogPass) -> [APIVendor: APIUsageEstimate] {
+        estimate(records: records, apiKeyAccounts: apiKeyAccounts, catalog: catalog, now: now,
+                 incompleteAccounts: pass.failed ? apiKeyAccounts : pass.pendingAccounts,
+                 coverageStartDay: SuggestionLogPass.coverageStartDay(firstPassDay: pass.firstPassDay),
+                 countedFrom: pass.countedFrom)
     }
 
     private struct HistoricalModelPrice {
@@ -294,8 +317,10 @@ public enum APIUsageEstimator {
         } else {
             inputBase = record.inputTokens
         }
-        let (input, overflow) = inputBase.addingReportingOverflow(cachedCreation)
-        guard !overflow else { return nil }
+        let hour = record.cachedCreation1hTokens ?? 0
+        guard (0...cachedCreation).contains(hour) else { return nil }
+        // Writing to the cache costs more than plain input: 1.25 times for five minutes, twice for an hour.
+        let input = Double(inputBase) + Double(cachedCreation - hour) * 1.25 + Double(hour) * 2
         if input == 0 && cached == 0 && output == 0 { return 0 }
         let inputPrice: Double?
         let cachedReadPrice: Double?
@@ -317,7 +342,7 @@ public enum APIUsageEstimator {
         guard (input == 0 || inputPrice != nil),
               (cached == 0 || cachedReadPrice != nil),
               (output == 0 || outputPrice != nil) else { return nil }
-        let inputCost: Double = Double(input) * (inputPrice ?? 0) / 1_000_000
+        let inputCost: Double = input * (inputPrice ?? 0) / 1_000_000
         let cachedCost: Double = Double(cached) * (cachedReadPrice ?? 0) / 1_000_000
         let outputCost: Double = Double(output) * (outputPrice ?? 0) / 1_000_000
         let amount: Double = inputCost + cachedCost + outputCost
@@ -337,31 +362,36 @@ public enum APIBudgetMath {
         SuggestionRetention.utcDay(date)
     }
 
-    /// - Parameter coverageStartDay: the first day `spending` is complete from. A budget that
-    ///   started before it cannot be worked out, so the answer is nil.
+    /// - Parameters:
+    ///   - coverageStartDay: the first day `spending` is complete from. A budget that started before it
+    ///     cannot be worked out, so the answer is nil.
+    ///   - countedFrom: when the learning data was deleted; the same goes for a budget from before that. One
+    ///     entered later that day can be: its baseline is what was counted by then.
     public static func remaining(_ budget: APIBudget, spending: [APIDailySpend], now: Date,
-                                 coverageStartDay: String? = nil) -> Double? {
+                                 coverageStartDay: String? = nil, countedFrom: Date? = nil) -> Double? {
         let amount = budget.amountUSD
         guard amount.isFinite, amount >= 0,
               spending.allSatisfy({ $0.amountUSD.isFinite && $0.amountUSD >= 0 }) else { return nil }
-        let firstDay: String
+        let start: Date
         let baselineDay: String?
         let baselineAmount: Double
         switch budget {
         case .balance(_, let asOf, let asOfDaySpentUSD):
             guard asOf <= now, asOfDaySpentUSD.isFinite, asOfDaySpentUSD >= 0 else { return nil }
-            firstDay = SuggestionRetention.utcDay(asOf)
+            start = asOf
             let earliest = SuggestionRetention.utcDay(now.addingTimeInterval(-34 * 86_400))
-            guard firstDay >= earliest else { return nil }
-            baselineDay = firstDay
+            guard SuggestionRetention.utcDay(asOf) >= earliest else { return nil }
+            baselineDay = SuggestionRetention.utcDay(asOf)
             baselineAmount = asOfDaySpentUSD
         case .quota(_, let resetDay):
-            guard let start = monthlyCycleStart(resetDayOfMonth: resetDay, now: now) else { return nil }
-            firstDay = SuggestionRetention.utcDay(start)
+            guard let cycle = monthlyCycleStart(resetDayOfMonth: resetDay, now: now) else { return nil }
+            start = cycle
             baselineDay = nil
             baselineAmount = 0
         }
+        let firstDay = SuggestionRetention.utcDay(start)
         if let coverageStartDay, coverageStartDay > firstDay { return nil }
+        if let countedFrom, countedFrom > start { return nil }
         let today = SuggestionRetention.utcDay(now)
         let used = spending.filter { $0.day >= firstDay && $0.day <= today }
             .reduce(0.0) { total, daily in
@@ -372,6 +402,13 @@ public enum APIBudgetMath {
             }
         guard used.isFinite else { return nil }
         return max(0, amount - used)
+    }
+
+    /// The same by an estimate from the local logs; nil while it is not complete.
+    public static func remaining(_ budget: APIBudget, estimate: APIUsageEstimate?, now: Date) -> Double? {
+        guard let estimate, estimate.hasAPIKeyAccounts, estimate.spendIsComplete else { return nil }
+        return remaining(budget, spending: estimate.dailySpend, now: now,
+                         coverageStartDay: estimate.coverageStartDay, countedFrom: estimate.countedFrom)
     }
 
     /// A budget against the month's actual spend from a billing read. Only a monthly quota that
@@ -435,9 +472,7 @@ public enum APIBudgetMath {
                                        actual: APICostReadState?, now: Date) -> Double? {
         switch vendor.budgetBasis {
         case .localLogs:
-            guard let estimate, estimate.hasAPIKeyAccounts, estimate.spendIsComplete else { return nil }
-            return remaining(budget, spending: estimate.dailySpend, now: now,
-                             coverageStartDay: estimate.coverageStartDay)
+            return remaining(budget, estimate: estimate, now: now)
         case .actualSpend:
             guard case .ok(let spend) = actual,
                   case .remaining(let left) = actualRemaining(budget, spend: spend, now: now) else { return nil }

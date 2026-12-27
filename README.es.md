@@ -241,10 +241,10 @@ Las previsiones son estimaciones a partir de las lecturas que ya se muestran. La
 
 <br>
 
-- **Lee:** sus lecturas de uso, más los campos de modelo, esfuerzo, marca de tiempo y recuento de tokens de los registros de sesión locales de Claude Code y Codex. El contenido de las conversaciones nunca se lee.
+- **Lee:** sus lecturas de uso, más los campos de modelo, esfuerzo, marca de tiempo y recuento de tokens y los ID de mensaje y de solicitud de los registros de sesión locales de Claude Code y Codex. El contenido de las conversaciones nunca se lee.
 - **Datos de modelos:** un catálogo fijo de modelos que viene dentro de la app. Nada se descarga en ejecución.
-- **Guarda:** pequeños archivos locales de aprendizaje indexados por hashes de cuenta con sal — sin nombres, correos ni contenido. Los archivos en crudo se archivan a los 14 días y se eliminan a los 180.
-- **Borrar:** **⚙︎ › Borrar datos de aprendizaje** los elimina ahora. Sus ajustes de modo y tarea se conservan.
+- **Guarda:** pequeños archivos locales de aprendizaje indexados por hashes de cuenta con sal — sin nombres, correos ni contenido. Los archivos en crudo se archivan a los 14 días y se eliminan a los 180. De cada respuesta de Claude ya contada queda durante 45 días un hash corto, para no volver a contar una copia.
+- **Borrar:** **⚙︎ › Borrar datos de aprendizaje** los elimina ahora. Sus ajustes de modo y tarea se conservan. La estimación de gasto de la pestaña API empieza de nuevo: hay que volver a introducir el saldo prepago, y lo que queda de una cuota mensual se muestra desde su próximo día de reinicio.
 
 </details>
 
@@ -299,7 +299,7 @@ Todo está en el menú **⚙︎**.
 | Alertas de uso · Avisar al porcentaje usado | Envía una notificación de macOS cuando un límite supera el 70%, 80% (por defecto) o 90% usado. |
 | Mostrar el indicador de Guía | El punto junto a **Guía** cuando hay una sugerencia lista. |
 | Conexiones de uso | Enciende o apaga cada herramienta opcional; una herramienta apagada sale de la lista de uso. Solo lista herramientas encontradas en este Mac. |
-| Borrar datos de aprendizaje | Elimina los archivos locales de aprendizaje de la Guía. |
+| Borrar datos de aprendizaje | Elimina los archivos locales de aprendizaje de la Guía. La estimación de gasto de la pestaña API empieza de nuevo. |
 | Mostrar la carpeta de datos en el Finder | Abre `~/Library/Application Support/com.jaysong.usageswitch/`. |
 | Buscar actualizaciones… | Busca en el canal de actualizaciones cuando el actualizador está activado; si no, abre la página de versiones en su navegador. |
 

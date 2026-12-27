@@ -322,7 +322,7 @@ extension Strings {
         .suggestionTaskReasoning: "最大化推理",
         .suggestionQuietSignalSetting: "显示指南指示点",
         .suggestionFlushTitle: "清除学习数据",
-        .suggestionFlushMessage: "删除本地保存的建议和用量学习数据？模式和任务偏好会保留。",
+        .suggestionFlushMessage: "删除本地保存的建议和用量学习数据？模式和任务偏好会保留。API 标签页的支出估算会重新开始：预付余额需要重新输入，每月额度的剩余金额从下一个重置日期起显示。",
         .suggestionFlushConfirm: "清除",
         .suggestionFlushFailure: "无法删除学习数据。",
         .suggestionUrgentTitle: "使用紧急模式？",
