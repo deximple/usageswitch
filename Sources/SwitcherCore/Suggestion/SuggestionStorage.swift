@@ -41,7 +41,15 @@ public final class SuggestionAccountReference: @unchecked Sendable {
     private func loadOrCreateSalt() -> Data? {
         Self.saltLock.lock()
         defer { Self.saltLock.unlock() }
-        if let cachedSalt { return cachedSalt }
+        if let cachedSalt {
+            // It can go with its folder while the app runs. Not written again, the next start would make another, and
+            // the accounts in what is counted from here on would be nobody's.
+            if access(saltFile.path, F_OK) != 0, errno == ENOENT {
+                try? fs.createDirectory(directory)
+                try? fs.write(cachedSalt, to: saltFile)
+            }
+            return cachedSalt
+        }
         do { try fs.createDirectory(directory) } catch { return nil }
 
         var attributes = stat()

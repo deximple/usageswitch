@@ -410,9 +410,6 @@ final class UsageModel: ObservableObject {
         suggestionLogHints = [:]
         apiUsageEstimates = [:]
         readings.forgetPace()
-        // The tools' own logs still hold the last two weeks: nothing from before now is counted again.
-        let env = SwitcherEnvironment.live()
-        try SuggestionLogReader(env: env, fs: SafeFS(env: env), catalog: nil).startOver()
     }
 
     /// `.live()` resolves installed apps via file lookups — build it once, not per call.

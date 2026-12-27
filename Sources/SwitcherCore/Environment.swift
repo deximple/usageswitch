@@ -101,6 +101,8 @@ public struct SwitcherEnvironment: Sendable {
     /// Last usage read, for `--cli usage` — percentages and reset times only.
     public var usageSnapshotFile: URL { storeDir.appendingPathComponent("usage-snapshot.json") }
     public var usageAlertsFile: URL { storeDir.appendingPathComponent("usage-alerts.json") }
+    /// When the learning data was last deleted. Not in `suggestion/`: the deletion takes that folder with it.
+    public var learningDeletedFile: URL { storeDir.appendingPathComponent("learning-deleted.json") }
 
     // Codex: each account has its own Codex home; the standard one is ~/.codex.
     public var codexStandardHome: URL { home.appendingPathComponent(".codex", isDirectory: true) }

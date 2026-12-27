@@ -38,6 +38,12 @@ struct SuggestionLogCountingTests {
             try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: url.path)
         }
 
+        /// What **Flush learning data** does.
+        func delete(_ reader: SuggestionLogReader, at time: Date) throws {
+            try SuggestionStateStore(env: env, fs: SafeFS(env: env)).flush(now: time)
+            reader.reset()
+        }
+
         func countedLists() -> [String] {
             ((try? FileManager.default.contentsOfDirectory(atPath: store.path)) ?? []).filter { $0.hasPrefix("seen-") }
         }
@@ -46,6 +52,7 @@ struct SuggestionLogCountingTests {
         func makeOld() throws {
             var state = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: cursors)) as? [String: Any])
             state["version"] = nil
+            state["countFrom"] = nil
             try JSONSerialization.data(withJSONObject: state).write(to: cursors)
             for name in countedLists() { try FileManager.default.removeItem(at: store.appendingPathComponent(name)) }
             for name in try FileManager.default.contentsOfDirectory(atPath: store.path) where name.hasPrefix("log-usage-") {
@@ -452,11 +459,13 @@ struct SuggestionLogCountingTests {
     @Test(arguments: [false, true])
     func aFailedCursorSaveForgetsWhatItCounted(restarted: Bool) throws {
         try with { place in
-            try place.write([response("a", 10), response("b", 20)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
-            let failing = place.reader()
+            let log = "config/projects/p/s.jsonl", failing = place.reader()
+            try place.write([response("a", 10)], to: log, modifiedAt: now - 8000)
+            _ = failing.read(roots: [place.claude], now: now)
+            try place.write([response("a", 10), response("b", 20)], to: log, modifiedAt: now - 8000)
             failing.cursorSaveFault = { throw SwitcherError.io("injected") }
             #expect(failing.read(roots: [place.claude], now: now).failed)
-            #expect(counted(failing) == [0, 0])
+            #expect(counted(failing) == [1, 10])
             failing.cursorSaveFault = nil
             let reader = restarted ? place.reader() : failing
             _ = reader.read(roots: [place.claude], now: now)
@@ -464,16 +473,13 @@ struct SuggestionLogCountingTests {
         }
     }
 
-    /// `reset` is for a folder that was emptied: nothing remembered from before it may stand in the way, though
-    /// starting over has written a cursor file again.
+    /// `reset` is for a folder that was emptied: nothing remembered from before it may stand in the way.
     @Test func aReaderThatWasResetRemembersNoResponse() throws {
         try with { place in
             try place.write([response("a", 10), response("b", 20)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
             let reader = place.reader()
             _ = reader.read(roots: [place.claude], now: now)
-            try SuggestionStateStore(env: place.env, fs: SafeFS(env: place.env)).flush()
-            reader.reset()
-            try place.reader().startOver(now: now - 10_000)
+            try place.delete(reader, at: now - 10_000)
             _ = reader.read(roots: [place.claude], now: now)
             #expect(counted(reader) == [2, 30])
         }
@@ -486,9 +492,7 @@ struct SuggestionLogCountingTests {
             let reader = place.reader()
             _ = reader.read(roots: [place.claude], now: now)
             #expect(counted(reader) == [2, 30])
-            try SuggestionStateStore(env: place.env, fs: SafeFS(env: place.env)).flush()
-            reader.reset()
-            try reader.startOver(now: now)
+            try place.delete(reader, at: now)
 
             let next = place.reader()
             let pass = next.read(roots: [place.claude], now: now + 300)
@@ -502,13 +506,185 @@ struct SuggestionLogCountingTests {
         }
     }
 
+    /// How far each log was read can be lost, and 2.6.x writes it without the time of the deletion. What was deleted
+    /// stays so all the same.
+    @Test(arguments: ["broken", "gone", "2.6.x"])
+    func deletedUsageStaysDeletedWhenItsFileIsLost(how: String) throws {
+        try with { place in
+            let log = "config/projects/p/s.jsonl", rollout = "codex/sessions/2027/01/rollout-1.jsonl"
+            let before = [response("a", 10), response("b", 20)], roots = [place.claude, place.codex]
+            try place.write(before, to: log, modifiedAt: now - 8000)
+            try place.write(turn(500), to: rollout, modifiedAt: now - 8000)
+            let reader = place.reader()
+            _ = reader.read(roots: roots, now: now)
+            try place.delete(reader, at: now)
+            try place.write(before + [response("c", 5, at: 60)], to: log, modifiedAt: now + 100)
+            try place.write(turn(500) + turn(7, at: 60), to: rollout, modifiedAt: now + 100)
+            _ = reader.read(roots: roots, now: now + 1000)
+            #expect(counted(reader, after: 1000) == [1, 5] && counted(reader, .codex, after: 1000) == [1, 7])
+            switch how {
+            case "broken": try Data("{".utf8).write(to: place.cursors)
+            case "gone": try FileManager.default.removeItem(at: place.store)
+            default: try place.makeOld()
+            }
+            let next = place.reader()
+            // The first read after it only sets a broken file aside.
+            _ = next.read(roots: roots, now: now + 1300)
+            let pass = next.read(roots: roots, now: now + 1600)
+            #expect(counted(next, after: 1600) == [1, 5] && counted(next, .codex, after: 1600) == [1, 7])
+            #expect(pass.countedFrom == now && !pass.failed)
+        }
+    }
+
+    /// The app stopped halfway: with the totals still there, or as soon as the folder was gone. Nothing from before
+    /// is counted when it is started again.
+    @Test func aDeletionCutShortIsStillOne() throws {
+        try with { place in
+            let roots = [place.claude, place.codex]
+            try place.write([response("a", 10)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
+            try place.write(turn(500), to: "codex/sessions/2027/01/rollout-1.jsonl", modifiedAt: now - 8000)
+            _ = place.reader().read(roots: roots, now: now)
+            let left = LockedBox<[Int]>([]), atStart = LockedBox<[Int64]>([])
+            let fs = SafeFS(env: place.env, afterOperation: { operation in
+                guard operation.hasPrefix("remove ") else { return }
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: place.store.path)) ?? []
+                left.set(left.get() + [names.count { $0.hasPrefix("log-usage-") }])
+                let started = place.reader()
+                _ = started.read(roots: roots, now: now + 300)
+                atStart.set(atStart.get() + counted(started, after: 300) + counted(started, .codex, after: 300))
+            })
+            try SuggestionStateStore(env: place.env, fs: fs).flush(now: now)
+            #expect(left.get() == [1, 0])
+            #expect(atStart.get() == Array(repeating: 0, count: 8))
+        }
+    }
+
+    /// 2.6.x does not know of the deletion, and counts what is in the logs from before it. Back in this version, that
+    /// goes again, and what is from after it stays.
+    @Test func whatTheLastVersionBroughtBackGoesAgain() throws {
+        try with { place in
+            let rollout = "codex/sessions/2027/01/rollout-1.jsonl", roots = [place.claude, place.codex]
+            let days: TimeInterval = 86_400, note = place.env.learningDeletedFile, aside = note.appendingPathExtension("aside")
+            try place.write([response("a", 10, at: -3 * days)], to: "config/projects/p/s.jsonl", modifiedAt: now - 3 * days)
+            try place.write(turn(500, at: -3 * days) + turn(7, at: 3600 - 2 * days), to: rollout, modifiedAt: now - days)
+            try place.delete(place.reader(), at: now - 2 * days)
+            try FileManager.default.moveItem(at: note, to: aside)
+            let last = place.reader()
+            _ = last.read(roots: roots, now: now)
+            #expect(counted(last) == [1, 10] && counted(last, .codex) == [2, 507])
+            try FileManager.default.moveItem(at: aside, to: note)
+            try place.makeOld()
+            let reader = place.reader()
+            #expect(reader.read(roots: roots, now: now + 300).countedFrom == now - 2 * days)
+            #expect(counted(reader) == [0, 0] && counted(reader, .codex) == [1, 7])
+        }
+    }
+
+    /// The folder could not be removed, which is said: everything is still there, and the totals go back as far as
+    /// before.
+    @Test func aDeletionThatRemovedNothingWasNone() throws {
+        try with { place in
+            try place.write([response("a", 10)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
+            let reader = place.reader()
+            _ = reader.read(roots: [place.claude], now: now)
+            try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: place.store.path)
+            #expect(throws: (any Error).self) { try place.delete(reader, at: now + 60) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: place.store.path)
+            #expect(FileManager.default.fileExists(atPath: place.env.learningDeletedFile.path))
+            #expect(reader.read(roots: [place.claude], now: now + 120).countedFrom == nil)
+            #expect(counted(reader, after: 120) == [1, 10])
+        }
+    }
+
+    /// Its file no longer says when the deletion was, or can't be read this time. There was one: nothing from before is
+    /// counted meanwhile.
+    @Test(arguments: ["?", String(repeating: "?", count: 100)])
+    func aDeletionAtAnUnknownTimeIsStillOne(written: String) throws {
+        try with { place in
+            let log = "config/projects/p/s.jsonl", before = [response("a", 10)]
+            try place.write(before, to: log, modifiedAt: now - 8000)
+            let reader = place.reader()
+            try place.delete(reader, at: now)
+            let stalled = SuggestionLogReader(env: place.env, fs: SafeFS(env: place.env), catalog: nil,
+                                              reader: BoundedReader(timeout: 0))
+            #expect(stalled.read(roots: [place.claude], now: now + 60).failed)
+            #expect(!FileManager.default.fileExists(atPath: place.cursors.path))
+            try Data(written.utf8).write(to: place.env.learningDeletedFile)
+            let pass = reader.read(roots: [place.claude], now: now + 300)
+            #expect(counted(reader, after: 300) == [0, 0] && pass.countedFrom == now + 300)
+            try place.write(before + [response("b", 5, at: 400)], to: log, modifiedAt: now + 500)
+            _ = reader.read(roots: [place.claude], now: now + 1500)
+            #expect(counted(reader, after: 1500) == [1, 5])
+        }
+    }
+
+    /// The clock was set back an hour after the deletion and goes on from there. What was deleted is not counted when
+    /// the clock comes by its time again; what is written meanwhile is, in a log from before too.
+    @Test func aClockSetBackBringsNothingBack() throws {
+        try with { place in
+            let project = "config/projects/p/", rollout = "codex/sessions/2027/01/rollout-1.jsonl"
+            let deleted = [response("a", 20, at: -1900)], roots = [place.claude, place.codex]
+            try place.write([response("old", 10, at: -7200)], to: project + "old.jsonl", modifiedAt: now - 7200)
+            try place.write(deleted, to: project + "s.jsonl", modifiedAt: now - 1800)
+            try place.write(turn(500, at: -1900), to: rollout, modifiedAt: now - 1800)
+            let reader = place.reader()
+            _ = reader.read(roots: roots, now: now)
+            try place.delete(reader, at: now)
+            _ = reader.read(roots: roots, now: now + 60)
+            _ = reader.read(roots: roots, now: now - 3600)
+            try place.write([response("n", 5, at: -3000)], to: project + "new.jsonl", modifiedAt: now - 2900)
+            _ = reader.read(roots: roots, now: now - 900)
+            #expect(counted(reader) == [1, 5] && counted(reader, .codex) == [0, 0])
+            try place.write(deleted + [response("b", 40, at: -800)], to: project + "s.jsonl", modifiedAt: now - 700)
+            try place.write(turn(500, at: -1900) + turn(7, at: -800), to: rollout, modifiedAt: now - 700)
+            _ = reader.read(roots: roots, now: now + 1000)
+            #expect(counted(reader, after: 1000) == [2, 45] && counted(reader, .codex, after: 1000) == [1, 7])
+        }
+    }
+
+    /// The conversation went on after the deletion, the agents it had started did not. Their logs are not the ones a
+    /// clock set back would look at, and stay deleted all the same.
+    @Test func aClockSetBackBringsNoAgentBack() throws {
+        try with { place in
+            let project = "config/projects/p/", before = [response("a", 20, at: -1900)]
+            try place.write([response("old", 10, at: -7200)], to: project + "old.jsonl", modifiedAt: now - 7200)
+            try place.write(before, to: project + "s.jsonl", modifiedAt: now - 1800)
+            try place.write([response("e", 80, at: -1850)], to: project + "s/subagents/agent-1.jsonl", modifiedAt: now - 1800)
+            let reader = place.reader()
+            _ = reader.read(roots: [place.claude], now: now)
+            try place.delete(reader, at: now)
+            try place.write(before + [response("b", 5, at: 30)], to: project + "s.jsonl", modifiedAt: now + 40)
+            for seconds in [60.0, -3600, 100] { _ = reader.read(roots: [place.claude], now: now + seconds) }
+            _ = reader.read(roots: [place.claude], now: now + 1000)
+            #expect(counted(reader, after: 1000) == [1, 5])
+        }
+    }
+
+    /// Every agent has a log of its own, so there can be tens of thousands in 45 days. How far each was read is read
+    /// back at that size, not taken for a broken file.
+    @Test func theFileOfVeryManyLogsIsReadBack() throws {
+        try with { place in
+            try place.write([response("a", 10)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
+            _ = place.reader().read(roots: [place.claude], now: now)
+            var state = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: place.cursors)) as? [String: Any])
+            var cursors = try #require(state["cursors"] as? [String: Any])
+            let one = try #require(cursors.values.first)
+            for index in 0..<40_000 { cursors[String(format: "%064x", index)] = one }
+            state["cursors"] = cursors
+            try JSONSerialization.data(withJSONObject: state).write(to: place.cursors)
+            let reader = place.reader()
+            #expect(!reader.read(roots: [place.claude], now: now + 300).failed)
+            #expect(counted(reader, after: 300) == [1, 10])
+        }
+    }
+
     /// The clock was a year ahead for a read, and for a deletion before it, and is right again: counting starts at the
     /// first read with the right time, not a year from now, and so does what the totals are complete from.
     @Test(arguments: [true, false])
     func aClockThatWasAheadDoesNotStopTheCounting(deleted: Bool) throws {
         try with { place in
             let ahead = 365 * 86_400.0, before = response("a", 10)
-            if deleted { try place.reader().startOver(now: now + ahead) }
+            if deleted { try place.delete(place.reader(), at: now + ahead) }
             try place.write([before], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
             let reader = place.reader()
             _ = reader.read(roots: [place.claude], now: now + ahead + 300, priorityAccountRefs: ["cli"])
@@ -531,7 +707,7 @@ struct SuggestionLogCountingTests {
         try with { place in
             try place.write([response("a", 10)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
             let reader = place.reader()
-            try reader.startOver(now: now)
+            try place.delete(reader, at: now)
             _ = reader.read(roots: [place.claude], now: now + 300, priorityAccountRefs: ["cli"])
             _ = reader.read(roots: [place.claude], now: now - 3000 * 86_400, priorityAccountRefs: ["cli"])
             let pass = reader.read(roots: [place.claude], now: now + 600, priorityAccountRefs: ["cli"])
@@ -559,9 +735,7 @@ struct SuggestionLogCountingTests {
                     apiKeyAccounts: [key], catalog: catalog, now: now + seconds, pass: pass)[.openai])
             }
             #expect(try #require(estimate(0).spendLast7DaysUSD).rounded() == 40)
-            try SuggestionStateStore(env: place.env, fs: SafeFS(env: place.env)).flush()
-            reader.reset()
-            try reader.startOver(now: now)
+            try place.delete(reader, at: now)
             var shown = try estimate(60)
             #expect(shown.spendIsComplete && shown.spendLast7DaysUSD == nil && shown.dailyRateUSD == nil)
             let balance = APIBudget.balance(amountUSD: 100, asOf: now + 60,
@@ -594,9 +768,7 @@ struct SuggestionLogCountingTests {
             let reader = place.reader()
             _ = reader.read(roots: [place.codex], now: now)
             #expect(counted(reader, .codex) == [1, 500])
-            try SuggestionStateStore(env: place.env, fs: SafeFS(env: place.env)).flush()
-            reader.reset()
-            try reader.startOver(now: now)
+            try place.delete(reader, at: now)
             let next = place.reader()
             _ = next.read(roots: [place.codex], now: now + 300)
             #expect(counted(next, .codex, after: 300) == [0, 0])
@@ -617,6 +789,17 @@ struct SuggestionLogCountingTests {
             #expect(counted(reader) == [0, 0])
             _ = reader.read(roots: [place.claude], now: now + 300)
             #expect(counted(reader) == [2, 30])
+        }
+    }
+
+    /// The folder can go while the app runs. What is written from then on is under the names the app gives the
+    /// accounts when it is started again.
+    @Test func anAccountKeepsItsNameWhenTheFolderGoes() throws {
+        try with { place in
+            func accounts() -> SuggestionAccountReference { SuggestionAccountReference(env: place.env, fs: SafeFS(env: place.env)) }
+            let running = accounts(), name = try #require(running.key(for: "cli"))
+            try FileManager.default.removeItem(at: place.store)
+            #expect(running.key(for: "cli") == name && accounts().key(for: "cli") == name)
         }
     }
 
@@ -693,19 +876,49 @@ struct SuggestionLogCountingTests {
     }
 
     /// Taken away from outside, the file comes back even though what it would say has not changed. Missing, it would
-    /// have every log read from the start at every pass, and Codex's added up each time.
+    /// have every log read from the start at every pass. What had been counted is not added up with that.
     @Test(arguments: [false, true])
     func aCursorFileThatWasTakenAwayIsWrittenAgain(listToo: Bool) throws {
         try with { place in
+            let roots = [place.claude, place.codex]
             try place.write([response("a", 10)], to: "config/projects/p/s.jsonl", modifiedAt: now - 8000)
+            try place.write(turn(500), to: "codex/sessions/2027/01/rollout-1.jsonl", modifiedAt: now - 8000)
             let reader = place.reader()
-            _ = reader.read(roots: [place.claude], now: now)
+            _ = reader.read(roots: roots, now: now)
             try FileManager.default.removeItem(at: place.cursors)
             if listToo { for name in place.countedLists() { try FileManager.default.removeItem(at: place.store.appendingPathComponent(name)) } }
-            _ = reader.read(roots: [place.claude], now: now)
+            _ = reader.read(roots: roots, now: now)
             #expect(FileManager.default.fileExists(atPath: place.cursors.path))
-            // The totals are still there, so the response is not counted again.
-            #expect(counted(reader) == [1, 10])
+            #expect(counted(reader) == [1, 10] && counted(reader, .codex) == [1, 500])
+        }
+    }
+
+    /// A new Mac, or a backup put back: the same logs are other files. What was read of them stays read; a shorter one
+    /// under the same name is another log.
+    @Test func logsThatWereCopiedAreNotCountedAgain() throws {
+        try with { place in
+            let log = "config/projects/p/s.jsonl", rollout = "codex/sessions/2027/01/rollout-1.jsonl"
+            let roots = [place.claude, place.codex]
+            func replace(_ path: String) throws {
+                let file = place.root.appendingPathComponent(path), copy = file.appendingPathExtension("copy")
+                try FileManager.default.copyItem(at: file, to: copy)
+                try FileManager.default.removeItem(at: file)
+                try FileManager.default.moveItem(at: copy, to: file)
+            }
+            try place.write([response("a", 10)], to: log, modifiedAt: now - 8000)
+            try place.write(turn(500) + turn(7), to: rollout, modifiedAt: now - 8000)
+            _ = place.reader().read(roots: roots, now: now)
+            // Not in the order it was written in before.
+            try place.write([response("c", 5), response("a", 10), response("b", 20)], to: log, modifiedAt: now + 100)
+            try place.write(turn(500) + turn(7) + turn(60, at: 90), to: rollout, modifiedAt: now + 100)
+            for path in [log, rollout] { try replace(path) }
+            let reader = place.reader()
+            _ = reader.read(roots: roots, now: now + 1000)
+            #expect(counted(reader, after: 1000) == [3, 35] && counted(reader, .codex, after: 1000) == [3, 567])
+            try place.write(turn(1, at: 1100), to: rollout, modifiedAt: now + 1200)
+            try replace(rollout)
+            _ = reader.read(roots: roots, now: now + 1300)
+            #expect(counted(reader, .codex, after: 1300) == [4, 568])
         }
     }
 

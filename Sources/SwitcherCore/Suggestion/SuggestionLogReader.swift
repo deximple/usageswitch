@@ -185,7 +185,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
     /// A cursor is dropped this long after its file was last eligible. Longer than the 35 days
     /// the spend estimate looks back, so a file read again later cannot be counted twice inside it.
     static let cursorRetention: TimeInterval = 45 * 24 * 60 * 60
-    static let maximumCursorFileBytes = 4 * 1_048_576
+    /// How far each log was read. What was counted stands only as long as this file does.
+    static let cursorFileName = "log-cursors.json"
+    /// Some 180 bytes for each of Claude's logs, and every agent has one of its own.
+    static let maximumCursorFileBytes = 16 * 1_048_576
     private static let pendingMessageIdleTime: TimeInterval = 10 * 60
 
     private struct PendingClaudeMessage: Codable {
@@ -397,6 +400,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
     private let cursorFile: URL
     private let fs: SafeFS
     private let boundedReader: BoundedReader
+    private let deletedFile: URL
     private let accountReferences: SuggestionAccountReference
     private let usageStore: SuggestionLogUsageStore
     private let catalog: SuggestionCatalog?
@@ -412,7 +416,8 @@ public final class SuggestionLogReader: @unchecked Sendable {
                 reader: BoundedReader = .shared, readBudget: Int = SuggestionLogReader.maximumReadBytes) {
         self.readBudget = readBudget
         directory = env.storeDir.appendingPathComponent("suggestion", isDirectory: true)
-        cursorFile = directory.appendingPathComponent("log-cursors.json")
+        cursorFile = directory.appendingPathComponent(Self.cursorFileName)
+        deletedFile = env.learningDeletedFile
         self.fs = fs
         boundedReader = reader
         accountReferences = SuggestionAccountReference(env: env, fs: fs)
@@ -431,16 +436,6 @@ public final class SuggestionLogReader: @unchecked Sendable {
         accountReferences.reset()
     }
 
-    /// After the learning data was deleted: the logs still hold the last two weeks, and nothing
-    /// written before now is counted again.
-    public func startOver(now: Date = Date()) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        try fs.createDirectory(directory)
-        try saveCursors(FileCursorState(countFrom: now, cursors: [:],
-                                        firstPassDay: SuggestionRetention.utcDay(now), accounts: [:]))
-    }
-
     /// - Parameter priorityAccountRefs: root account refs whose files are read before the others
     ///   (the accounts a spend estimate depends on).
     public func read(roots: [SuggestionLogRoot], now: Date = Date(),
@@ -452,12 +447,12 @@ public final class SuggestionLogReader: @unchecked Sendable {
             return SuggestionLogPass(records: [], bytesRead: 0, failed: true)
         }
         SuggestionRetention.prune(directory: directory, fs: fs, now: now)
-        // Without totals nothing is counted, whatever is remembered: the folder may have gone while the app ran.
-        if usageStore.isEmpty { counted.removeAll() }
         var state: FileCursorState
         switch loadCursors() {
         case .missing:
-            state = FileCursorState(cursors: [:], firstPassDay: SuggestionRetention.utcDay(now), accounts: [:])
+            // New, or lost: every log is read from the start, and what had been counted from them goes.
+            usageStore.removeAll()
+            state = FileCursorState(version: nil, cursors: [:], firstPassDay: SuggestionRetention.utcDay(now), accounts: [:])
         case .loaded(let loaded):
             state = loaded
             // A 2.1.4 cursor file has no first-pass day: coverage is unknown and could hide a
@@ -474,20 +469,41 @@ public final class SuggestionLogReader: @unchecked Sendable {
             usageStore.removeAll()
             return SuggestionLogPass(records: [], bytesRead: 0, failed: true)
         }
-        var cursors = state.cursors
-        // Only the day is kept: a time would change the whole file on every pass.
-        let seenOn = SuggestionRetention.date(utcDay: SuggestionRetention.utcDay(now)) ?? now
-        let files = eligibleFiles(roots: roots, now: now, priorityAccountRefs: priorityAccountRefs)
-        if !files.isEmpty { Self.takeBackDaysToCome(in: &state, now: now) }
+        // Without totals nothing is counted, whatever is remembered: the folder may have gone while the app ran.
+        if usageStore.isEmpty { counted.removeAll() }
         if state.version != Self.countingVersion {
+            // New, or as 2.6.x writes it: that one does not know of a deletion, and counts the days before it again.
+            do { state.countFrom = try deletedAt(now: now) } catch {
+                return SuggestionLogPass(records: [], bytesRead: 0, failed: true)
+            }
+            if let from = state.countFrom { usageStore.removeAll(before: SuggestionRetention.utcDay(from)) }
             // Counted the old way: Claude's logs are read again from the start, over as many passes as
             // it takes. What was stored for them is ignored (`SuggestionLogUsage.countedAgain`); Codex is
             // counted as before and stays: its cursors name the CLI's version, and the model once anything
             // was counted. Not only this pass's files: right after launch a saved account's profile is not
             // among them (`SuggestionLogRootPolicy`).
-            cursors = cursors.filter { $0.value.codexToolVersion != nil || $0.value.codexModel != nil }
+            state.cursors = state.cursors.filter { $0.value.codexToolVersion != nil || $0.value.codexModel != nil }
             state.accounts = state.accounts?.filter { !$0.key.hasPrefix("claude:") }
             state.version = Self.countingVersion
+        }
+        var cursors = state.cursors
+        // Only the day is kept: a time would change the whole file on every pass.
+        let seenOn = SuggestionRetention.date(utcDay: SuggestionRetention.utcDay(now)) ?? now
+        let files = eligibleFiles(roots: roots, now: now, priorityAccountRefs: priorityAccountRefs)
+        // Not while there is no log to read: the clock may be the one that is far behind, with every log from the future.
+        if !files.isEmpty {
+            if let deleted = state.countFrom, deleted > now {
+                // The clock was ahead at the deletion, or has been set back since. Counting goes on from now, and the
+                // logs not read since the deletion are taken as read: a clock set back comes by their time again.
+                for log in eligibleFiles(roots: roots, now: now, ages: -.infinity...Self.maximumFileAge,
+                                         priorityAccountRefs: []) {
+                    guard let pathKey = Self.pathKey(log.url.path), cursors[pathKey] == nil,
+                          let info = Self.fileInfo(log.url) else { continue }
+                    cursors[pathKey] = Cursor(inode: info.inode, offset: info.size)
+                }
+                state.countFrom = now
+            }
+            Self.takeBackDaysToCome(in: &state, now: now)
         }
         var remaining = readBudget
         var totalRead = 0
@@ -517,6 +533,8 @@ public final class SuggestionLogReader: @unchecked Sendable {
             // Not written to since the deletion: there is nothing in it to count.
             if let from = state.countFrom, info.modifiedAt < from { continue }
             var cursor = cursors[pathKey] ?? Cursor(inode: info.inode, offset: 0)
+            // On a new Mac, or from a backup, the same log is another file. Claude's is read again, against the list.
+            if file.root.provider == .codex { cursor.inode = info.inode }
             if cursor.inode != info.inode || info.size < cursor.offset {
                 cursor = Cursor(inode: info.inode, offset: 0)
             }
@@ -621,12 +639,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
             pendingAccounts: pendingAccounts, firstPassDay: completeFromDay, countedFrom: state.countFrom)
     }
 
-    /// A day still to come is from when the clock was ahead: it is now, not then. Not while there is no log to
-    /// read: the clock may be the one that is far behind, with every log from the future.
+    /// A day still to come is from when the clock was ahead: it is now, not then.
     private static func takeBackDaysToCome(in state: inout FileCursorState, now: Date) {
         let today = SuggestionRetention.utcDay(now)
         if let day = state.firstPassDay, day > today { state.firstPassDay = today }
-        if let from = state.countFrom, from > now { state.countFrom = now }
         for (id, coverage) in state.accounts ?? [:] where (coverage.completeFromDay ?? today) > today {
             state.accounts?[id]?.completeFromDay = nil
         }
@@ -698,6 +714,20 @@ public final class SuggestionLogReader: @unchecked Sendable {
         }
     }
 
+    /// When the learning data was last deleted (`SuggestionStateStore.flush`); nil if it never was, and now if the
+    /// file no longer says when. Throws when the read stalled: the next pass asks again.
+    private func deletedAt(now: Date) throws -> Date? {
+        var attributes = stat()
+        if lstat(deletedFile.path, &attributes) != 0, errno == ENOENT { return nil }
+        switch boundedReader.read(atPath: deletedFile.path, using: { path in
+            BoundedReader.readBounded(path, limit: 64, allowBinary: true)
+        }) {
+        case .timedOut: throw SwitcherError.io("read \(deletedFile.lastPathComponent)")
+        case .unreadable: return now
+        case .data(let data): return (try? JSONDecoder().decode(Date.self, from: data)) ?? now
+        }
+    }
+
     private func saveCursors(_ state: FileCursorState) throws {
         try cursorSaveFault?()
         let encoder = JSONEncoder()
@@ -708,7 +738,8 @@ public final class SuggestionLogReader: @unchecked Sendable {
         savedCursors = data
     }
 
-    private func eligibleFiles(roots: [SuggestionLogRoot], now: Date,
+    /// - Parameter ages: how long ago a log was last written to; less than nothing for one from the future.
+    private func eligibleFiles(roots: [SuggestionLogRoot], now: Date, ages: ClosedRange<TimeInterval> = 0...maximumFileAge,
                                priorityAccountRefs: Set<String>) -> [LogFile] {
         var files: [LogFile] = []
         var seen = Set<String>()
@@ -723,9 +754,9 @@ public final class SuggestionLogReader: @unchecked Sendable {
                     let candidates = (try? FileManager.default.contentsOfDirectory(
                         at: project, includingPropertiesForKeys: nil)) ?? []
                     for candidate in candidates where candidate.lastPathComponent.hasSuffix(".jsonl") {
-                        guard add(candidate, root: root, now: now, seen: &seen, into: &files) else { continue }
+                        guard add(candidate, root: root, now: now, ages: ages, seen: &seen, into: &files) else { continue }
                         for helper in Self.helperLogs(of: candidate) {
-                            add(helper, root: root, helper: true, now: now, seen: &seen, into: &files)
+                            add(helper, root: root, helper: true, now: now, ages: ages, seen: &seen, into: &files)
                         }
                     }
                 }
@@ -744,7 +775,7 @@ public final class SuggestionLogReader: @unchecked Sendable {
                     }
                     let name = candidate.lastPathComponent
                     guard name.hasPrefix("rollout-"), name.hasSuffix(".jsonl") else { continue }
-                    add(candidate, root: root, now: now, seen: &seen, into: &files)
+                    add(candidate, root: root, now: now, ages: ages, seen: &seen, into: &files)
                 }
             default:
                 continue
@@ -781,11 +812,10 @@ public final class SuggestionLogReader: @unchecked Sendable {
     }
 
     @discardableResult
-    private func add(_ url: URL, root: SuggestionLogRoot, helper: Bool = false, now: Date,
+    private func add(_ url: URL, root: SuggestionLogRoot, helper: Bool = false, now: Date, ages: ClosedRange<TimeInterval>,
                      seen: inout Set<String>, into files: inout [LogFile]) -> Bool {
         guard let info = Self.fileInfo(url) else { return false }
-        let age = now.timeIntervalSince(info.modifiedAt)
-        guard age >= 0, age <= Self.maximumFileAge else { return false }
+        guard ages.contains(now.timeIntervalSince(info.modifiedAt)) else { return false }
         let unique = "\(url.path)\u{0}\(root.provider.rawValue)\u{0}\(root.accountRef)"
         guard seen.insert(unique).inserted else { return true }
         files.append(LogFile(url: url, root: root, modifiedAt: info.modifiedAt, helper: helper))
@@ -1117,12 +1147,13 @@ private final class SuggestionLogUsageStore {
         }
     }
 
-    /// Removes every stored usage file, current and archived.
-    func removeAll() {
+    /// Removes the stored usage files, current and archived: all of them, or those of the days before one.
+    func removeAll(before firstKept: String? = nil) {
         let archiveDirectory = directory.appendingPathComponent("archive", isDirectory: true)
         for folder in [directory, archiveDirectory] {
             let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            for file in files where Self.day(in: file.lastPathComponent) != nil {
+            for file in files {
+                guard let day = Self.day(in: file.lastPathComponent), firstKept.map({ day < $0 }) ?? true else { continue }
                 try? fs.remove(file)
             }
         }
