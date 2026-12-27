@@ -15,13 +15,15 @@ struct ClaudeUsageTests {
     /// binary list (the real system locations must never leak into a test).
     func collector(home: URL, binaryPaths: [URL], runner: FakeUsageRunner,
                    managedFolder: URL? = nil, preferences: URL? = nil,
-                   workingDirectory: URL = FileManager.default.temporaryDirectory) -> ClaudeUsageCollector {
+                   workingDirectory: URL = FileManager.default.temporaryDirectory,
+                   served: ClaudeServedLimits? = nil) -> ClaudeUsageCollector {
         let scratch = home.appendingPathComponent("scratch", isDirectory: true)
         let managed = ClaudeManagedSettings(
             folder: managedFolder ?? scratch.appendingPathComponent("ClaudeCode", isDirectory: true),
             preferences: preferences ?? scratch.appendingPathComponent("ManagedPreferences", isDirectory: true))
         return ClaudeUsageCollector(runner: runner, home: home, managed: managed,
-                                    binaryPaths: binaryPaths, workingDirectory: workingDirectory, now: { readAt })
+                                    binaryPaths: binaryPaths, workingDirectory: workingDirectory, now: { readAt },
+                                    served: served)
     }
 
     // MARK: - Working directory (audit A-03)
@@ -579,6 +581,58 @@ struct ClaudeUsageTests {
         #expect(runner.requests.map(isAuthStatus) == [true, false, true])
         #expect(usage.state == .unavailable(.noSignIn))
         #expect(usage.defaultCLIAccountID == nil)
+    }
+
+    // MARK: - An answer the CLI repeats
+
+    static let panel = "Current week (all models): 40% used · resets Nov 6 at 12:59pm (Asia/Seoul)"
+    /// The limits as the server sent them, then as the CLI leaves them when it could not ask.
+    static let served = ClaudeUsageLimitsTests.stream(limits: [ClaudeUsageLimitsTests.limit(percent: 40)], panel: panel)
+    static let repeated = ClaudeUsageLimitsTests.stream(limits: NSNull(), panel: panel)
+
+    /// Two reads of one CLI signed in to the first saved account, whose answers are `first` and `second`.
+    private func twoReads(_ first: [String], _ second: [String], afterwards status: String? = nil,
+                          remembering served: ClaudeServedLimits? = ClaudeServedLimits()) throws -> [AccountUsage] {
+        let home = try tempHome(); defer { try? FileManager.default.removeItem(at: home) }
+        let binary = try makeBinary(home: home, versioned: true)
+        let statuses = [[statusJSON()], [statusJSON(), status ?? statusJSON()]]
+        return zip([first, second], statuses).map { answer, statuses in
+            let runner = signInRunner(statuses: statuses, usageAnswer: answer.joined(separator: "\n"))
+            return collector(home: home, binaryPaths: [binary], runner: runner, workingDirectory: home, served: served)
+                .collect(among: saved)
+        }
+    }
+
+    /// Cut off, the CLI prints the numbers it got before and says nothing about their age: that is a read
+    /// that got no answer, still of the account the CLI named.
+    @Test func aRepeatedAnswerIsAFailedRead() throws {
+        let reads = try twoReads(Self.served, Self.repeated)
+        #expect(reads.map(\.state) == [.ok, .failed(.network)])
+        #expect(reads.map { $0.windows.map(\.usedPercent) } == [[40], []])
+        #expect(reads.map(\.defaultCLIAccountID) == ["u1__org-1", "u1__org-1"])
+        // Received again, or never told apart: the numbers stand.
+        #expect(try twoReads(Self.served, Self.served).map(\.state) == [.ok, .ok])
+        #expect(try twoReads(Self.repeated, Self.repeated).map(\.state) == [.ok, .ok])
+        #expect(try twoReads(Self.served, Self.repeated, remembering: nil).map(\.state) == [.ok, .ok])
+    }
+
+    /// Past an hour the CLI prints no limit at all. The account had limits a moment ago.
+    @Test func anAnswerThatLostItsLimitsIsAFailedReadToo() throws {
+        let silent = ClaudeUsageLimitsTests.stream(report: ["rate_limits": NSNull()], panel: "No limits")
+        #expect(try twoReads(Self.served, silent).map(\.state) == [.ok, .failed(.network)])
+        #expect(try twoReads(silent, silent).map(\.state) == [.notReporting, .notReporting])
+    }
+
+    /// A signed-out CLI leaves the limits out too: it is signed out, not cut off.
+    @Test func aSignedOutCLIIsStillSignedOut() throws {
+        let silent = ClaudeUsageLimitsTests.stream(report: ["rate_limits": NSNull()], panel: "No limits")
+        #expect(try twoReads(Self.served, silent, afterwards: statusJSON(loggedIn: false)).last?.state == .unavailable(.noSignIn))
+    }
+
+    /// Saying "couldn't connect" would hide that this build can't read the answer.
+    @Test func aRepeatedAnswerInAnotherFormatStillSaysSo() throws {
+        let unread = ClaudeUsageLimitsTests.stream(limits: NSNull(), panel: "Current week: broken shape")
+        #expect(try twoReads(Self.served, unread).last?.state == .unavailable(.schemaChanged))
     }
 
     /// If `auth status` fails or is unreadable before `/usage`, `collect(among:)` falls back to

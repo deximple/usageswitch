@@ -87,6 +87,7 @@ final class UsageModel: ObservableObject {
     private let geminiClientFinder = GeminiOAuthClientFinder()
     private let antigravityScreenCache = AntigravityUsageScreenCache()
     private let cursorRenewalAttempts = CursorRenewalAttemptCache()
+    private let claudeServedLimits = ClaudeServedLimits()
     /// Short re-reads after the Mac wakes with the network still down; the rules are the core's.
     private var wakeRecovery = UsageWakeRecovery()
 
@@ -641,6 +642,7 @@ final class UsageModel: ObservableObject {
         let geminiClientFinder = self.geminiClientFinder
         let antigravityScreenCache = self.antigravityScreenCache
         let cursorRenewalAttempts = self.cursorRenewalAttempts
+        let claudeServedLimits = self.claudeServedLimits
         let registeredClaudeIds = Set(AppModel.shared.status?.accounts.map(\.id) ?? [])
         let activeBindings = bindings.filter { registeredClaudeIds.contains($0.accountId) }
         refreshTask?.cancel()
@@ -679,7 +681,8 @@ final class UsageModel: ObservableObject {
                             ClaudeDefaultCLI.Account(id: $0.id, orgUuid: $0.orgUuid, email: $0.email)
                         }
                         var rows = [ClaudeUsageCollector(runner: runner,
-                            binaryPaths: binaryPaths, workingDirectory: claudeWorkDir).collect(among: saved)]
+                            binaryPaths: binaryPaths, workingDirectory: claudeWorkDir,
+                            served: claudeServedLimits).collect(among: saved)]
                         let excludedRoots = [env.claudeUserData, env.storeDir]
                         for binding in activeBindings {
                             if Task.isCancelled { break }
@@ -688,7 +691,8 @@ final class UsageModel: ObservableObject {
                             if let row = ClaudeProfileUsageCollector(binding: binding, runner: runner,
                                 expectedEmail: expectedEmail,
                                 home: env.home, managed: .system, binaryPaths: binaryPaths,
-                                excludedRoots: excludedRoots, workingDirectory: claudeWorkDir).collect() {
+                                excludedRoots: excludedRoots, workingDirectory: claudeWorkDir,
+                                served: claudeServedLimits).collect() {
                                 rows.append(row)
                             }
                         }

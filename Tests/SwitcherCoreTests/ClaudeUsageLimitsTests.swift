@@ -171,6 +171,20 @@ struct ClaudeUsageLimitsTests {
         #expect(ClaudeUsageLimits.reading(in: ClaudeUsageTests.lines(UsageFixture.claude_2_1_317)) == .absent)
     }
 
+    /// Cut off from the service, CLI 2.1.332 prints the numbers it got before and sends `limits` as null
+    /// beside them, with nothing to say they are old.
+    @Test("whether the server sent the limits is told by the list alone")
+    func delivery() {
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(limits: [Self.limit()])) == .delivered)
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(limits: [Any]())) == .delivered)
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(limits: NSNull())) == .withheld)
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(report: ["rate_limits": NSNull()])) == .withheld)
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(report: nil)) == .noReport)
+        #expect(ClaudeUsageLimits.delivery(in: Self.stream(limits: "none")) == .noReport)
+        #expect(ClaudeUsageLimits.delivery(in: []) == .noReport)
+        #expect(ClaudeUsageLimits.delivery(in: ClaudeUsageTests.lines(UsageFixture.claude_2_1_317)) == .noReport)
+    }
+
     /// The stream with `usage_report` set to any JSON value, not only an object.
     static func stream(reportValue: Any, panel: String = "") -> [String] {
         let assistant: [String: Any] = ["type": "assistant", "message": ["model": "<synthetic>"],

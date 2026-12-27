@@ -17,22 +17,26 @@ public struct ClaudeUsageCollector: Sendable {
     private let binaryPaths: [URL]
     private let workingDirectory: URL
     private let now: @Sendable () -> Date
+    private let served: ClaudeServedLimits?
 
     /// `home` is the real home by default; tests pass a temp home. `binaryPaths` overrides the
     /// discovery list (home-relative candidates plus the two system locations). `workingDirectory`
-    /// must already exist; the collector never creates or removes it.
+    /// must already exist; the collector never creates or removes it. `served` is kept from one read
+    /// to the next, so that an answer the CLI repeats is not taken for a new one; nil doesn't ask.
     public init(runner: any UsageProcessRunner,
                 home: URL = FileManager.default.homeDirectoryForCurrentUser,
                 managed: ClaudeManagedSettings = .system,
                 binaryPaths: [URL]? = nil,
                 workingDirectory: URL,
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() },
+                served: ClaudeServedLimits? = nil) {
         self.runner = runner
         self.home = home
         self.managed = managed
         self.binaryPaths = binaryPaths ?? Self.defaultBinaryPaths(home: home)
         self.workingDirectory = workingDirectory
         self.now = now
+        self.served = served
     }
 
     static func defaultBinaryPaths(home: URL) -> [URL] {
@@ -65,6 +69,12 @@ public struct ClaudeUsageCollector: Sendable {
                workingDirectory: workingDirectory) == .signedOut {
             return finish(.unavailable(.noSignIn), toolVersion: toolVersion)
         }
+        return finish(read, toolVersion: toolVersion, login: nil)
+    }
+
+    /// The row for one run of `/usage`, whose sign-in the CLI said is the saved account `login`.
+    private func finish(_ read: Read, toolVersion: String?, login: String?) -> AccountUsage {
+        let read = served?.settled(read, row: "claude:cli", toolVersion: toolVersion, login: login, now: now()) ?? read
         return finish(read.state, read.windows, toolVersion: toolVersion)
     }
 
@@ -88,10 +98,10 @@ public struct ClaudeUsageCollector: Sendable {
         }
         let read = Self.readUsage(runner: runner, binary: binary, environment: environment,
                                   workingDirectory: workingDirectory, timeout: 60, now: now)
-        let usage = finish(read.state, read.windows, toolVersion: toolVersion)
         guard case .signedIn(let before) = beforeStatus,
-              ClaudeDefaultCLI.accountID(of: before, among: accounts) != nil
-        else { return usage }
+              let named = ClaudeDefaultCLI.accountID(of: before, among: accounts)
+        else { return finish(read, toolVersion: toolVersion, login: nil) }
+        let usage = finish(read, toolVersion: toolVersion, login: named)
         let afterStatus = ClaudeProfileUsageCollector.defaultSignInStatus(
             runner: runner, binary: binary, environment: environment, workingDirectory: workingDirectory)
         guard case .signedIn(let after) = afterStatus,
@@ -118,26 +128,30 @@ public struct ClaudeUsageCollector: Sendable {
             workingDirectory: workingDirectory)
     }
 
+    /// What one run of `/usage` came back with.
+    typealias Read = (state: UsageState, windows: [UsageWindow], delivery: ClaudeUsageLimits.Delivery)
+
     static func readUsage(runner: any UsageProcessRunner, binary: URL,
                           environment: [String: String], workingDirectory: URL, timeout: TimeInterval,
-                          now: @Sendable () -> Date) -> (state: UsageState, windows: [UsageWindow]) {
-        guard isDirectory(workingDirectory) else { return (.failed(.refused), []) }
+                          now: @Sendable () -> Date) -> Read {
+        guard isDirectory(workingDirectory) else { return (.failed(.refused), [], .noReport) }
         let request = UsageProcessRequest(executable: binary, arguments: Self.arguments,
             environment: environment, workingDirectory: workingDirectory,
             stopWhen: { ClaudeUsageOutput.stops($0) || ClaudeUsageOutput.answers($0) },
             timeout: timeout)
         let result = runner.run(request)
         switch result.outcome {
-        case .timedOut: return (.failed(.timeout), [])
-        case .failedToStart: return (UsageProcessResult.startFailure(of: binary), [])
-        case .outputLimit: return (.unavailable(.refused), [])
-        case .cancelled: return (.unavailable(.refused), [])
+        case .timedOut: return (.failed(.timeout), [], .noReport)
+        case .failedToStart: return (UsageProcessResult.startFailure(of: binary), [], .noReport)
+        case .outputLimit: return (.unavailable(.refused), [], .noReport)
+        case .cancelled: return (.unavailable(.refused), [], .noReport)
         case .stopped, .exited:
             switch ClaudeUsageOutput.text(in: result.lines) {
             case .failure:
-                return (.unavailable(.refused), [])
+                return (.unavailable(.refused), [], .noReport)
             case .success(let text):
-                return windows(panel: text, limits: ClaudeUsageLimits.reading(in: result.lines), readAt: now())
+                let read = windows(panel: text, limits: ClaudeUsageLimits.reading(in: result.lines), readAt: now())
+                return (read.state, read.windows, ClaudeUsageLimits.delivery(in: result.lines))
             }
         }
     }
