@@ -181,6 +181,21 @@ struct UsageLoginKeyTests {
         #expect(!String(decoding: saved, as: UTF8.self).contains(mark))
     }
 
+    /// Eleven minutes after the last good read the numbers are no longer current. They stay, greyed, where
+    /// the failed read itself shows whose they are.
+    @Test("a failed read keeps the last numbers of every tool whose sign-in can be told", arguments: Source.allCases)
+    func lastNumbersStay(source: Source) throws {
+        let world = try World()
+        let read = try world.read(source, used: 40, second: false)
+        world.fails = true
+        world.time += 660
+        let failed = try world.read(source, used: 0, second: false)
+        let row = UsageReadMerge.merged(failed, onto: read, now: world.time)
+        let known = source.hasMark || source.evidence != .none
+        #expect(row.windows == (known ? read.windows : []) && row.showsLastKnown == known, "\(source)")
+        #expect(row.readAt == (known ? read.readAt : failed.readAt) && row.state == failed.state)
+    }
+
     @Test func aMarkIsTheSignInsAlone() {
         #expect(UsageSignInMark.of(.cursor, "secret") == UsageSignInMark.of(.cursor, "secret"))
         #expect(UsageSignInMark.of(.cursor, "secret") != UsageSignInMark.of(.grok, "secret"))
@@ -206,8 +221,9 @@ struct UsageLoginKeyTests {
         #expect(refused.state == .failed(.serverError) && refused.identityKey == one.identityKey)
         let nobody = try read(nil)
         #expect(nobody.state == .unavailable(.noSignIn) && nobody.identityKey == nil)
-        // It changes neither what a failed read keeps nor what is saved.
-        #expect(refused.retainingWindows(from: one, now: one.readAt).windows.isEmpty)
+        // Known to be the same sign-in, its last numbers stay; another key's do not. Neither is saved.
+        #expect(refused.retainingWindows(from: one, now: one.readAt).windows == one.windows)
+        #expect(refused.retainingWindows(from: other, now: one.readAt).windows.isEmpty)
         let saved = try JSONEncoder().encode(UsageSnapshot(usages: [one], generatedAt: one.readAt, showEmails: true))
         #expect(!String(decoding: saved, as: UTF8.self).contains(try #require(one.identityKey)))
     }

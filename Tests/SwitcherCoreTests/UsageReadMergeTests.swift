@@ -63,8 +63,8 @@ struct UsageReadMergeTests {
         let failed = row(.failed(.network), 330)
         let once = merge(failed, row(.ok, 0), 330)
         #expect(merge(failed, once, 360) == once)
-        let late = row(.failed(.timeout), 690)
-        let kept = merge(late, once, 690)
+        let late = row(.failed(.timeout), 690, of: "cursor:cursor", mark: "t")
+        let kept = merge(late, row(.ok, 0, of: "cursor:cursor", mark: "t"), 690)
         #expect(kept.showsLastKnown && merge(late, kept, 720) == kept)
     }
 
@@ -131,6 +131,31 @@ struct UsageReadMergeTests {
         #expect(merge(row(.failed(.network), 330, of: id, mark: "t1"), row(.ok, 0, of: id), 330).windows.isEmpty)
     }
 
+    @Test func theSameMarkKeepsLastNumbers() {
+        let id = "cursor:cursor"
+        let first = merge(row(.failed(.network), 690, of: id, mark: "t"), row(.ok, 0, of: id, mark: "t"), 690)
+        #expect(display(first, 690) == .lastKnown && first.readAt == at(0) && first.signInMark == "t")
+        let second = merge(row(.failed(.network), 990, of: id, mark: "t"), first, 990)
+        #expect(display(second, 990) == .lastKnown && second.readAt == at(0) && second.attempt?.at == at(990))
+        // Greyed numbers need proof at every read: one that saw no sign-in ends them.
+        #expect(merge(row(.failed(.credentialUnreadable), 990, of: id), first, 990).windows.isEmpty)
+        #expect(merge(row(.failed(.network), 990, of: id, mark: "t2"), first, 990).windows.isEmpty)
+    }
+
+    /// Only a good Copilot answer names the login; the token says it for the ones that fail.
+    @Test func aCopilotFailureIsKnownByItsMark() {
+        let id = "copilot:current"
+        let read = row(.ok, 0, of: id, kind: .subscription, login: "l", mark: "t")
+        #expect(display(merge(row(.failed(.serverError), 690, of: id, mark: "t"), read, 690), 690) == .lastKnown)
+        #expect(merge(row(.failed(.serverError), 690, of: id, mark: "t2"), read, 690).windows.isEmpty)
+    }
+
+    /// What an API key was billed is not a limit that was left.
+    @Test func anAPIKeysNumbersAreNotKept() {
+        let key = row(.ok, 0, of: "codex:a", kind: .apiKey, login: "k")
+        #expect(merge(row(.failed(.timeout), 690, of: "codex:a", kind: .apiKey, login: "k"), key, 690).windows.isEmpty)
+    }
+
     /// Antigravity's read never sees a sign-in: the numbers stand while they are current, and nothing
     /// says whose they are after that.
     @Test func withoutProofNothingIsKeptPastTenMinutes() {
@@ -146,6 +171,7 @@ struct UsageReadMergeTests {
             row(state, seconds, of: "claude:cli", names: names)
         }
         #expect(merge(cli(.failed(.network), 330, names: "A"), cli(.ok, 0, names: "A"), 330).isHeld)
+        #expect(display(merge(cli(.failed(.network), 690, names: "A"), cli(.ok, 0, names: "A"), 690), 690) == .lastKnown)
         // It could not say who it is this time: not another sign-in, and no proof either.
         #expect(display(merge(cli(.failed(.network), 330, names: nil), cli(.ok, 0, names: "A"), 330), 330) == .current)
         #expect(merge(cli(.failed(.network), 690, names: nil), cli(.ok, 0, names: "A"), 690).windows.isEmpty)

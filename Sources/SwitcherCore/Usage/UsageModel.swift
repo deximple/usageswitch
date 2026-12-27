@@ -257,20 +257,16 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// new reading is provably the same login. Returns `self` unless:
     ///   - the read failed for a reason that says nothing against the old numbers
     ///     (`UsageProblem.Rule.keepsLastValue`; never `.ok` or `.notReporting`),
-    ///   - the row pins account identity (`claude:app:*`) or is a subscription account with
-    ///     a non-empty identity key,
-    ///   - a previous reading exists with the same id (and, for subscription rows, the same
-    ///     authentication and identity key), and it has windows that haven't reset at `now`.
-    /// Fail-closed by design: a new login, an API-mode switch, an unknown-identity row
-    /// (`claude:cli`/Cursor) or a broken profile binding (.accountMismatch/.profileInvalid)
-    /// can never show numbers that belong to a different login.
+    ///   - it is known to be of the previous reading's sign-in (`UsageReadMerge.isSameSignIn`), and
+    ///     that is not an API key,
+    ///   - the previous reading has the same id and windows that haven't reset at `now`.
+    /// Fail-closed by design: a new login, an API-mode switch, a read that saw no sign-in or a
+    /// broken profile binding (.accountMismatch/.profileInvalid) can never show numbers that
+    /// belong to a different login.
     public func retainingWindows(from previous: AccountUsage?, now: Date) -> AccountUsage {
-        guard problem?.rule.keepsLastValue == true,
-              let previous, previous.id == id, !previous.windows.isEmpty else { return self }
-        let sameLogin = pinsAccountIdentity
-            || (authentication == .subscription && identityKey?.isEmpty == false
-                && previous.authentication == authentication && previous.identityKey == identityKey)
-        guard sameLogin else { return self }
+        guard problem?.rule.keepsLastValue == true, authentication != .apiKey,
+              let previous, previous.id == id, !previous.windows.isEmpty,
+              UsageReadMerge.isSameSignIn(self, previous) else { return self }
         let kept = previous.windows.filter { $0.isMeaningfulAsLastKnown(readAt: previous.readAt, now: now) }
         guard !kept.isEmpty else { return self }
         var row = self
