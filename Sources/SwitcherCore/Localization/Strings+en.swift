@@ -438,6 +438,7 @@ extension Strings {
         .usageClaudeSource: "Claude Code · CLI",
         .usageLeft: "%d%% left",
         .usageUpdatedAgo: "updated %@ ago",
+        .usageLastTry: "Updated %@ · last try %@",
         .usageNextUpdate: "Next update in %@",
         .usageRefreshingSoon: "Updating soon",
         .usageUsedUp: "used up",

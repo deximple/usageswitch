@@ -40,6 +40,18 @@ struct ScreenStateTests {
         #expect(lines.first?.warn == true)
     }
 
+    @Test("numbers held through a failed read warn only once they are too old")
+    func heldNumbersWarnOnlyOnceTheyAreTooOld() throws {
+        let window = UsageWindow(durationMinutes: 10080, usedPercent: 40, resetsAt: now.addingTimeInterval(86_400))
+        let read = usage("codex:p", windows: [window])
+        let reason = try #require(UsageText.reason(.failed(.network), provider: .codex))
+        func lines(_ usage: AccountUsage) -> [String] {
+            UsageAttention.lines([usage], label: \.label, warnAt: 80, now: now).map(\.text)
+        }
+        #expect(lines(read.held(age: 330, now: now)).isEmpty)
+        #expect(lines(read.held(age: 660, now: now)) == ["\(UsageText.providerName(.codex)) · Personal — \(reason)"])
+    }
+
     // MARK: - U-04 a registered row waiting for its first read
 
     private func presentation(_ row: AccountUsage, owner: UsageAccountPresentation.Owner?) -> UsageAccountPresentation {

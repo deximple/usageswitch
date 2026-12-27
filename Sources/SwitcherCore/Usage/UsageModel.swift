@@ -148,6 +148,16 @@ public enum UsageState: Equatable, Sendable {
     case ok, notReporting, unavailable(UsageProblem), failed(UsageProblem)
 }
 
+/// A failed read that came after the one a row's numbers are from.
+public struct UsageAttempt: Equatable, Sendable {
+    public let at: Date
+    public let state: UsageState
+    /// The user asked for this read, or for an earlier one that has failed since the numbers were read.
+    public let asked: Bool
+    /// The read could still say whose it was: only its limits are missing.
+    public let named: Bool
+}
+
 /// One account's usage as last read. Readings are never persisted. A reading made from another one is a
 /// copy with only what differs changed, so that nothing the other one carried is dropped on the way.
 public struct AccountUsage: Equatable, Identifiable, Sendable {
@@ -175,6 +185,9 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// CLI's own reading carries it (`ClaudeUsageCollector.collect(among:)`); nil when the CLI is
     /// none of the saved accounts, or could not say. Memory only: it is not in the snapshot.
     public internal(set) var defaultCLIAccountID: String?
+    /// The failed read that came after the numbers this row shows. nil when the numbers are the last
+    /// read's — and on a row without numbers, whose own state is that read's. Memory only.
+    public internal(set) var attempt: UsageAttempt?
 
     public init(id: String, provider: UsageProvider, accountRef: String, label: String, plan: String?,
                 windows: [UsageWindow], state: UsageState, readAt: Date, toolVersion: String?,
@@ -203,7 +216,27 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// is for. nil when nothing does. Compared in memory only, like `identityKey`.
     public var loginKey: String? {
         if let identityKey, !identityKey.isEmpty { return "login:" + identityKey }
-        return pinsAccountIdentity ? "account:" + accountRef.dropFirst("app:".count) : nil
+        return pinsAccountIdentity ? Self.loginKey(savedClaude: String(accountRef.dropFirst("app:".count))) : nil
+    }
+
+    /// The key of a saved Claude account, for a reading another row made of it.
+    public static func loginKey(savedClaude accountID: String) -> String { "account:" + accountID }
+
+    /// The sign-in the numbers are of: `loginKey`, else the saved account the default CLI named around the
+    /// read. Not for the pace, which one failed `claude auth status` would then start over.
+    var historyLogin: String? { loginKey ?? defaultCLIAccountID.map(Self.loginKey(savedClaude:)) }
+
+    /// The numbers are still current, and a later read failed.
+    public var isHeld: Bool { state == .ok && attempt != nil }
+
+    /// When a read last said whose row this is: it can do that and still come back without limits.
+    public var namedAt: Date { attempt.flatMap { $0.named ? $0.at : nil } ?? readAt }
+
+    /// The state to speak about: the failed read's once the numbers are no longer current, and at once
+    /// when the user asked for that read.
+    public func spokenState(now: Date) -> UsageState {
+        guard state == .ok, let attempt else { return state }
+        return attempt.asked || !standsForNow(at: now) ? attempt.state : .ok
     }
 
     /// A failed/unavailable row that still carries windows: they are the last successful read's.
@@ -219,7 +252,8 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
 
     /// Keeps the previous reading's windows on a failed/unavailable re-read — but only when the
     /// new reading is provably the same login. Returns `self` unless:
-    ///   - the new state is `.failed` or `.unavailable` (never `.ok` or `.notReporting`),
+    ///   - the read failed for a reason that says nothing against the old numbers
+    ///     (`UsageProblem.Rule.keepsLastValue`; never `.ok` or `.notReporting`),
     ///   - the row pins account identity (`claude:app:*`) or is a subscription account with
     ///     a non-empty identity key,
     ///   - a previous reading exists with the same id (and, for subscription rows, the same
@@ -228,18 +262,11 @@ public struct AccountUsage: Equatable, Identifiable, Sendable {
     /// (`claude:cli`/Cursor) or a broken profile binding (.accountMismatch/.profileInvalid)
     /// can never show numbers that belong to a different login.
     public func retainingWindows(from previous: AccountUsage?, now: Date) -> AccountUsage {
-        switch state {
-        case .failed, .unavailable: break
-        default: return self
-        }
-        guard let previous, previous.id == id, !previous.windows.isEmpty else { return self }
-        let sameLogin: Bool
-        if pinsAccountIdentity {
-            sameLogin = problem != .accountMismatch && problem != .profileInvalid
-        } else {
-            sameLogin = authentication == .subscription && identityKey?.isEmpty == false
-                && previous.authentication == authentication && previous.identityKey == identityKey
-        }
+        guard problem?.rule.keepsLastValue == true,
+              let previous, previous.id == id, !previous.windows.isEmpty else { return self }
+        let sameLogin = pinsAccountIdentity
+            || (authentication == .subscription && identityKey?.isEmpty == false
+                && previous.authentication == authentication && previous.identityKey == identityKey)
         guard sameLogin else { return self }
         let kept = previous.windows.filter { $0.isMeaningfulAsLastKnown(readAt: previous.readAt, now: now) }
         guard !kept.isEmpty else { return self }

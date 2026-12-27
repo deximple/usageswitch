@@ -173,6 +173,16 @@ struct UsageBoardTests {
         #expect(try only(board([account(usage(.codex, "a", windows: [window(used: 40)]))])).closing == nil)
     }
 
+    /// Numbers that are still current need no reason; once they are too old, or when the user asked for the
+    /// read that failed, the row says why.
+    @Test func aHeldReadingSaysWhyOnlyWhenItMatters() throws {
+        let read = usage(.codex, "a", windows: [window(used: 40)])
+        let reason = try #require(UsageText.reason(.failed(.network), provider: .codex))
+        #expect(try only(board([account(read.held(age: 330, now: now))])).closing == nil)
+        #expect(try only(board([account(read.held(age: 660, now: now))])).closing == .note(reason, failure: true))
+        #expect(try only(board([account(read.held(age: 330, asked: true, now: now))])).closing == .note(reason, failure: true))
+    }
+
     @Test func resetTicketsStandUnderTheLimits() throws {
         let credits = UsageResetCredits(available: 2, expiries: [now.addingTimeInterval(18 * 86_400)])
         let reading = usage(.codex, "a", windows: [window(used: 40)], resetCredits: credits)

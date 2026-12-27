@@ -24,17 +24,18 @@ public enum UsageAttention {
         var items: [Line] = []
         for usage in usages {
             let name = "\(UsageText.providerName(usage.provider)) · \(label(usage))"
-            switch usage.state {
+            let spoken = usage.spokenState(now: now)
+            switch spoken {
             case .failed, .unavailable:
                 // connectionRequired is a per-row note, never a global one. A permanent reason like
                 // notEligible (a retired plan) can't be fixed, so it stays on the row and never warns.
-                if case .unavailable(.connectionRequired) = usage.state { continue }
-                if case .unavailable(.notEligible) = usage.state { continue }
-                if let reason = UsageText.reason(for: usage) {
+                if case .unavailable(.connectionRequired) = spoken { continue }
+                if case .unavailable(.notEligible) = spoken { continue }
+                if let reason = UsageText.reason(for: usage, now: now) {
                     items.append(Line(id: "\(usage.id)/state", text: "\(name) — \(reason)", warn: true))
                 }
             case .notReporting:
-                if let reason = UsageText.reason(for: usage) {
+                if let reason = UsageText.reason(for: usage, now: now) {
                     items.append(Line(id: "\(usage.id)/state", text: "\(name) — \(reason)", warn: false))
                 }
             case .ok:

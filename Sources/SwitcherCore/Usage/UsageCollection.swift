@@ -161,9 +161,10 @@ public enum UsageCollection {
     public static func replacing(provider: UsageProvider,
                                  readings: [AccountUsage],
                                  in current: [AccountUsage],
+                                 asked: Bool = false,
                                  now: Date) -> [AccountUsage] {
         let merged = readings.map { row in
-            row.retainingWindows(from: current.first { $0.id == row.id }, now: now)
+            UsageReadMerge.merged(row, onto: current.first { $0.id == row.id }, asked: asked, now: now)
         }
         var out = current.filter { $0.provider != provider }
         out += merged

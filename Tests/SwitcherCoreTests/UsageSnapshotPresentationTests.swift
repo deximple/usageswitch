@@ -325,6 +325,16 @@ struct UsageSnapshotPresentationTests {
         #expect(!json.contains("uuid-a") && !json.contains("org-a"))
     }
 
+    @Test("a row held through a failed read is written as the reading it shows, with that reading's time")
+    func heldRow() throws {
+        let window = UsageWindow(durationMinutes: 300, usedPercent: 40, resetsAt: fixedNow.addingTimeInterval(3600))
+        let held = reading(.grok, "current", label: "Grok", windows: [window]).held(age: 330, now: fixedNow)
+        let rows = UsagePresentations.accounts(readings: [held], installations: [], claude: nil, codex: nil, now: fixedNow)
+        let account = try #require(UsageSnapshot(presentations: rows, generatedAt: fixedNow).accounts.first)
+        #expect(account.state == "ok" && account.problem == nil)
+        #expect(account.readAt == fixedNow.addingTimeInterval(-330) && account.windows.map(\.usedPercent) == [40])
+    }
+
     @Test("phantom standard Codex excluded; registered-but-uncollected included")
     func phantom() {
         let codex = CodexStatus(installed: true, version: "1",

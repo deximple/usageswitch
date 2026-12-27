@@ -111,6 +111,11 @@ detail-gemini 460 --ui-fixture usage-seven --detail gemini:current
 detail-last-known 420 --ui-fixture usage-last-known --detail codex:standard
 EOF
     fi
+    if grep -q '"usage-held"' "$SOURCE/Sources/ClaudeSwitcher/Fixtures.swift"; then
+        echo "menu-usage-held 1600 --menu-preview --ui-fixture usage-held --tab usage"
+        # Its Details print the time of day, so no two renders match: open them by hand (--detail claude:cli).
+        echo "main-usage-held 1400 --ui-fixture usage-held --tab usage"
+    fi
     if grep -q '"usage-sign-in"' "$SOURCE/Sources/ClaudeSwitcher/Fixtures.swift"; then
         echo "detail-sign-in 460 --ui-fixture usage-sign-in --detail cursor:cursor"
     fi

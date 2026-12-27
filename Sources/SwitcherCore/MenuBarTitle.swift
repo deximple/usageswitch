@@ -72,10 +72,16 @@ public enum MenuBarTitle {
     }
 
     /// The bar's usage title for these readings: the window `selectWindow` picks among
-    /// `candidates`, nil when there is none or its number can't be shown as a share left.
-    public static func usageTitle(usages: [AccountUsage], pins: Set<String>, chosen: String?,
-                                  now: Date) -> String? {
-        guard let window = selectWindow(accounts: candidates(usages, now: now), pins: pins, chosen: chosen),
+    /// `candidates`, nil when there is none or its number can't be shown as a share left. `hidden` are the
+    /// readings the list has no row for (`ClaudeDefaultCLI.unshown`): one still counts while the user has
+    /// one of its limits pinned or chosen.
+    public static func usageTitle(usages: [AccountUsage], hidden: Set<String> = [], pins: Set<String>,
+                                  chosen: String?, now: Date) -> String? {
+        let picked = pins.union([chosen].compactMap { $0 })
+        let shown = usages.filter { usage in
+            !hidden.contains(usage.id) || picked.contains { $0.hasPrefix(usage.id + "/") }
+        }
+        guard let window = selectWindow(accounts: candidates(shown, now: now), pins: pins, chosen: chosen),
               UsageText.percentLeft(window.usedPercent) != nil else { return nil }
         return usage(windowName: UsageText.name(of: window, scoped: false), usedPercent: window.usedPercent)
     }

@@ -88,8 +88,9 @@ struct MenuBarFreshnessTests {
         UsageWindow(durationMinutes: 10080, usedPercent: used, resetsAt: resetsAt ?? reset)
     }
 
-    func title(_ usages: [AccountUsage], pins: Set<String> = [], chosen: String? = nil) -> String? {
-        MenuBarTitle.usageTitle(usages: usages, pins: pins, chosen: chosen, now: now)
+    func title(_ usages: [AccountUsage], hidden: Set<String> = [], pins: Set<String> = [],
+               chosen: String? = nil) -> String? {
+        MenuBarTitle.usageTitle(usages: usages, hidden: hidden, pins: pins, chosen: chosen, now: now)
     }
 
     @Test("a current reading feeds the bar, keyed like a pin")
@@ -118,6 +119,23 @@ struct MenuBarFreshnessTests {
         #expect(title([usage("codex:a", [weekly(40)], age: limit)]) != nil)
         #expect(title([usage("codex:a", [weekly(40)], age: limit + 1)]) == nil)
         #expect(title([usage("codex:a", [weekly(40)], age: -1)]) == nil)
+    }
+
+    @Test("numbers held through a failed read stay on the bar until they are ten minutes old")
+    func held() {
+        let read = usage("codex:a", [weekly(40)])
+        #expect(title([read.held(age: 600, now: now)]) == title([read]))
+        #expect(title([read.held(age: 601, now: now)]) == nil)
+    }
+
+    @Test("a reading without a row in the list speaks only for a limit the user picked out")
+    func hidden() throws {
+        // The week was reset early: the profile still holds 95%, and the list shows what the CLI just read.
+        let held = usage("claude:app:b", [weekly(95)]).held(age: 400, now: now), cli = usage("claude:cli", [weekly(2)])
+        let key = UsagePriority.key(held, try #require(held.windows.first))
+        #expect(title([held, cli], hidden: [held.id])?.contains("98%") == true)
+        #expect(title([held, cli], hidden: [held.id], chosen: key)?.contains("5%") == true)
+        #expect(title([held, cli], hidden: [held.id], pins: [key])?.contains("5%") == true)
     }
 
     @Test("a window whose reset has passed, or with no real number, is left out")

@@ -514,8 +514,8 @@ struct UsageContent: View {
                                                   among: usage.windows)) { row in
                         limitRow(usage, row.window, now: now)
                     }
-                    if let reason = UsageText.reason(for: usage) { UsageNote(text: reason) }
-                } else if let reason = UsageText.reason(for: usage) {
+                    if let reason = UsageText.reason(for: usage, now: now) { UsageNote(text: reason) }
+                } else if let reason = UsageText.reason(for: usage, now: now) {
                     UsageNote(text: reason)
                 }
             }
@@ -884,7 +884,7 @@ struct UsageRefreshButton: View {
     @ObservedObject var model: UsageModel
 
     var body: some View {
-        Button { model.refresh() } label: {
+        Button { model.refresh(asked: true) } label: {
             // A ProgressView instead of a repeatForever rotation: endless value animations
             // are not reliably cancelled by assigning the model value back.
             ZStack {

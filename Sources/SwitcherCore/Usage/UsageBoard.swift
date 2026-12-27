@@ -105,7 +105,8 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
 
         limits = UsageRowIdentity.rows(usage.windows, among: usage.windows)
         resetCredits = UsageText.resetCreditsLine(usage, now: now)
-        closing = Self.closing(usage, awaiting: awaiting, unlinked: unlinked, enabledProviders: enabledProviders)
+        closing = Self.closing(usage, awaiting: awaiting, unlinked: unlinked, enabledProviders: enabledProviders,
+                               now: now)
     }
 
     /// A name that is an address follows the address policy.
@@ -116,8 +117,9 @@ public struct UsageBoardAccount: Equatable, Identifiable, Sendable {
     /// "Not linked" is the reason an unlinked account reports nothing, and its tool says it once:
     /// the row adds neither that nor the general "not reporting". Anything else it has to say stays.
     private static func closing(_ usage: AccountUsage, awaiting: Bool, unlinked: Bool,
-                                enabledProviders: Set<UsageProvider>) -> Closing? {
-        let reason = UsageText.reason(for: usage).map { Closing.note($0, failure: usage.state.readsAsFailure) }
+                                enabledProviders: Set<UsageProvider>, now: Date) -> Closing? {
+        let reason = UsageText.reason(for: usage, now: now)
+            .map { Closing.note($0, failure: usage.spokenState(now: now).readsAsFailure) }
         let refreshing = Closing.note(L10n.t(.usageRefreshing), failure: false)
 
         if usage.pinsAccountIdentity {

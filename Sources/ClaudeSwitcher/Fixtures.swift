@@ -380,6 +380,27 @@ enum Fixtures {
                     window(10080, 70, resetsIn: 5 * 86400),
                 ]),
             ], segment: .all)
+        case "usage-held":
+            // One failed read, four rows: numbers still current, the same after a read the user asked for,
+            // numbers that have just become too old, and greyed ones.
+            return demo([
+                afterFailedRead(account(.claude, "cli", "CLI sign-in", .ok, readAgo: 330, windows: [
+                    window(300, 30, resetsIn: 2 * 3600),
+                    window(10080, 55, resetsIn: 4 * 86400),
+                ]), .failed(.network)),
+                afterFailedRead(account(.codex, "standard", "Personal", .ok, auth: .subscription,
+                                        identityKey: "fixture-p", readAgo: 330, windows: [
+                    window(300, 45, resetsIn: 3600),
+                    window(10080, 70, resetsIn: 5 * 86400),
+                ]), .failed(.timeout), asked: true),
+                afterFailedRead(account(.cursor, "cursor", "Cursor sign-in", .ok, auth: .subscription,
+                                        identityKey: "fixture-c", readAgo: 40 * 60, windows: [
+                    window(43200, 64, resetsIn: 12 * 86400),
+                ]), .failed(.serverError)),
+                afterFailedRead(account(.gemini, "current", "Gemini", .ok, readAgo: 660, windows: [
+                    window(1440, 40, resetsIn: 6 * 3600),
+                ]), .failed(.credentialUnreadable), ago: 330),
+            ], segment: .all)
         case "usage-claude-only":
             return demo([
                 account(.claude, "cli", "CLI sign-in", .ok, windows: [
@@ -420,6 +441,16 @@ enum Fixtures {
                      label: label, plan: plan, windows: windows, state: state,
                      readAt: Date().addingTimeInterval(-readAgo), toolVersion: toolVersion,
                      authentication: auth, identityKey: identityKey, resetCredits: resetCredits)
+    }
+
+    /// `read` after a later read of the same sign-in, `ago` seconds ago, failed.
+    private static func afterFailedRead(_ read: AccountUsage, _ state: UsageState, ago: TimeInterval = 0,
+                                        asked: Bool = false) -> AccountUsage {
+        let at = Date().addingTimeInterval(-ago)
+        let failed = AccountUsage(id: read.id, provider: read.provider, accountRef: read.accountRef, label: read.label,
+                                  plan: nil, windows: [], state: state, readAt: at, toolVersion: read.toolVersion,
+                                  authentication: read.authentication, identityKey: read.identityKey)
+        return UsageReadMerge.merged(failed, onto: read, asked: asked, now: at)
     }
 
     /// Claude weekly 75% + Fable 3%; Codex Personal 31% (pinned), Work session 92% + weekly 64%,

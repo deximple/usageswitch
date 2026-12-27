@@ -111,8 +111,8 @@ struct UsageDetailView: View {
             // and send the reader to the page they are on. An unlinked placeholder row has no
             // reading of its own — "Not linked to CLI quota" above is its reason.
             if !(unlinked && p.usage.state == .notReporting),
-               !showsProfileRemedy(p), let reason = UsageText.reason(for: p.usage) {
-                Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
+               !showsProfileRemedy(p), let reason = UsageText.reason(for: p.usage, now: now) {
+                reasonLine(reason, for: p.usage, now: now)
             }
         } else if UsageCollection.canConnect(p.usage, enabledProviders: model.enabledUsageProviders) {
             Text(L10n.t(.usageConnectionHelp)).font(.system(size: 11))
@@ -128,8 +128,14 @@ struct UsageDetailView: View {
             UsageSignInRemedyView(remedy: remedy, provider: p.usage.provider,
                                   subject: "\(UsageText.providerName(p.usage.provider)), \(displayedName(p))",
                                   usage: usage)
-        } else if let reason = UsageText.reason(for: p.usage) {
-            Text(reason).font(.system(size: 11)).foregroundStyle(.secondary)
+        } else if let reason = UsageText.reason(for: p.usage, now: now) {
+            reasonLine(reason, for: p.usage, now: now)
+        }
+        // The numbers below are an earlier read's: when each was, and why the later one has none
+        // where the line above does not say it.
+        if let lastTry = UsageText.lastTry(p.usage, now: now, language: L10n.language) {
+            Text(lastTry).font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         ForEach(UsageRowIdentity.rows(p.usage.windows, among: p.usage.windows)) { row in
             UsageBarRow(usage: p.usage, window: row.window, settings: model, now: now,
@@ -169,6 +175,13 @@ struct UsageDetailView: View {
                 .foregroundStyle(.secondary)
         }.font(Theme.small)
         editor(for: p)
+    }
+
+    /// The list's reason, when the list gives it and in its two tones: a read that went wrong at full
+    /// strength, an expected silence quietly.
+    private func reasonLine(_ reason: String, for usage: AccountUsage, now: Date) -> some View {
+        Text(reason).font(.system(size: 11))
+            .foregroundStyle(usage.spokenState(now: now).readsAsFailure ? Theme.ink : Color.secondary)
     }
 
     /// "Codex · App · Pro Lite": provider, confirmed environment, plan — only what is known.

@@ -4,6 +4,16 @@ import Foundation
 /// a stale number (reset already past when it was read) must not trigger a re-read by itself,
 /// or a failed read would spawn the vendor tools forever.
 public enum UsageRefreshPolicy {
+    /// The wait between two reads.
+    public static let interval: TimeInterval = 300
+    /// The wait while numbers outlive a read that got no answer: the next one can still land before
+    /// they are too old to be current. It ends by itself — past that age nothing is held.
+    public static let heldInterval: TimeInterval = 180
+
+    public static func interval(after usages: [AccountUsage]) -> TimeInterval {
+        usages.contains { $0.isHeld && $0.attempt?.state.gotNoAnswer == true } ? heldInterval : interval
+    }
+
     public static let stallLimit: TimeInterval = 600
     public static let maxAbandonedRefreshes = 2
 
@@ -107,9 +117,11 @@ public struct UsageWakeRecovery: Equatable, Sendable {
     /// expired sign-in, another account, no CLI, a connection turned off — and never a reason to
     /// ask again early.
     private func wantsReread(_ usage: AccountUsage) -> Bool {
-        switch usage.state {
+        // A row that held on to its numbers says how the last read ended beside them.
+        let last = usage.attempt?.state ?? usage.state
+        switch last {
         case .failed:
-            return usage.state.gotNoAnswer
+            return last.gotNoAnswer
         case .notReporting, .unavailable(.refused), .unavailable(.schemaChanged):
             return readableBeforeWaking.contains(usage.id)
         case .ok, .unavailable:

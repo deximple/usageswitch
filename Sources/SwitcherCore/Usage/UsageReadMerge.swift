@@ -1,0 +1,42 @@
+import Foundation
+
+/// What a row shows after a re-read: the new reading, or the numbers it had with the failed read noted
+/// beside them. Merging one reading twice changes nothing.
+public enum UsageReadMerge {
+    public static func merged(_ fresh: AccountUsage, onto previous: AccountUsage?,
+                              asked: Bool = false, now: Date) -> AccountUsage {
+        guard let problem = fresh.problem, let previous, previous.id == fresh.id else { return fresh }
+        let attempt = UsageAttempt(at: fresh.readAt, state: fresh.state,
+                                   asked: asked || previous.attempt?.asked == true, named: fresh.historyLogin != nil)
+        if problem.rule.holdsValue, isCurrent(previous, now: now), !isAnotherSignIn(fresh, than: previous) {
+            var held = previous
+            held.attempt = attempt
+            return held
+        }
+        var kept = fresh.retainingWindows(from: previous, now: now)
+        if !kept.windows.isEmpty { kept.attempt = attempt }
+        return kept
+    }
+
+    private static func isCurrent(_ usage: AccountUsage, now: Date) -> Bool {
+        usage.state == .ok && usage.standsForNow(at: now) && usage.windows.contains { !$0.isStale(now: now) }
+    }
+
+    /// Whether the two reads are known to be of one sign-in.
+    static func isSameSignIn(_ fresh: AccountUsage, _ previous: AccountUsage) -> Bool {
+        guard sameKind(fresh, previous), let login = fresh.historyLogin else { return false }
+        return login == previous.historyLogin
+    }
+
+    /// Whether the new read says whose it is and that is not known to be the earlier one's. A read
+    /// that could not say — the sign-in was not readable, `claude auth status` failed — is not another's.
+    private static func isAnotherSignIn(_ fresh: AccountUsage, than previous: AccountUsage) -> Bool {
+        guard !isSameSignIn(fresh, previous) else { return false }
+        return fresh.historyLogin != nil || !sameKind(fresh, previous)
+    }
+
+    /// A subscription and an API key are two sign-ins; a read that could not tell which is neither's.
+    private static func sameKind(_ a: AccountUsage, _ b: AccountUsage) -> Bool {
+        a.authentication == b.authentication || a.authentication == .unknown || b.authentication == .unknown
+    }
+}

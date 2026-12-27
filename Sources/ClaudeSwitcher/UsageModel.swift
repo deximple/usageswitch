@@ -51,6 +51,8 @@ final class UsageModel: ObservableObject {
     private var abandonedRefreshes = 0
     private var abandonedRefreshGenerations: Set<Int> = []
     private var pendingRefresh = false
+    /// The read that waits in `pendingRefresh` is one the user asked for.
+    private var pendingAsked = false
     /// The in-flight refresh; invalidations cancel it so superseded work can't
     /// overwrite newer values.
     private var refreshTask: Task<Void, Never>?
@@ -88,7 +90,6 @@ final class UsageModel: ObservableObject {
     /// Short re-reads after the Mac wakes with the network still down; the rules are the core's.
     private var wakeRecovery = UsageWakeRecovery()
 
-    static let interval: TimeInterval = 300
     static let tick: TimeInterval = 30
     private static let suggestionCatalog = try? SuggestionCatalog.bundled()
 
@@ -520,7 +521,8 @@ final class UsageModel: ObservableObject {
     /// while that one can't be read — or, with no choice, a pinned one, else the least left that
     /// isn't used up. Which readings are current enough to show is `MenuBarTitle.candidates`' call.
     var menuBarTitle: String? {
-        MenuBarTitle.usageTitle(usages: usages, pins: pins, chosen: settings.menuBarUsageKey, now: Date())
+        MenuBarTitle.usageTitle(usages: usages, hidden: unshownReadingIDs, pins: pins, chosen: settings.menuBarUsageKey,
+                                now: Date())
     }
 
     /// The windows ⚙︎ › Menu Bar Usage offers, in list order: "Codex · Work · Weekly".
@@ -554,11 +556,11 @@ final class UsageModel: ObservableObject {
 
     // MARK: - Refreshing
 
-    private func restartStalledRefreshIfAllowed() -> Bool {
+    private func restartStalledRefreshIfAllowed(asked: Bool = false) -> Bool {
         guard UsageRefreshPolicy.shouldRestartStalledRefresh(
             startedAt: refreshStartedAt, now: Date(), abandoned: abandonedRefreshes) else { return false }
         abandonCurrentRefresh()
-        refresh()
+        refresh(asked: asked)
         return true
     }
 
@@ -617,9 +619,12 @@ final class UsageModel: ObservableObject {
         wakeRecovery = next.recovery
     }
 
-    func refresh() {
+    /// `asked`: the user asked for this read, so a failure is said at once, even beside numbers that are
+    /// still current.
+    func refresh(asked: Bool = false) {
         guard !isDemo else { return }
         pendingRefresh = false
+        pendingAsked = false
         refreshedWithoutClaudeStatus = AppModel.shared.status == nil
         generation += 1
         let generation = generation
@@ -733,7 +738,7 @@ final class UsageModel: ObservableObject {
                 },
                 didCollect: { provider, rows in
                     // Each provider's result lands promptly — a slow peer can't hold the UI hostage.
-                    await MainActor.run { self.publishPartial(provider, rows, generation: generation) }
+                    await MainActor.run { self.publishPartial(provider, rows, generation: generation, asked: asked) }
                 })
             await MainActor.run {
                 self.finish(fresh, generation: generation, env: env)
@@ -753,14 +758,16 @@ final class UsageModel: ObservableObject {
         }
     }
 
-    func requestRefresh() {
+    /// A read now, or right after the one that is running. Asked for by the user unless said otherwise.
+    func requestRefresh(asked: Bool = true) {
         guard !isDemo else { return }
         if isRefreshing {
-            if !restartStalledRefreshIfAllowed() {
+            if !restartStalledRefreshIfAllowed(asked: asked) {
                 pendingRefresh = true
+                pendingAsked = pendingAsked || asked
             }
         } else {
-            refresh()
+            refresh(asked: asked)
         }
     }
 
@@ -851,9 +858,9 @@ final class UsageModel: ObservableObject {
 
     /// A single provider's fresh rows, the moment they arrive: a slow peer holds nothing back, and
     /// `finish` has no row or speed left to work out. Called on MainActor.
-    private func publishPartial(_ provider: UsageProvider, _ rows: [AccountUsage], generation: Int) {
+    private func publishPartial(_ provider: UsageProvider, _ rows: [AccountUsage], generation: Int, asked: Bool) {
         guard generation == self.generation else { return }
-        readings.publish(provider, rows, now: Date())
+        readings.publish(provider, rows, asked: asked, now: Date())
     }
 
     private func forgetAlerts(rowID: String) {
@@ -895,12 +902,12 @@ final class UsageModel: ObservableObject {
         deliverAlerts(now: now)
         isRefreshing = false
         refreshStartedAt = nil
-        let regular = now.addingTimeInterval(Self.interval)
+        let regular = now.addingTimeInterval(UsageRefreshPolicy.interval(after: usages))
         if pendingRefresh {
             // The read asked for meanwhile starts now; the one after it is planned when it ends.
             nextRefresh = regular
             pendingRefresh = false
-            refresh()
+            refresh(asked: pendingAsked)
         } else {
             planNextRefresh(scheduled: regular, now: now)
         }

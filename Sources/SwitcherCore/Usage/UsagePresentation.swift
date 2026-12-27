@@ -156,8 +156,11 @@ public enum UsagePresentations {
                     accountRef: "app:\(account.id)", label: account.label,
                     plan: nil, windows: [], state: .notReporting,
                     readAt: now, toolVersion: nil)
-                // The CLI said so when that reading was made: an aged one no longer says it.
-                let signedInCLI = cli?.standsForNow(at: now) == true
+                // The CLI said so when it was last asked, whether or not its limits came with it: the
+                // numbers a row holds on to may be older than that. An aged answer no longer says it.
+                let signedInCLI = cli.map {
+                    (0...$0.provider.currentReadingLimit).contains(now.timeIntervalSince($0.namedAt))
+                } ?? false
                 out.append(UsageAccountPresentation(
                     usage: row, name: account.label, email: account.email,
                     environment: .app, login: login,

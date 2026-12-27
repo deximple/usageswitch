@@ -59,24 +59,28 @@ public enum ClaudeDefaultCLI {
 
     /// The reading the account's one row shows. Its own CLI profile's when that read — the reading
     /// the row always showed. When the profile could not be read, or there is none, the default
-    /// CLI's reading of the same account if that read. With neither read, the account's own again:
-    /// it is the one that keeps last known numbers.
+    /// CLI's reading of the same account if that read. Numbers just read come before ones held through
+    /// a failed read, whichever row has them. With neither read, the account's own again: it is the one
+    /// that keeps last known numbers.
     public static func reading(own: AccountUsage?, cli: AccountUsage?) -> AccountUsage? {
-        [own, cli].compactMap { $0 }.first { $0.state == .ok } ?? own ?? cli
+        let read = [own, cli].compactMap { $0 }.filter { $0.state == .ok }
+        return read.first { !$0.isHeld } ?? read.first ?? own ?? cli
     }
 
     /// The ids of the readings the list has no row for: the default CLI's, when it is signed in as
     /// a saved account whose row shows that account's own reading. One sign-in was then read twice.
-    /// The reading stays as it was read, but it does not speak a second time on its own — no alert
-    /// besides the row's, no entry of its own among the menu bar's choices.
+    /// The other way round, the account's own, while its row shows what the CLI just read and its own
+    /// numbers are only held through a failed read. The reading stays as it was read, but it does not
+    /// speak a second time on its own — no alert besides the row's, no entry of its own among the menu
+    /// bar's choices.
     public static func unshown(_ readings: [AccountUsage], savedAccountIDs: Set<String>) -> Set<String> {
-        let hidden = readings.filter { cli in
+        Set(readings.compactMap { cli -> String? in
             guard cli.provider == .claude, cli.accountRef == "cli",
-                  let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account) else { return false }
-            let own = readings.first { $0.id == "claude:app:\(account)" }
-            return reading(own: own, cli: cli)?.id != cli.id
-        }
-        return Set(hidden.map(\.id))
+                  let account = cli.defaultCLIAccountID, savedAccountIDs.contains(account),
+                  let own = readings.first(where: { $0.id == "claude:app:\(account)" }) else { return nil }
+            guard reading(own: own, cli: cli)?.id == cli.id else { return cli.id }
+            return own.isHeld ? own.id : nil
+        })
     }
 
     /// The readings the list has a row for: `readings` without `unshown`, keeping their order.
@@ -113,7 +117,7 @@ public enum ClaudeDefaultCLI {
         let accountID = String(usage.accountRef.dropFirst("app:".count))
         guard savedAccountIDs.contains(accountID),
               let cli = readings.first(where: { $0.provider == .claude && $0.accountRef == "cli" }),
-              cli.state == .ok,
+              cli.state == .ok, !cli.isHeld,
               cli.defaultCLIAccountID == accountID,
               cli.standsForNow(at: now),
               reading(own: usage, cli: cli)?.id == usage.id

@@ -392,6 +392,19 @@ struct UsageRefreshPolicyTests {
                      state: .ok, readAt: now, toolVersion: nil)
     }
 
+    @Test("numbers that outlive an unanswered read bring the next one forward")
+    func heldNumbersShortenTheWait() {
+        let read = usage(resetsAt: now.addingTimeInterval(7200))
+        #expect(UsageRefreshPolicy.interval(after: [read.held(.failed(.network), age: 330, now: now)]) == 180)
+        // The vendor answered: asking sooner would not change it.
+        #expect(UsageRefreshPolicy.interval(after: [read.held(.failed(.rateLimited), age: 330, now: now)]) == 300)
+        #expect(UsageRefreshPolicy.interval(after: [read]) == 300)
+        // Nothing left to keep current.
+        var failed = read
+        failed.state = .failed(.network)
+        #expect(UsageRefreshPolicy.interval(after: [failed]) == 300)
+    }
+
     @Test("the interval alone makes a read due")
     func intervalDue() {
         #expect(UsageRefreshPolicy.isDue(now: now, nextRefresh: now, lastReadStartedAt: now,

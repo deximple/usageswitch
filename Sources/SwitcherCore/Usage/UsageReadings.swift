@@ -26,9 +26,9 @@ public struct UsageReadings: Sendable {
         Set(UsageProvider.allCases).subtracting(found.map(\.provider)).forEach { tracker.forget($0) }
     }
 
-    /// One tool's rows, as soon as it answered; once per read.
-    public mutating func publish(_ provider: UsageProvider, _ rows: [AccountUsage], now: Date) {
-        usages = UsageCollection.replacing(provider: provider, readings: rows, in: usages, now: now)
+    /// One tool's rows, as soon as it answered; once per read. `asked`: the user asked for the read.
+    public mutating func publish(_ provider: UsageProvider, _ rows: [AccountUsage], asked: Bool = false, now: Date) {
+        usages = UsageCollection.replacing(provider: provider, readings: rows, in: usages, asked: asked, now: now)
         tracker.update(usages, provider: provider)
     }
 

@@ -41,6 +41,14 @@ struct UsageWakeRecoveryTests {
         #expect(next(awake(), [row(.ok, id: "codex:a"), row(.failed(problem))], after: 5).wait == 30)
     }
 
+    @Test("a row that kept its numbers through the failed read is read again just as soon")
+    func heldNumbersAreRetried() {
+        var before = row(.ok)
+        before.windows = [UsageWindow(durationMinutes: 300, usedPercent: 40, resetsAt: woke.addingTimeInterval(7200))]
+        #expect(next(awake([before]), [before.held(.failed(.network), age: 330, now: woke)], after: 5).wait == 30)
+        #expect(next(awake([before]), [before.held(.failed(.rateLimited), age: 330, now: woke)], after: 5).wait == interval)
+    }
+
     @Test("the waits grow and stop after three re-reads")
     func boundedBackoff() {
         let failed = [row(.failed(.network))]

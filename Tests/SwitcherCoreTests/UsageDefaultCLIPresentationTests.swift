@@ -256,6 +256,41 @@ struct UsageDefaultCLIPresentationTests {
                                                   savedAccountIDs: saved, now: now) == nil)
     }
 
+    /// Numbers just read come before ones held through a failed read, whichever row has them. The other
+    /// reading of the sign-in is then the one without a row, and does not speak a second time.
+    @Test func numbersJustReadComeBeforeHeldOnes() {
+        let accounts = [account("b", name: "Work", email: "work@example.com")], saved: Set<String> = ["b"]
+        let heldOwn = reading("app:b").held(age: 400, now: now)
+        let freshCLI = reading("cli", cliAccount: "b"), heldCLI = freshCLI.held(age: 400, now: now)
+        #expect(presentations([heldOwn, freshCLI], accounts).map(\.usage.id) == ["claude:cli"])
+        #expect(ClaudeDefaultCLI.unshown([heldOwn, freshCLI], savedAccountIDs: saved) == ["claude:app:b"])
+        #expect(ClaudeDefaultCLI.shown([heldOwn, freshCLI], savedAccountIDs: saved).map(\.id) == ["claude:cli"])
+        // Nor does it date the list's footer.
+        #expect(UsagePresentations.listReadAt(ClaudeDefaultCLI.shown([heldOwn, freshCLI], savedAccountIDs: saved), now: now) == now)
+        #expect(presentations([heldOwn, heldCLI], accounts).map(\.usage.id) == ["claude:app:b"])
+        #expect(ClaudeDefaultCLI.unshown([heldOwn, heldCLI], savedAccountIDs: saved) == ["claude:cli"])
+        // A CLI that did not answer the last read confirms nothing for the account's logs.
+        #expect(ClaudeDefaultCLI.foldedDefaultCLI(for: reading("app:b"), in: [reading("app:b"), heldCLI],
+                                                  savedAccountIDs: saved, now: now) == nil)
+    }
+
+    /// The CLI said who it is at its last read, even though its limits did not come with it: the numbers it
+    /// holds may be older than that answer.
+    @Test func theAccountTheCLINamedLastIsInUse() {
+        let accounts = [account("b", name: "Work", email: "work@example.com")]
+        let named = reading("cli", cliAccount: "b").held(age: 660, now: now)
+        #expect(!named.standsForNow(at: now) && now.timeIntervalSince(named.namedAt) == 330)
+        #expect(presentations([named], accounts).map(\.currentEnvironments) == [[.cli]])
+        // It could not say who it is at that read: what it said eleven minutes ago has aged.
+        var silent = reading("cli")
+        silent.state = .failed(.network); silent.windows = []; silent.readAt = now.addingTimeInterval(-330)
+        let unsaid = UsageReadMerge.merged(silent, onto: reading("cli", age: 660, cliAccount: "b"), now: silent.readAt)
+        #expect(unsaid.isHeld && unsaid.defaultCLIAccountID == "b")
+        #expect(presentations([unsaid], accounts).map(\.currentEnvironments) == [[]])
+        let longAgo = reading("cli", cliAccount: "b").held(age: 960, now: now)
+        #expect(presentations([longAgo], accounts).map(\.currentEnvironments) == [[]])
+    }
+
     /// An account that shows the default CLI's usage is linked to a CLI quota: it is not told otherwise.
     @Test func anAccountCarryingTheSignInIsNotCalledUnlinked() throws {
         let accounts = [account("a", name: "Work", email: "work@example.com")]

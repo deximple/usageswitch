@@ -326,6 +326,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case usageSegGuide = "usage.seg.guide"
     case usageLeft = "usage.left"
     case usageUpdatedAgo = "usage.updatedAgo"
+    case usageLastTry = "usage.lastTry"
     case usageNextUpdate = "usage.nextUpdate"
     case usageRefreshingSoon = "usage.refreshingSoon"
     case usageUsedUp = "usage.usedUp"
