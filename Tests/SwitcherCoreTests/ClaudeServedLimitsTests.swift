@@ -51,6 +51,10 @@ struct ClaudeServedLimitsTests {
         #expect(!repeats(served, .withheld, at: 4_000, windows: false, login: nil))
         #expect(repeats(served, .withheld, at: 86_400, windows: false))
         #expect(!repeats(served, .withheld, at: 86_401, windows: false))
+        // No saved account to ask about, then or now: it may be anyone, one without limits too.
+        let unasked = ClaudeServedLimits()
+        #expect(!repeats(unasked, .delivered, at: 0, login: nil))
+        #expect(!repeats(unasked, .withheld, at: 4_000, windows: false, login: nil))
     }
 
     @Test func anotherCLIOrAnotherRowIsNotJudged() {

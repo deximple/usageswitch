@@ -517,7 +517,11 @@ struct ClaudeUsageTests {
         // Two people who are not saved are told apart too.
         let theirs = read(new, failing: false)
         #expect(theirs.state == .ok && row(read(new), after: theirs).isHeld)
-        #expect(row(read(statusJSON(org: "org-8", email: "third@example.invalid")), after: theirs).windows.isEmpty)
+        #expect(row(read(statusJSON(org: "org-9", email: "New@Example.invalid")), after: theirs).isHeld)
+        for third in [statusJSON(org: "org-9", email: "third@example.invalid"),
+                      statusJSON(org: "org-8", email: "new@example.invalid")] {
+            #expect(row(read(third), after: theirs).windows.isEmpty)
+        }
     }
 
     /// With no saved account there is nothing to compare an answer with, so the CLI is not asked.

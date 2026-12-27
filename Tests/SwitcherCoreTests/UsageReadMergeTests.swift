@@ -96,6 +96,14 @@ struct UsageReadMergeTests {
         #expect(out.readAt == at(0) && out.attempt?.at == at(330) && !out.isHeld)
     }
 
+    /// Greyed by a sign-in answer, then a read that got none: the row says the latest, and stays grey.
+    @Test func greyedNumbersAreNotHeldAgain() {
+        let greyed = merge(row(.unavailable(.signInExpired), 120), row(.ok, 0), 120)
+        let next = merge(row(.failed(.network), 330), greyed, 330)
+        #expect(next.state == .failed(.network) && next.attempt?.at == at(330))
+        #expect(display(next, 330) == .lastKnown && next.readAt == at(0))
+    }
+
     @Test(arguments: [UsageState.failed(.accountMismatch), .unavailable(.profileInvalid)])
     func anotherAccountsAnswerClears(state: UsageState) {
         let out = merge(row(state, 330), row(.ok, 0), 330)
@@ -111,6 +119,11 @@ struct UsageReadMergeTests {
     }
 
     // MARK: - Whose numbers they are
+
+    @Test func anotherRowsNumbersAreNotHeld() {
+        let failed = row(.failed(.network), 330, of: "codex:a")
+        #expect(merge(failed, row(.ok, 0, of: "codex:b"), 330) == failed)
+    }
 
     @Test func aChangedSignInKindIsNotHeld() {
         let read = row(.ok, 0, of: "codex:a", kind: .subscription, login: "k")

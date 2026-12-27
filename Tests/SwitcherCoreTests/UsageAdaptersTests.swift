@@ -230,13 +230,19 @@ struct GeminiAdapterTests {
         struct Client: GeminiOAuthClientFinding {
             func client(for cli: URL?) -> (id: String, secret: String)? { (id: "c", secret: "s") }
         }
-        func read(_ access: String, refresh: String?, expired: Bool = false, renews: Bool = false) throws -> AccountUsage {
-            let runner = FakeUsageRunner(), second = refresh.map { #""refreshToken":"\#($0)","# } ?? ""
-            let keychain = #"{"serverName":"main-account","token":{"accessToken":"\#(access)",\#(second)"expiresAt":\#(expired ? 1 : 9999999999999)}}"#
-            runner.respond = { _ in UsageProcessResult(lines: [keychain], outcome: .exited(0)) }
+        func read(_ access: String, refresh: String?, expired: Bool = false, renews: Bool = false,
+                  inFile: Bool = false) throws -> AccountUsage {
+            let runner = FakeUsageRunner(), files = SpyCredentials(), expiry = expired ? 1 : 9999999999999
+            let second = refresh.map { #""refreshToken":"\#($0)","# } ?? ""
+            let keychain = #"{"serverName":"main-account","token":{"accessToken":"\#(access)",\#(second)"expiresAt":\#(expiry)}}"#
+            runner.respond = { _ in inFile ? UsageProcessResult(lines: [], outcome: .exited(44))
+                : UsageProcessResult(lines: [keychain], outcome: .exited(0)) }
+            let old = refresh.map { #""refresh_token":"\#($0)","# } ?? ""
+            files.files["/tmp/gemini-home/.gemini/oauth_creds.json"] =
+                Data(#"{"access_token":"\#(access)",\#(old)"expiry_date":\#(expiry)}"#.utf8)
             // No answer is queued: every request fails as an outage does.
             return try #require(GeminiUsageCollector(
-                enabled: true, http: SpyTransport(), credentials: SpyCredentials(), runner: runner, home: home,
+                enabled: true, http: SpyTransport(), credentials: files, runner: runner, home: home,
                 refreshAllowed: renews, clientFinder: Client(),
                 now: { Date(timeIntervalSince1970: 1_700_000_000) }).collect().first)
         }
@@ -247,6 +253,10 @@ struct GeminiAdapterTests {
         #expect(expired.state == .unavailable(.signInExpired) && expired.signInMark == first.signInMark)
         #expect(renewing.state == .failed(.network) && renewing.signInMark == first.signInMark)
         #expect(try read("a1", refresh: "other").signInMark != first.signInMark)
+        // The older sign-in file holds the same two tokens.
+        for (access, expired) in [("a1", false), ("a2", false), ("a1", true)] {
+            #expect(try read(access, refresh: "r", expired: expired, inFile: true).signInMark == first.signInMark)
+        }
         // Without a refresh token the access token is all there is.
         let alone = try read("a1", refresh: nil)
         #expect(alone.signInMark?.count == 64 && alone.signInMark != first.signInMark)
