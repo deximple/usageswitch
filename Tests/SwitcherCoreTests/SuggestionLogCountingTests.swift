@@ -172,16 +172,17 @@ struct SuggestionLogCountingTests {
     @Test func responsesWithoutNumbersStillCountAsTurns() throws {
         try with { place in
             let start = [emptied("a"), emptied("a"), emptied("b")]
-            try place.write([emptied("")] + start, to: "config/projects/p/one.jsonl", modifiedAt: now - 8000)
+            // Without an ID: before any response, and right behind one.
+            try place.write([emptied("")] + start + [emptied("")], to: "config/projects/p/one.jsonl", modifiedAt: now - 8000)
             let reader = place.reader()
             _ = reader.read(roots: [place.claude], now: now)
-            #expect(counted(reader) == [3, 0])
+            #expect(counted(reader) == [4, 0])
             #expect(reader.recentSummary(now: now).values.map(\.effort) == ["high"])
             // Resumed, they are copied like any other and still count once.
             try place.write(start + [emptied("c")], to: "config/projects/p/two.jsonl", modifiedAt: now - 7000)
             let restarted = place.reader()
             _ = restarted.read(roots: [place.claude], now: now + 300)
-            #expect(counted(restarted) == [4, 0])
+            #expect(counted(restarted) == [5, 0])
         }
     }
 
