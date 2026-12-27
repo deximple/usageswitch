@@ -41,6 +41,16 @@ struct SuggestionLogRootPolicyTests {
                                                  usages: [profileInvalid]))
     }
 
+    @Test("a Claude app root is not read while its numbers are held through a failed read")
+    func aHeldClaudeRowIsNotConfirmed() {
+        let accountRef = "app:profile-id", now = Date(timeIntervalSince1970: 1_800_000_000)
+        var read = usage(.claude, accountRef: accountRef, state: .ok, readAt: now)
+        read.windows = [UsageWindow(durationMinutes: 300, usedPercent: 40, resetsAt: now.addingTimeInterval(3600))]
+        let held = read.held(age: 330, now: now)
+        #expect(held.state == .ok)
+        #expect(!SuggestionLogRootPolicy.includes(provider: .claude, accountRef: accountRef, usages: [held]))
+    }
+
     @Test("Codex API-key rows and missing rows remain eligible")
     func codexApiKeyAndMissingRowsAreIncluded() {
         let accountRef = "codex-home-id"

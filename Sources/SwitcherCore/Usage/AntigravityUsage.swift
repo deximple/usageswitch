@@ -138,17 +138,16 @@ public struct AntigravityUsageCollector: Sendable {
         finish: (UsageState, [UsageWindow], Date?, Bool) -> DiagnosticReading
     ) -> DiagnosticReading {
         guard !Task.isCancelled else { return finish(.failed(.refused), [], nil, false) }
-        guard screenCache.shouldRead(at: now()) else {
-            return finish(.failed(.timeout), [], nil, false)
-        }
+        if let failure = screenCache.waiting(at: now()) { return finish(failure.state, [], failure.at, false) }
         let startedAt = now()
         let result = screen.read(executable: agy, now: startedAt)
         if result.state == .ok, !result.windows.isEmpty {
             screenCache.recordSuccess()
             return finish(.ok, result.windows, now(), false)
         }
-        screenCache.recordFailure(at: now())
-        return finish(result.state, [], nil, result.stoppedAtTrustPrompt)
+        let failedAt = now()
+        screenCache.recordFailure(result.state, at: failedAt)
+        return finish(result.state, [], failedAt, result.stoppedAtTrustPrompt)
     }
 }
 
@@ -355,34 +354,38 @@ public enum AntigravityScope {
 public final class AntigravityUsageScreenCache: @unchecked Sendable {
     static let minimumInterval: TimeInterval = 9 * 60
     private let lock = NSLock()
-    private var lastFailedAt: Date?
+    private var lastFailure: Failure?
 
     public init() {}
 
-    func shouldRead(at now: Date) -> Bool {
+    struct Failure: Equatable {
+        let state: UsageState
+        let at: Date
+    }
+
+    /// The last failed read while the screen is left alone, to be reported as it was: when, and why. nil when
+    /// the screen may be read.
+    func waiting(at now: Date) -> Failure? {
         lock.lock()
         defer { lock.unlock() }
-        if let lastFailedAt, now.timeIntervalSince(lastFailedAt) < Self.minimumInterval {
-            return false
-        }
-        return true
+        return lastFailure.flatMap { (0..<Self.minimumInterval).contains(now.timeIntervalSince($0.at)) ? $0 : nil }
     }
 
     func recordSuccess() {
         lock.lock()
-        lastFailedAt = nil
+        lastFailure = nil
         lock.unlock()
     }
 
-    func recordFailure(at date: Date) {
+    func recordFailure(_ state: UsageState, at date: Date) {
         lock.lock()
-        lastFailedAt = date
+        lastFailure = Failure(state: state, at: date)
         lock.unlock()
     }
 
     public func clear() {
         lock.lock()
-        lastFailedAt = nil
+        lastFailure = nil
         lock.unlock()
     }
 }

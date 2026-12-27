@@ -21,6 +21,8 @@ struct UsageLoginKeyTests {
         }
         /// Gemini names no length, so its limits confirm nothing.
         var hasSpeed: Bool { self != .gemini }
+        /// The tools whose read holds a token to tell two sign-ins apart by (`UsageSignInMark`).
+        var hasMark: Bool { [.copilot, .cursor, .gemini, .grok1, .grok2, .openCode].contains(self) }
     }
 
     private final class World: @unchecked Sendable {
@@ -28,6 +30,8 @@ struct UsageLoginKeyTests {
         let claude: URL
         let runner = FakeUsageRunner(), http = SpyTransport(), credentials = SpyCredentials(), cursor = FakeUsageHTTP()
         var time = Date(timeIntervalSince1970: 1_794_200_000)
+        /// The next read gets no answer, though the sign-in is found as before.
+        var fails = false
         /// Wednesday 2026-11-11 09:00 UTC, and a session that ends two hours from the first read.
         let week = Date(timeIntervalSince1970: 1_794_387_600), session = Date(timeIntervalSince1970: 1_794_207_200)
         let tool = URL(fileURLWithPath: "/usr/bin/true")
@@ -47,7 +51,9 @@ struct UsageLoginKeyTests {
         private func answer(_ lines: [String], _ outcome: UsageProcessResult.Outcome = .exited(0)) {
             runner.respond = { _ in UsageProcessResult(lines: lines, outcome: outcome) }
         }
-        private func body(_ text: String) -> UsageHTTPResponse { UsageHTTPResponse(status: 200, body: Data(text.utf8)) }
+        private func body(_ text: String) -> UsageHTTPResponse {
+            UsageHTTPResponse(status: fails ? 503 : 200, body: Data(text.utf8))
+        }
 
         /// The second Claude answer's reset is half a second later, across the minute.
         private func claudeAnswer(_ used: Int, second: Bool) -> [String] {
@@ -66,7 +72,7 @@ struct UsageLoginKeyTests {
             let rows: [AccountUsage]
             switch source {
             case .claudeDefault:
-                answer(claudeAnswer(used, second: second), .stopped)
+                answer(claudeAnswer(used, second: second), fails ? .timedOut : .stopped)
                 rows = [ClaudeUsageCollector(runner: runner, home: home, managed: managed, binaryPaths: [claude],
                                              workingDirectory: home, now: now).collect()]
             case .claudeSaved:
@@ -75,15 +81,15 @@ struct UsageLoginKeyTests {
                 try Data(#"{"oauthAccount":{"accountUuid":"account-1","organizationUuid":"org-1"}}"#.utf8)
                     .write(to: profile.appendingPathComponent(".claude.json"))
                 let status = #"{"loggedIn":true,"authMethod":"oauth","apiProvider":"firstParty","analyticsDisabled":false,"projectsDirectory":"\#(profile.path)/projects","configDirectory":"\#(profile.path)","email":"p@example.invalid","orgId":"org-1","orgName":"o","subscriptionType":"pro"}"#
-                let usage = claudeAnswer(used, second: second)
+                let usage = claudeAnswer(used, second: second), outcome: UsageProcessResult.Outcome = fails ? .timedOut : .stopped
                 runner.respond = { $0.arguments.first == "auth" ? UsageProcessResult(lines: [status], outcome: .exited(0))
-                    : UsageProcessResult(lines: usage, outcome: .stopped) }
+                    : UsageProcessResult(lines: usage, outcome: outcome) }
                 rows = [try #require(ClaudeProfileUsageCollector(
                     binding: ClaudeProfileBinding(accountId: "saved-1", accountUuid: "account-1", orgUuid: "org-1", profilePath: profile.path),
                     runner: runner, home: home, managed: managed, binaryPaths: [claude],
                     excludedRoots: [home.appendingPathComponent("store", isDirectory: true)], workingDirectory: home, now: now).collect())]
             case .codex:
-                answer([#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":\#(used),"windowDurationMins":10080,"resetsAt":\#(1_794_387_600 + (second ? 1 : 0))},"secondary":null,"planType":"plus"}}}"#], .stopped)
+                answer([#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":\#(used),"windowDurationMins":10080,"resetsAt":\#(1_794_387_600 + (second ? 1 : 0))},"secondary":null,"planType":"plus"}}}"#], fails ? .timedOut : .stopped)
                 let account = CodexAccount(id: "standard", kind: .standard, label: "Codex", customName: nil, defaultName: "a",
                                            home: home.path, homePath: "~/.codex",
                                            identity: CodexIdentity(mode: .chatgpt, email: "a@example.invalid", accountId: "account"),
@@ -97,7 +103,8 @@ struct UsageLoginKeyTests {
                 rows = CopilotUsageCollector(enabled: true, http: http, runner: runner, cli: tool, home: home, now: now).collect()
             case .cursor:
                 answer(["token"])
-                cursor.respond = { _ in (200, Data(#"{"billingCycleStart":"1792814400000","billingCycleEnd":"1795492800000","planUsage":{"totalPercentUsed":\#(used)}}"#.utf8)) }
+                let status = fails ? 503 : 200
+                cursor.respond = { _ in (status, Data(#"{"billingCycleStart":"1792814400000","billingCycleEnd":"1795492800000","planUsage":{"totalPercentUsed":\#(used)}}"#.utf8)) }
                 rows = CursorUsageCollector(enabled: true, runner: runner, http: cursor, home: home, now: now).collect()
             case .devin:
                 file(".local/share/devin/credentials.toml", #"api_key = "d1""#)
@@ -118,18 +125,19 @@ struct UsageLoginKeyTests {
                                           environment: [:], now: now).collect()
             case .grok2:
                 file(".grok/auth.json", #"{"cursor::session":{"key":"k","oidc_issuer":"https://cursor.com","refresh_token":"r"}}"#)
-                answer([#"{"status":"ok","usedPercent":\#(used),"period":"weekly","resetsAt":"\#(iso(week))","plan":"Pro"}"#])
+                answer([#"{"status":"ok","usedPercent":\#(used),"period":"weekly","resetsAt":"\#(iso(week))","plan":"Pro"}"#], fails ? .timedOut : .exited(0))
                 rows = GrokUsageCollector(enabled: true, http: http, credentials: credentials, runner: runner, cli: tool, home: home,
                                           environment: [:], now: now).collect()
             case .antigravity:
-                answer([#"{"status":"SUCCESS","response":"","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":\#(Double(left) / 100),"reset_time":"\#(iso(week))"},{"window":"5h","remaining_fraction":1}]}]}}}"#])
+                answer([#"{"status":"SUCCESS","response":"","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":\#(Double(left) / 100),"reset_time":"\#(iso(week))"},{"window":"5h","remaining_fraction":1}]}]}}}"#], fails ? .timedOut : .exited(0))
                 rows = AntigravityUsageCollector(enabled: true, runner: runner, home: home, agy: tool, workingDirectory: home, now: now).collect()
             case .openCode:
                 file(".local/share/opencode/auth.json", #"{"opencode-go":{"type":"api","key":"sk-1"}}"#)
                 http.queue = [body(#"{"usage":{"weekly":{"percent":\#(used),"resetsAt":"\#(iso(week))"}}}"#)]
                 rows = OpenCodeUsageCollector(enabled: true, http: http, credentials: credentials, home: home, now: now).collect()
             }
-            #expect(rows.count == 1 && rows.first?.state == .ok, "\(source): \(rows.map(\.state))")
+            #expect(rows.count == 1 && (fails ? rows.first?.state.gotNoAnswer == true : rows.first?.state == .ok),
+                    "\(source): \(rows.map(\.state))")
             return try #require(rows.first)
         }
     }
@@ -159,6 +167,43 @@ struct UsageLoginKeyTests {
         #expect(abs(at.timeIntervalSince(second.readAt) - 2880) < 1)  // 6 points in 320 s, 54 to go
     }
 
+    /// A failed read has to say it too: that is the read the mark is for.
+    @Test("a read made with a token carries its mark, whether or not it was answered", arguments: Source.allCases)
+    func marks(source: Source) throws {
+        let world = try World()
+        let first = try world.read(source, used: 40, second: false), second = try world.read(source, used: 46, second: true)
+        world.fails = true
+        let failed = try world.read(source, used: 0, second: false)
+        #expect((first.signInMark?.count == 64) == source.hasMark)
+        #expect(second.signInMark == first.signInMark && failed.signInMark == first.signInMark)
+        let mark = first.signInMark ?? "no mark"
+        let saved = try JSONEncoder().encode(UsageSnapshot(usages: [first, failed], generatedAt: first.readAt, showEmails: true))
+        #expect(!String(decoding: saved, as: UTF8.self).contains(mark))
+    }
+
+    /// Eleven minutes after the last good read the numbers are no longer current. They stay, greyed, where
+    /// the failed read itself shows whose they are.
+    @Test("a failed read keeps the last numbers of every tool whose sign-in can be told", arguments: Source.allCases)
+    func lastNumbersStay(source: Source) throws {
+        let world = try World()
+        let read = try world.read(source, used: 40, second: false)
+        world.fails = true
+        world.time += 660
+        let failed = try world.read(source, used: 0, second: false)
+        let row = UsageReadMerge.merged(failed, onto: read, now: world.time)
+        let known = source.hasMark || source.evidence != .none
+        #expect(row.windows == (known ? read.windows : []) && row.showsLastKnown == known, "\(source)")
+        #expect(row.readAt == (known ? read.readAt : failed.readAt) && row.state == failed.state)
+    }
+
+    @Test func aMarkIsTheSignInsAlone() {
+        #expect(UsageSignInMark.of(.cursor, "secret") == UsageSignInMark.of(.cursor, "secret"))
+        #expect(UsageSignInMark.of(.cursor, "secret") != UsageSignInMark.of(.grok, "secret"))
+        #expect(UsageSignInMark.of(.opencode, "secret", "one") != UsageSignInMark.of(.opencode, "secret", "two"))
+        #expect(UsageSignInMark.of(.opencode, "a|b", "") != UsageSignInMark.of(.opencode, "a", "b|"))
+        #expect(!UsageSignInMark.of(.cursor, "secret").contains("secret"))
+    }
+
     @Test("Devin: one key is one login, another key is another, and neither is written down")
     func devinKey() throws {
         func read(_ key: String?, status: Int = 200) throws -> AccountUsage {
@@ -176,8 +221,9 @@ struct UsageLoginKeyTests {
         #expect(refused.state == .failed(.serverError) && refused.identityKey == one.identityKey)
         let nobody = try read(nil)
         #expect(nobody.state == .unavailable(.noSignIn) && nobody.identityKey == nil)
-        // It changes neither what a failed read keeps nor what is saved.
-        #expect(refused.retainingWindows(from: one, now: one.readAt).windows.isEmpty)
+        // Known to be the same sign-in, its last numbers stay; another key's do not. Neither is saved.
+        #expect(refused.retainingWindows(from: one, now: one.readAt).windows == one.windows)
+        #expect(refused.retainingWindows(from: other, now: one.readAt).windows.isEmpty)
         let saved = try JSONEncoder().encode(UsageSnapshot(usages: [one], generatedAt: one.readAt, showEmails: true))
         #expect(!String(decoding: saved, as: UTF8.self).contains(try #require(one.identityKey)))
     }

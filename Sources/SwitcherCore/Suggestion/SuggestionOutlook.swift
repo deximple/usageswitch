@@ -111,9 +111,7 @@ public enum SuggestionOutlook {
         // The same bounds the engine holds the warning level to; anything else forecasts nothing.
         guard warnThreshold.isFinite, (50...99).contains(warnThreshold) else { return [] }
         let perAccount = usages.compactMap { usage -> RunOut? in
-            guard usage.state == .ok,
-                  (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(usage.readAt))
-            else { return nil }
+            guard usage.state == .ok, usage.standsForNow(at: now) else { return nil }
             return usage.windows.compactMap { window -> RunOut? in
                 guard hasRoom(window, warnThreshold: warnThreshold), !window.isStale(now: now),
                       !UsageLimitHold.isHeld(window, among: usage.windows, now: now)
@@ -160,8 +158,7 @@ public enum SuggestionOutlook {
         guard report.options.isEmpty, warnThreshold.isFinite, (50...99).contains(warnThreshold)
         else { return [] }
         let tools = usages.compactMap { usage -> OtherTool? in
-            guard usage.state == .ok,
-                  (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(usage.readAt)),
+            guard usage.state == .ok, usage.standsForNow(at: now),
                   harnessMap.candidateModels(for: usage.provider, catalog: catalog).allSatisfy({
                       harnessMap.spentWindows(in: usage, for: $0).isEmpty
                   })
@@ -195,8 +192,7 @@ public enum SuggestionOutlook {
         let blockedIDs = Set(report.excluded.filter { $0.reason == .overWarnThreshold }
             .map(\.accountID))
         let holders = usages.filter { usage in
-            guard usage.state == .ok,
-                  (0...SuggestionEngine.maximumReadingAge).contains(now.timeIntervalSince(usage.readAt)),
+            guard usage.state == .ok, usage.standsForNow(at: now),
                   let credits = usage.resetCredits, credits.available > 0 else { return false }
             // Every reset could have lapsed only if as many expiries passed as resets are held.
             return credits.expiries.filter { $0 <= now }.count < credits.available

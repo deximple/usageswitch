@@ -140,7 +140,7 @@ struct UsageFooter: View {
                 Group {
                     if model.isRefreshing {
                         Text(L10n.t(.usageRefreshing))
-                    } else if let lastRead = model.usages.map(\.readAt).max() {
+                    } else if let lastRead = UsagePresentations.listReadAt(model.shownUsages, now: context.date) {
                         Text(UsageText.updatedAgo(readAt: lastRead, now: context.date))
                     }
                 }
@@ -158,7 +158,7 @@ struct UsageFooter: View {
                 // front of them: the footer, and the menu with it, keeps one height.
                 ZStack(alignment: .leading) {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let lastRead = model.usages.map(\.readAt).max() {
+                        if let lastRead = UsagePresentations.listReadAt(model.shownUsages, now: context.date) {
                             Text(UsageText.updatedAgo(readAt: lastRead, now: context.date))
                                 .font(Theme.small).foregroundStyle(Theme.inkMuted)
                         }
@@ -514,8 +514,8 @@ struct UsageContent: View {
                                                   among: usage.windows)) { row in
                         limitRow(usage, row.window, now: now)
                     }
-                    if let reason = UsageText.reason(for: usage) { UsageNote(text: reason) }
-                } else if let reason = UsageText.reason(for: usage) {
+                    if let reason = UsageText.reason(for: usage, now: now) { UsageNote(text: reason) }
+                } else if let reason = UsageText.reason(for: usage, now: now) {
                     UsageNote(text: reason)
                 }
             }
@@ -530,7 +530,7 @@ struct UsageContent: View {
     }
 
     private func currentLabel(_ usage: AccountUsage) -> String {
-        guard let presentation = presentations.first(where: { $0.id == usage.id }) else {
+        guard let presentation = presentations.first(where: { $0.isRow(of: usage.id) }) else {
             return model.label(of: usage)
         }
         return UsageBoardAccount.shownName(presentation.name, showEmails: settings.showEmails)
@@ -589,7 +589,7 @@ struct UsageContent: View {
             // The Guide's own rows stand on the menu's grid, like the list under them.
             UsageGlanceRow(row: UsageBoardRow(usage: usage, window: window, now: now, compact: true,
                                               pace: model.pace[key], held: model.heldBarRole(usage, window),
-                                              pinned: settings.usagePins.contains(key),
+                                              pinned: model.pins.contains(key),
                                               warnAt: Double(settings.usageWarnPercent)),
                            provider: usage.provider)
         } else {
@@ -767,7 +767,7 @@ struct UsageBarRow: View {
     /// is decided in Core (`UsageBoardRow`), where tests hold it. This view only draws it.
     private var board: UsageBoardRow {
         UsageBoardRow(usage: usage, window: window, now: now, compact: false, pace: pace, held: held,
-                      pinned: settings.usagePins.contains(UsagePriority.key(usage, window)),
+                      pinned: AppModel.usage.pins.contains(UsagePriority.key(usage, window)),
                       warnAt: Double(settings.usageWarnPercent))
     }
 
@@ -884,7 +884,7 @@ struct UsageRefreshButton: View {
     @ObservedObject var model: UsageModel
 
     var body: some View {
-        Button { model.refresh() } label: {
+        Button { model.refresh(asked: true) } label: {
             // A ProgressView instead of a repeatForever rotation: endless value animations
             // are not reliably cancelled by assigning the model value back.
             ZStack {

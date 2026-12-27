@@ -154,9 +154,12 @@ public struct CursorUsageCollector: Sendable {
     public static let rowAccountRef = "cursor"
 
     public func collect() -> [AccountUsage] {
+        var mark: String?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = []) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .cursor, accountRef: Self.rowAccountRef, label: "Cursor",
-                         plan: nil, windows: windows, state: state, readAt: now(), toolVersion: nil)
+            var row = AccountUsage(id: Self.rowID, provider: .cursor, accountRef: Self.rowAccountRef, label: "Cursor",
+                                   plan: nil, windows: windows, state: state, readAt: now(), toolVersion: nil)
+            row.signInMark = mark
+            return row
         }
         guard enabled else { return [] }
         var token: String
@@ -165,6 +168,7 @@ public struct CursorUsageCollector: Sendable {
         case .absent: return [finish(.unavailable(.noSignIn))]
         case .unreadable: return [finish(.failed(.credentialUnreadable))]
         }
+        mark = UsageSignInMark.of(.cursor, token)
         // cursor-agent does not refresh its stored token on its own, but a browser
         // `cursor-agent login` session (about 60 days) renews it whenever the CLI runs —
         // ask once, then read the token again. API-key sign-ins (~1 hour) have no session
@@ -177,6 +181,7 @@ public struct CursorUsageCollector: Sendable {
             case .absent: break
             case .token(let renewed):
                 token = renewed
+                mark = UsageSignInMark.of(.cursor, renewed)
                 renewalTimedOut = renewal.outcome == .timedOut
                 // Only once it has really expired: the CLI may leave a token alone inside its
                 // last minute, and that one still gets its try after it expires. And only when the

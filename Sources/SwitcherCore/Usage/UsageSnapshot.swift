@@ -51,24 +51,26 @@ public struct UsageSnapshot: Codable, Equatable, Sendable {
         self.generatedAt = generatedAt
         accounts = Self.makeAccounts(usages.map {
             ($0, UsageText.accountLabel($0, showEmails: false))
-        })
+        }, now: generatedAt)
     }
 
     /// Shared row mapping. Account-backed ids and refs are replaced with presentation-order
     /// ordinals; stable singleton provider refs remain useful and do not identify a user.
-    private static func makeAccounts(_ rows: [(AccountUsage, String)]) -> [Account] {
+    private static func makeAccounts(_ rows: [(AccountUsage, String)], now: Date) -> [Account] {
         var ordinals = OpaqueOrdinals()
         return rows.map { usage, label in
             let identity = ordinals.identity(provider: usage.provider.rawValue,
                                              id: usage.id, accountRef: usage.accountRef)
-            return account(usage, label: label, id: identity.id, accountRef: identity.accountRef)
+            return account(usage, label: label, id: identity.id, accountRef: identity.accountRef, now: now)
         }
     }
 
     private static func account(_ usage: AccountUsage, label: String,
-                               id: String, accountRef: String?) -> Account {
+                               id: String, accountRef: String?, now: Date) -> Account {
+        // Numbers kept through a failed read are current until they are too old, and the file may be written later.
+        let isOld = !usage.standsForNow(at: now)
         let (state, problem): (String, String?)
-        switch usage.state {
+        switch isOld ? (usage.attempt?.state ?? usage.state) : usage.state {
         case .ok: (state, problem) = ("ok", nil)
         case .notReporting: (state, problem) = ("notReporting", nil)
         case .unavailable(let p): (state, problem) = ("unavailable", p.rawValue)
@@ -161,7 +163,7 @@ public struct UsageSnapshot: Codable, Equatable, Sendable {
     /// never a stale collected label. No email/owner/identityKey is serialized.
     public init(presentations: [UsageAccountPresentation], generatedAt: Date) {
         self.generatedAt = generatedAt
-        accounts = Self.makeAccounts(presentations.map { ($0.usage, $0.name) })
+        accounts = Self.makeAccounts(presentations.map { ($0.usage, $0.name) }, now: generatedAt)
     }
 
     /// Direct memberwise init used only by `masked()` — never writes a label it didn't mask.

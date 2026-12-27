@@ -414,6 +414,11 @@ struct APITests {
         #expect(APIBudgetMath.showUsageListBalance(usedPercent: 95, remainingUSD: 1))
         #expect(!APIBudgetMath.showUsageListBalance(usedPercent: 94.99, remainingUSD: 1))
         #expect(!APIBudgetMath.showUsageListBalance(usedPercent: 99, remainingUSD: 0))
+        // A limit that has reset since it was read is no reason to look for other money.
+        let read = [UsageWindow(durationMinutes: 300, usedPercent: 98, resetsAt: now),
+                    UsageWindow(durationMinutes: 10_080, usedPercent: 40, resetsAt: now + 86_400)]
+        #expect(APIBudgetMath.showUsageListBalance(windows: read, remainingUSD: 1, now: now - 1))
+        #expect(!APIBudgetMath.showUsageListBalance(windows: read, remainingUSD: 1, now: now))
         let windows = [UsageWindow(durationMinutes: 300, usedPercent: 20, resetsAt: nil),
                        UsageWindow(durationMinutes: 10_080, usedPercent: 49, resetsAt: nil)]
         #expect(APIBudgetMath.showSubscriptionRoom(dailyRateUSD: 5,

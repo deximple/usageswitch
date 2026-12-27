@@ -24,6 +24,24 @@ public enum UsagePriority {
         "\(usage.id)/\(window.kind.rawValue)/\(window.scope ?? "")"
     }
 
+    /// `key` as the list has it: a limit of a reading without a row (`ClaudeDefaultCLI.standIns`) is the same limit
+    /// of the reading its row shows.
+    static func onItsRow(_ key: String, _ standIns: [String: String]) -> String {
+        guard let own = standIns.first(where: { key.hasPrefix($0.key + "/") }) else { return key }
+        return own.value + key.dropFirst(own.key.count)
+    }
+
+    /// The pinned limits as the list has them.
+    public static func pins(_ pins: [String], standIns: [String: String]) -> Set<String> {
+        Set(pins.map { onItsRow($0, standIns) })
+    }
+
+    /// `pins` once the limit `key` of a row is pinned or taken off, whichever of the row's readings it was pinned on.
+    public static func toggling(_ key: String, in pins: [String], standIns: [String: String]) -> [String] {
+        let others = pins.filter { onItsRow($0, standIns) != key }
+        return others.count < pins.count ? others : (pins + [key]).sorted()
+    }
+
     /// Pinned windows appear under Pinned only, stale or not. The rest go by the whole percent the
     /// row shows, like its bar: a row that reads 0% with the reset still ahead is Used Up, one at
     /// the `runningOutAt` warning line or past it is Running Out. A stale window (reset passed)

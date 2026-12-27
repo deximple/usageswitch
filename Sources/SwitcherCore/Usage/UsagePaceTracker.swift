@@ -3,7 +3,7 @@ import Foundation
 /// How fast every listed limit drains, from each account's previous good reading. Memory only: a
 /// restart starts over.
 public struct UsagePaceTracker: Sendable {
-    /// By `UsagePriority.key`; only rows whose last read worked have one.
+    /// By `UsagePriority.key`; only rows whose numbers are current have one.
     public private(set) var readings: [String: UsagePace.Reading] = [:]
     /// The last good reading of each row, by `AccountUsage.id`.
     private var rows: [String: Row] = [:]
@@ -12,7 +12,7 @@ public struct UsagePaceTracker: Sendable {
         let readAt: Date
         let loginKey: String?
         let samples: [String: UsagePace.Sample]
-        /// What was said of its limits; `readings` has nothing while the row's last read has failed.
+        /// What was said of its limits; `readings` has nothing while the row has no current numbers.
         let said: [String: UsagePace.Reading]
     }
 
@@ -20,7 +20,7 @@ public struct UsagePaceTracker: Sendable {
 
     /// Takes in what is listed now; `provider` narrows it to one tool while slower tools are still
     /// being read. A reading it already has changes nothing, so the same one may arrive again. A row
-    /// that is gone is dropped; one that failed has no speed but keeps its last good reading, which
+    /// that is gone is dropped; one without current numbers has no speed but keeps its last good reading, which
     /// its age rules out on its own.
     public mutating func update(_ usages: [AccountUsage], provider: UsageProvider? = nil) {
         let scope = provider.map { $0.rawValue + ":" } ?? ""

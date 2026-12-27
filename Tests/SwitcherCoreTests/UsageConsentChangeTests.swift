@@ -91,10 +91,10 @@ struct UsageConsentChangeTests {
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
         func hasAntigravityBackoff() -> Bool {
-            !antigravity.shouldRead(at: now)
+            antigravity.waiting(at: now) != nil
         }
         func fill() {
-            antigravity.recordFailure(at: now)
+            antigravity.recordFailure(.failed(.timeout), at: now)
             gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
             cursor.record("expired")
         }
@@ -140,12 +140,12 @@ struct UsageConsentChangeTests {
         let key = Data("refresh".utf8)
         UsageCollection.forgetSignIns(of: UsageCollection.revokedProviders(enabledProviders: []),
                                       antigravity: antigravity, gemini: gemini, cursor: cursor)
-        antigravity.recordFailure(at: now)
+        antigravity.recordFailure(.failed(.timeout), at: now)
         gemini.store(for: key, accessToken: "late", validUntil: now.addingTimeInterval(600))
         cursor.record("late")
         UsageCollection.readEnded(enabledProviders: [], antigravity: antigravity, gemini: gemini,
                                   cursor: cursor)
-        #expect(antigravity.shouldRead(at: now))
+        #expect(antigravity.waiting(at: now) == nil)
         #expect(gemini.value(for: key, at: now) == nil)
         #expect(!cursor.contains("late"))
     }
@@ -156,12 +156,12 @@ struct UsageConsentChangeTests {
         let gemini = GeminiAccessTokenCache()
         let cursor = CursorRenewalAttemptCache()
         let key = Data("refresh".utf8)
-        antigravity.recordFailure(at: now)
+        antigravity.recordFailure(.failed(.timeout), at: now)
         gemini.store(for: key, accessToken: "g", validUntil: now.addingTimeInterval(600))
         cursor.record("expired")
         UsageCollection.readEnded(enabledProviders: [.antigravity, .gemini, .cursor],
                                   antigravity: antigravity, gemini: gemini, cursor: cursor)
-        #expect(!antigravity.shouldRead(at: now))
+        #expect(antigravity.waiting(at: now) != nil)
         #expect(gemini.value(for: key, at: now) != nil)
         #expect(cursor.contains("expired"))
     }

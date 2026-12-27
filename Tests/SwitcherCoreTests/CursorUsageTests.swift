@@ -432,8 +432,8 @@ extension CursorUsageTests {
                                              home: home, endpoint: endpoint,
                                              now: { Date(timeIntervalSince1970: 1_780_000_000) },
                                              cursorAgent: agent)
-        let state = collector.collect().first?.state
-        #expect(state == .ok)
+        let row = collector.collect().first
+        #expect(row?.state == .ok && row?.signInMark == UsageSignInMark.of(.cursor, renewed))
         #expect(http.calls.count == 1)
         #expect(keychainReads.value == 2)
         #expect(runner.requests.contains {
@@ -591,9 +591,11 @@ extension CursorUsageTests {
                 : UsageProcessResult(lines: [], outcome: outcome)
         }
         let http = fakeHTTP(usage: UsageFixture.cursorSplit)
-        let state = agentCollector(home: home, runner: runner, http: http,
-                                   renewalAttempts: CursorRenewalAttemptCache()).collect().first?.state
-        #expect(state == .failed(.credentialUnreadable))
+        let row = agentCollector(home: home, runner: runner, http: http,
+                                 renewalAttempts: CursorRenewalAttemptCache()).collect().first
+        #expect(row?.state == .failed(.credentialUnreadable))
+        // Whose it is was read before the renewal.
+        #expect(row?.signInMark == UsageSignInMark.of(.cursor, expired))
         #expect(statusRuns(runner) == 1 && http.calls.isEmpty)
     }
 

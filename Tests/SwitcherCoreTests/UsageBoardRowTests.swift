@@ -148,6 +148,17 @@ struct UsageBoardRowTests {
         #expect(compact.runsOutAt == nil)
     }
 
+    /// Numbers held through a failed read are current for ten minutes; after that the row reads out why.
+    @Test func aHeldNumberIsReadOutWithItsReasonOnceItIsTooOld() throws {
+        let limit = window(used: 31)
+        let reason = try #require(UsageText.reason(.failed(.network), provider: .codex))
+        let current = row(limit, in: usage([limit]).held(age: 330, now: now))
+        #expect(current.isCurrent && current.left == 69 && !current.summary.contains(reason))
+        let old = row(limit, in: usage([limit]).held(age: 660, now: now))
+        #expect(old.marker == .notCurrent && old.left == nil)
+        #expect(old.summary.contains(L10n.t(.usageLastKnownA11y)) && old.summary.contains(reason))
+    }
+
     /// With a line beneath, the last-known number stays and the line says how old it is.
     @Test func theWideRowKeepsTheLastKnownNumberAndSaysItsAge() {
         let limit = window(used: 31)

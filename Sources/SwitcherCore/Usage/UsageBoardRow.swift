@@ -135,8 +135,8 @@ public struct UsageBoardRow: Equatable, Sendable {
         switch display {
         case .resetSinceRead:
             parts += [L10n.t(.usageResetSinceRead), age]
-        case .lastKnown where usage.state != .ok:
-            parts += [L10n.t(.usageLastKnownA11y), age, UsageText.reason(for: usage)]
+        case .lastKnown where usage.spokenState(now: now) != .ok:
+            parts += [L10n.t(.usageLastKnownA11y), age, UsageText.reason(for: usage, now: now)]
         case .current:
             parts += [levelLabel, window.resetsAt.flatMap { UsageText.resetsInClause($0, now: now) },
                       compact ? verdict.map { Self.spoken($0, now: now) } : runOutText]

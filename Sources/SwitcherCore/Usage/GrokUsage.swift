@@ -70,9 +70,8 @@ public struct GrokUsageCollector: Sendable {
         return host == "cursor.com" || host.hasSuffix(".cursor.com")
     }
 
-    private func inspectAuth() -> AuthLookup {
-        guard let data = credentials.read(authFile),
-              let object = UsageJSON.object(data) else { return .none }
+    private func inspectAuth(_ data: Data?) -> AuthLookup {
+        guard let data, let object = UsageJSON.object(data) else { return .none }
 
         var sawExpired = false
         var xaiEntries: [(key: String, userID: String?, expiry: Date?)] = []
@@ -141,14 +140,20 @@ public struct GrokUsageCollector: Sendable {
     }
 
     public func collect() -> [AccountUsage] {
+        var mark: String?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = [],
                     plan: String? = nil) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .grok, accountRef: Self.rowAccountRef,
-                         label: "Grok", plan: plan, windows: windows,
-                         state: state, readAt: now(), toolVersion: nil)
+            var row = AccountUsage(id: Self.rowID, provider: .grok, accountRef: Self.rowAccountRef,
+                                   label: "Grok", plan: plan, windows: windows,
+                                   state: state, readAt: now(), toolVersion: nil)
+            row.signInMark = mark
+            return row
         }
         guard enabled else { return [] }
-        switch inspectAuth() {
+        let auth = credentials.read(authFile)
+        // The whole file: with a Cursor sign-in the read goes through `grok`, which picks its own entry.
+        mark = auth.map { UsageSignInMark.of(.grok, String(decoding: $0, as: UTF8.self)) }
+        switch inspectAuth(auth) {
         case .xaiToken(let key, let userID):
             return [collectXAI(key: key, userID: userID, finish: finish)]
         case .cursorCLI:

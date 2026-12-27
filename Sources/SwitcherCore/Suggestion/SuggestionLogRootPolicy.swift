@@ -7,7 +7,8 @@ public enum SuggestionLogRootPolicy {
             .max { $0.readAt < $1.readAt }
         switch provider {
         case .claude where accountRef.hasPrefix("app:"):
-            return latest?.state == .ok
+            // Held numbers are an earlier read's: the last one did not confirm whose profile this is.
+            return latest?.state == .ok && latest?.isHeld == false
         case .codex:
             return latest?.state != .failed(.accountMismatch)
         default:

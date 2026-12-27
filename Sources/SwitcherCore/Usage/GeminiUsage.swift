@@ -42,9 +42,10 @@ public struct GeminiUsageCollector: Sendable {
     }
 
     private enum CredentialResult {
-        case token(String)
-        /// Stored credential parsed fine but expired; carries any refresh token found.
-        case expired(refreshToken: String?)
+        /// `refreshToken`: what stays the same when the access token is renewed, about once an hour.
+        case token(String, refreshToken: String? = nil)
+        /// Stored credential parsed fine but expired; carries it and any refresh token found.
+        case expired(String, refreshToken: String?)
         case unavailable(UsageProblem)
         case failed(UsageProblem)
     }
@@ -70,10 +71,11 @@ public struct GeminiUsageCollector: Sendable {
                   let access = UsageJSON.token(token["accessToken"]) else {
                 return .unavailable(.schemaChanged)
             }
+            let refreshToken = UsageJSON.token(token["refreshToken"])
             guard expiry > now().timeIntervalSince1970 * 1000 else {
-                return .expired(refreshToken: UsageJSON.token(token["refreshToken"]))
+                return .expired(access, refreshToken: refreshToken)
             }
-            return .token(access)
+            return .token(access, refreshToken: refreshToken)
         case .tooLong: return .unavailable(.schemaChanged)
         case .cancelled: return .unavailable(.refused)
         // Not the same as no item: the file may hold another sign-in.
@@ -89,10 +91,11 @@ public struct GeminiUsageCollector: Sendable {
               let access = UsageJSON.token(object["access_token"]) else {
             return .unavailable(.schemaChanged)
         }
+        let refreshToken = UsageJSON.token(object["refresh_token"])
         guard expiry > now().timeIntervalSince1970 * 1000 else {
-            return .expired(refreshToken: UsageJSON.token(object["refresh_token"]))
+            return .expired(access, refreshToken: refreshToken)
         }
-        return .token(access)
+        return .token(access, refreshToken: refreshToken)
     }
 
     /// The Gemini CLI's access token lives ~1 h and is refreshed only when `gemini`
@@ -137,20 +140,26 @@ public struct GeminiUsageCollector: Sendable {
     }
 
     public func collect() -> [AccountUsage] {
+        var mark: String?
         func finish(_ state: UsageState, _ windows: [UsageWindow] = [], plan: String? = nil) -> AccountUsage {
-            AccountUsage(id: Self.rowID, provider: .gemini, accountRef: Self.rowAccountRef,
-                         label: "Gemini", plan: plan, windows: windows,
-                         state: state, readAt: now(), toolVersion: nil)
+            var row = AccountUsage(id: Self.rowID, provider: .gemini, accountRef: Self.rowAccountRef,
+                                   label: "Gemini", plan: plan, windows: windows,
+                                   state: state, readAt: now(), toolVersion: nil)
+            row.signInMark = mark
+            return row
         }
         guard enabled else { return [] }
         let key: String
         switch token() {
-        case .token(let access): key = access
+        case .token(let access, let refreshToken):
+            key = access
+            mark = UsageSignInMark.of(.gemini, refreshToken ?? access)
         case .unavailable(let problem): return [finish(.unavailable(problem))]
         case .failed(let problem): return [finish(.failed(problem))]
-        case .expired(let refreshToken):
+        case .expired(let access, let refreshToken):
+            mark = UsageSignInMark.of(.gemini, refreshToken ?? access)
             switch refreshAccess(refreshToken) {
-            case .token(let access): key = access
+            case .token(let renewed, _): key = renewed
             case .unavailable(let problem): return [finish(.unavailable(problem))]
             case .failed(let problem): return [finish(.failed(problem))]
             case .expired: return [finish(.unavailable(.signInExpired))]

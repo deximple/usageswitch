@@ -59,27 +59,42 @@ public enum MenuBarTitle {
     }
 
     /// The windows that may feed the bar, one list per account in `usages` order (an account with
-    /// nothing to offer keeps its place with an empty list). Only a reading that is ok and no older
-    /// than `UsagePresentations.verifiedAgeLimit` counts, and of it only the windows whose reset is
-    /// still ahead and whose number is real — a stale or failed read is never shown as current.
+    /// nothing to offer keeps its place with an empty list). Only a reading that is ok and still
+    /// stands for now (`standsForNow`) counts, and of it only the windows whose reset is still ahead
+    /// and whose number is real — a stale or failed read is never shown as current.
     public static func candidates(_ usages: [AccountUsage],
                                   now: Date) -> [[(key: String, window: UsageWindow)]] {
         usages.map { usage -> [(key: String, window: UsageWindow)] in
-            guard usage.state == .ok,
-                  (0...UsagePresentations.verifiedAgeLimit).contains(now.timeIntervalSince(usage.readAt))
-            else { return [] }
+            guard usage.state == .ok, usage.standsForNow(at: now) else { return [] }
             return usage.windows.filter { !$0.isStale(now: now) && $0.usedPercent.isFinite }
                 .map { window in (key: UsagePriority.key(usage, window), window: window) }
         }
     }
 
     /// The bar's usage title for these readings: the window `selectWindow` picks among
-    /// `candidates`, nil when there is none or its number can't be shown as a share left.
-    public static func usageTitle(usages: [AccountUsage], pins: Set<String>, chosen: String?,
-                                  now: Date) -> String? {
-        guard let window = selectWindow(accounts: candidates(usages, now: now), pins: pins, chosen: chosen),
+    /// `candidates`, nil when there is none or its number can't be shown as a share left. The readings the
+    /// list has no row for (`ClaudeDefaultCLI.standIns`) say nothing here either; a limit pinned or chosen
+    /// on one is the same limit of the reading its row shows.
+    public static func usageTitle(usages: [AccountUsage], standIns: [String: String] = [:], pins: Set<String>,
+                                  chosen: String?, now: Date) -> String? {
+        let shown = usages.filter { standIns[$0.id] == nil }
+        guard let window = selectWindow(accounts: candidates(shown, now: now),
+                                        pins: UsagePriority.pins(Array(pins), standIns: standIns),
+                                        chosen: chosen.map { UsagePriority.onItsRow($0, standIns) }),
               UsageText.percentLeft(window.usedPercent) != nil else { return nil }
         return usage(windowName: UsageText.name(of: window, scoped: false), usedPercent: window.usedPercent)
+    }
+
+    /// The limits ⚙︎ › Menu Bar Usage offers, in `usages` order, each with the reading it is of. A reading the
+    /// list has no row for is not offered a second time. The limit chosen on one is its row's, under the
+    /// chosen key: the choice can still be seen and changed.
+    public static func choices(_ usages: [AccountUsage], standIns: [String: String], chosen: String?,
+                               now: Date) -> [(key: String, usage: AccountUsage, window: UsageWindow)] {
+        let shown = usages.filter { standIns[$0.id] == nil }
+        let onRow = chosen.map { UsagePriority.onItsRow($0, standIns) }
+        return zip(shown, candidates(shown, now: now)).flatMap { usage, windows in
+            windows.map { (key: $0.key == onRow ? chosen ?? $0.key : $0.key, usage: usage, window: $0.window) }
+        }
     }
 
     /// nil when the name is turned off. Emails are masked (the bar is visible when sharing screens) unless the user

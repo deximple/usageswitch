@@ -77,6 +77,22 @@ struct CopilotUsageTests {
         #expect(http.requests.isEmpty)
     }
 
+    /// The sign-in is still there: numbers read a moment ago stay, as they do when GitHub does not answer.
+    @Test("gh that gives no answer is not a missing sign-in")
+    func tokenUnanswered() {
+        let there = URL(fileURLWithPath: "/usr/bin/true")
+        for (outcome, cli, state) in [(UsageProcessResult.Outcome.timedOut, gh, UsageState.failed(.timeout)),
+                                      (.failedToStart, there, .failed(.cliFailedToStart)),
+                                      (.failedToStart, URL(fileURLWithPath: "/nowhere/gh"), .unavailable(.cliMissing)),
+                                      (.cancelled, gh, .failed(.refused)), (.outputLimit, gh, .failed(.refused)),
+                                      (.exited(1), gh, .unavailable(.noSignIn)), (.exited(0), gh, .unavailable(.noSignIn))] {
+            let runner = FakeUsageRunner(), http = SpyTransport()
+            runner.respond = { _ in UsageProcessResult(lines: [], outcome: outcome) }
+            #expect(collector(cli: cli, runner: runner, http: http).collect().map(\.state) == [state], "\(outcome)")
+            #expect(http.requests.isEmpty)
+        }
+    }
+
     @Test("multi-line token output is a schema break, not a partial token")
     func tokenMultiline() {
         let runner = FakeUsageRunner()

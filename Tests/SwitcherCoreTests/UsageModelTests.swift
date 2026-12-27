@@ -78,6 +78,19 @@ struct UsageModelTests {
         #expect(sections.usedUp.isEmpty)
     }
 
+    /// A saved Claude account's row can show its CLI profile's reading at one time and the default CLI's at another.
+    @Test("a limit pinned on either of a row's readings is pinned on the row, and is taken off there")
+    func pinsFollowTheRow() {
+        let standIns = ["claude:app:b": "claude:cli"]
+        let own = "claude:app:b/weekly/", onRow = "claude:cli/weekly/", near = "claude:app:b2/weekly/"
+        #expect(UsagePriority.pins([own, near], standIns: standIns) == [onRow, near])
+        #expect(UsagePriority.pins([own, near], standIns: [:]) == [own, near])
+        #expect(UsagePriority.toggling(onRow, in: [own, near], standIns: standIns) == [near])
+        #expect(UsagePriority.toggling(onRow, in: [own, onRow], standIns: standIns) == [])
+        #expect(UsagePriority.toggling(near, in: [own], standIns: standIns) == [own, near])
+        #expect(UsagePriority.toggling(own, in: [near], standIns: [:]) == [own, near])
+    }
+
     @Test("settings written by an older version still decode, and new fields round-trip")
     func settingsCompatibility() throws {
         let old = Data(#"{"language":"en","menuBarShowsName":true,"showEmails":false}"#.utf8)
@@ -390,6 +403,19 @@ struct UsageRefreshPolicyTests {
         AccountUsage(id: "codex:a", provider: .codex, accountRef: "a", label: "A", plan: nil,
                      windows: [UsageWindow(durationMinutes: 300, usedPercent: 50, resetsAt: resetsAt)],
                      state: .ok, readAt: now, toolVersion: nil)
+    }
+
+    @Test("numbers that outlive an unanswered read bring the next one forward")
+    func heldNumbersShortenTheWait() {
+        let read = usage(resetsAt: now.addingTimeInterval(7200))
+        #expect(UsageRefreshPolicy.interval(after: [read.held(.failed(.network), age: 330, now: now)]) == 180)
+        // The vendor answered: asking sooner would not change it.
+        #expect(UsageRefreshPolicy.interval(after: [read.held(.failed(.rateLimited), age: 330, now: now)]) == 300)
+        #expect(UsageRefreshPolicy.interval(after: [read]) == 300)
+        // Nothing left to keep current.
+        var failed = read
+        failed.state = .failed(.network)
+        #expect(UsageRefreshPolicy.interval(after: [failed]) == 300)
     }
 
     @Test("the interval alone makes a read due")

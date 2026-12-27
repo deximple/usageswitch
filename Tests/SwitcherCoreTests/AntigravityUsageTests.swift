@@ -899,6 +899,23 @@ struct AntigravityUsageTests {
         #expect(retried?.windows.first?.usedPercent == 5)
     }
 
+    /// The details say when the last try was and why it failed: no try is made in these nine minutes.
+    @Test("until the legacy screen is read again, the failed read is reported as it was")
+    func failedScreenReadIsReportedAsItWas() {
+        let clock = MutableUsageClock(now), cache = AntigravityUsageScreenCache()
+        let c = collector(runner: legacyRunner(), screen: CountingScreen([.failure(.unavailable(.schemaChanged))]),
+                          screenCache: cache, clock: clock)
+        let failed = c.collect()
+        #expect(failed.map(\.state) == [.unavailable(.schemaChanged)] && failed.map(\.readAt) == [now])
+        clock.advance(300)
+        #expect(c.collect() == failed)
+        // A clock set back does not keep the screen unread until it catches up.
+        #expect(cache.waiting(at: now) != nil && cache.waiting(at: now.addingTimeInterval(-1)) == nil)
+        // Turned off and on again: nothing is left to report.
+        cache.clear()
+        #expect(cache.waiting(at: clock.now()) == nil)
+    }
+
     @Test("legacy trust dialog receives no input and reports schemaChanged")
     func trustPromptReceivesNoInput() async throws {
         let directory = FileManager.default.temporaryDirectory

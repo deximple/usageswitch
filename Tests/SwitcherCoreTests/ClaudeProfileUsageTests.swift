@@ -107,7 +107,8 @@ private func profileCollector(home: URL, profile: URL, binary: URL,
                               runner: FakeUsageRunner,
                               expectedEmail: String? = nil,
                               managed: ClaudeManagedSettings? = nil,
-                              workingDirectory: URL = FileManager.default.temporaryDirectory) -> ClaudeProfileUsageCollector {
+                              workingDirectory: URL = FileManager.default.temporaryDirectory,
+                              served: ClaudeServedLimits? = nil) -> ClaudeProfileUsageCollector {
     let scratch = home.appendingPathComponent("scratch", isDirectory: true)
     return ClaudeProfileUsageCollector(
         binding: ClaudeProfileBinding(accountId: "saved-1", accountUuid: "account-1",
@@ -119,7 +120,7 @@ private func profileCollector(home: URL, profile: URL, binary: URL,
         binaryPaths: [binary],
         excludedRoots: [home.appendingPathComponent("store", isDirectory: true)],
         workingDirectory: workingDirectory,
-        now: { profileReadAt })
+        now: { profileReadAt }, served: served)
 }
 
 @Suite("Claude CLI profile validator")
@@ -423,6 +424,27 @@ struct ClaudeProfileUsageTests {
         let replaced = try #require(replacedResult)
         #expect(replaced.state == .failed(.accountMismatch))
         #expect(replaced.windows.isEmpty)
+    }
+
+    /// Cut off, the CLI repeats its numbers for an hour and then prints none.
+    @Test("a repeated answer is a failed read of the profile's account too",
+          arguments: [ClaudeUsageTests.repeated,
+                      ClaudeUsageLimitsTests.stream(report: ["rate_limits": NSNull()], panel: "No limits")])
+    func aRepeatedAnswerIsAFailedRead(second: [String]) throws {
+        let home = try profileTestDirectory()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let profile = home.appendingPathComponent("profile", isDirectory: true)
+        try makeClaudeProfile(profile)
+        let binary = try makeProfileBinary(home: home), served = ClaudeServedLimits()
+        let states = [ClaudeUsageTests.served, second].map { answer -> UsageState? in
+            let runner = FakeUsageRunner()
+            runner.respond = { request in
+                UsageProcessResult(lines: request.arguments.first == "-p" ? answer : [profileAuthJSON(profile)],
+                                   outcome: request.arguments.first == "-p" ? .stopped : .exited(0))
+            }
+            return profileCollector(home: home, profile: profile, binary: binary, runner: runner, served: served).collect()?.state
+        }
+        #expect(states == [.ok, .failed(.network)])
     }
 
     @Test("an identity file caught half written names nobody else, and is not a changed format", arguments: [

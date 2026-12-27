@@ -76,10 +76,34 @@ struct UsageReadingsTests {
         #expect(readings.usages.isEmpty && readings.pace.isEmpty)
     }
 
+    /// The numbers are still current: they stand, with the failed read noted beside them, and so does the
+    /// verdict worked out from them.
+    @Test func aFailedReadHoldsTheNumbersAndTheirPace() throws {
+        var readings = climbing("codex:standard")
+        publish(row("codex:standard", nil, at: 600), to: &readings)
+        let held = try #require(readings.usages.first)
+        #expect(held.state == .ok && held.readAt == start + 300 && held.windows.map(\.usedPercent) == [46])
+        #expect(held.attempt == UsageAttempt(at: start + 600, state: .failed(.timeout), asked: false, namedAt: start + 600))
+        #expect(pace(readings, "codex:standard") == .depleting(at: start + 3000))
+        // The next answer goes on from the reading that was held.
+        publish(row("codex:standard", 52, at: 780), to: &readings)
+        #expect(readings.usages.first?.attempt == nil)
+        #expect(![nil, .unknown, .steady].contains(pace(readings, "codex:standard")))
+    }
+
+    /// The user pressed Refresh and it failed: the row says why at once, beside the numbers.
+    @Test func aReadTheUserAskedForReachesTheRow() {
+        var readings = climbing("codex:standard")
+        readings.publish(.codex, [row("codex:standard", nil, at: 600)], asked: true, now: start + 600)
+        #expect(readings.usages.first?.isHeld == true)
+        #expect(readings.usages.first?.spokenState(now: start + 600) == .failed(.timeout))
+    }
+
+    /// Past ten minutes the numbers are no longer current, and nothing is worked out from them.
     @Test func aFailedSavedClaudeRowKeepsItsNumbersAndLosesItsPace() throws {
         let id = "claude:app:one"
         var readings = climbing(id)
-        publish(row(id, nil, at: 600), to: &readings)
+        publish(row(id, nil, at: 960), to: &readings)
         let kept = try #require(readings.usages.first)
         #expect(kept.showsLastKnown && kept.windows.map(\.usedPercent) == [46] && kept.readAt == start + 300)
         #expect(pace(readings, id) == nil)

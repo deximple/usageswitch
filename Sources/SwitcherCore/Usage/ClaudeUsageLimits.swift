@@ -56,6 +56,19 @@ public enum ClaudeUsageLimits {
         return .windows(windows, complete: complete)
     }
 
+    /// Whether the vendor's server sent this answer's limits. When the CLI can't ask, it repeats an
+    /// earlier reply for up to an hour — the panel lines are the old numbers — and leaves the list out.
+    public enum Delivery: Equatable, Sendable { case noReport, withheld, delivered }
+
+    public static func delivery(in lines: [String]) -> Delivery {
+        let answers = lines.compactMap(ClaudeUsageOutput.object).filter(ClaudeUsageOutput.isLocalAnswer)
+        guard let found = answers.compactMap({ $0[report] as? [String: Any] }).first,
+              let rateLimits = found["rate_limits"] else { return .noReport }
+        if rateLimits is NSNull { return .withheld }
+        guard let rows = (rateLimits as? [String: Any])?["limits"] else { return .noReport }
+        return rows is [Any] ? .delivered : rows is NSNull ? .withheld : .noReport
+    }
+
     /// The panel's windows, each with the numbers of its structured row where it has one. The
     /// panel still says which limits there are and what they are called: the vendor's CLI builds
     /// its plan-wide lines from other fields and leaves out per-model rows it doesn't show, so a

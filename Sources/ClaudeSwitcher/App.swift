@@ -151,10 +151,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var detailWindow: NSWindow?
     private var detailID: String?
 
-    /// The single read-only usage detail window: same visible id just focuses;
-    /// a new id or reopen after close starts a fresh draft.
+    /// The single read-only usage detail window: the same visible account just focuses;
+    /// another one or reopen after close starts a fresh draft.
     func showUsageDetail(id: String) {
-        // same visible id: just focus — an unsaved draft must survive re-click
+        // By account: which of its readings the row shows can change while the window is open.
+        let id = AppModel.usage.presentations(claude: AppModel.shared.status, codex: AppModel.codex.status)
+            .first { $0.id == id }?.stableID ?? id
+        // same visible account: just focus — an unsaved draft must survive re-click
         if detailWindow?.isVisible == true, detailID == id {
             detailWindow?.makeKeyAndOrderFront(nil)
             NSApp.activate()

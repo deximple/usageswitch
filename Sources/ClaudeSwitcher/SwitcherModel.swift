@@ -223,7 +223,7 @@ final class SwitcherModel: ObservableObject {
             newAccountIds: newAccountIds,
             refreshedWithoutClaudeStatus: AppModel.usage.refreshedWithoutClaudeStatus,
             boundAccountIds: Set(claudeUsageProfiles.map(\.accountId))) {
-            AppModel.usage.requestRefresh()
+            AppModel.usage.requestRefresh(asked: false)
         }
     }
 

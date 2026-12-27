@@ -88,8 +88,9 @@ struct MenuBarFreshnessTests {
         UsageWindow(durationMinutes: 10080, usedPercent: used, resetsAt: resetsAt ?? reset)
     }
 
-    func title(_ usages: [AccountUsage], pins: Set<String> = [], chosen: String? = nil) -> String? {
-        MenuBarTitle.usageTitle(usages: usages, pins: pins, chosen: chosen, now: now)
+    func title(_ usages: [AccountUsage], standIns: [String: String] = [:], pins: Set<String> = [],
+               chosen: String? = nil) -> String? {
+        MenuBarTitle.usageTitle(usages: usages, standIns: standIns, pins: pins, chosen: chosen, now: now)
     }
 
     @Test("a current reading feeds the bar, keyed like a pin")
@@ -118,6 +119,40 @@ struct MenuBarFreshnessTests {
         #expect(title([usage("codex:a", [weekly(40)], age: limit)]) != nil)
         #expect(title([usage("codex:a", [weekly(40)], age: limit + 1)]) == nil)
         #expect(title([usage("codex:a", [weekly(40)], age: -1)]) == nil)
+    }
+
+    @Test("numbers held through a failed read stay on the bar until they are ten minutes old")
+    func held() {
+        let read = usage("codex:a", [weekly(40)])
+        #expect(title([read.held(age: 600, now: now)]) == title([read]))
+        #expect(title([read.held(age: 601, now: now)]) == nil)
+    }
+
+    @Test("a reading without a row in the list says nothing; a limit picked on it is the same one of its row's")
+    func hidden() throws {
+        // The week was reset early: the profile still holds 95%, and the list shows what the CLI just read.
+        let session = UsageWindow(durationMinutes: 300, usedPercent: 60, resetsAt: reset)
+        let held = usage("claude:app:b", [weekly(95), session]).held(age: 400, now: now)
+        let cli = usage("claude:cli", [weekly(2), session]), other = usage("codex:a", [weekly(50)])
+        let rows = [held, cli, other], standIns = [held.id: cli.id]
+        let week = UsagePriority.key(held, held.windows[0])
+        #expect(title([held, cli], standIns: standIns)?.contains("40%") == true)
+        #expect(title(rows, standIns: standIns, chosen: week)?.contains("98%") == true)
+        #expect(title(rows, standIns: standIns, pins: [week])?.contains("98%") == true)
+        #expect(title(rows, standIns: standIns, chosen: UsagePriority.key(other, other.windows[0]))?.contains("50%") == true)
+        // The settings offer each limit once, as its row's, and still know the one chosen.
+        let offered = MenuBarTitle.choices(rows, standIns: standIns, chosen: week, now: now)
+        #expect(offered.map(\.key) == [week, UsagePriority.key(cli, session), UsagePriority.key(other, other.windows[0])])
+        #expect(offered.map(\.usage.id) == [cli.id, cli.id, other.id])
+        #expect(offered.map(\.window) == cli.windows + other.windows)
+        // Another account's id may begin the same.
+        let near = usage("claude:app:b2", [weekly(30)])
+        #expect(title([held, cli, near], standIns: standIns, chosen: UsagePriority.key(near, near.windows[0]))?.contains("70%") == true)
+        // Not on the row now: nothing in its place, as for any chosen limit that can't be read.
+        let bare = usage("claude:cli", [session])
+        #expect(title([held, bare], standIns: standIns, chosen: week) == nil)
+        #expect(MenuBarTitle.choices([held, bare], standIns: standIns, chosen: week, now: now).map(\.key)
+            == [UsagePriority.key(bare, session)])
     }
 
     @Test("a window whose reset has passed, or with no real number, is left out")

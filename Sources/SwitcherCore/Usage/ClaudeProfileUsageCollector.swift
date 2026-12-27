@@ -36,6 +36,7 @@ public struct ClaudeProfileUsageCollector: Sendable {
     private let excludedRoots: [URL]
     private let workingDirectory: URL
     private let now: @Sendable () -> Date
+    private let served: ClaudeServedLimits?
 
     public init(binding: ClaudeProfileBinding, runner: any UsageProcessRunner,
                 expectedEmail: String? = nil,
@@ -44,7 +45,8 @@ public struct ClaudeProfileUsageCollector: Sendable {
                 binaryPaths: [URL]? = nil,
                 excludedRoots: [URL],
                 workingDirectory: URL,
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() },
+                served: ClaudeServedLimits? = nil) {
         self.binding = binding
         self.expectedEmail = expectedEmail
         self.runner = runner
@@ -54,6 +56,7 @@ public struct ClaudeProfileUsageCollector: Sendable {
         self.excludedRoots = excludedRoots
         self.workingDirectory = workingDirectory
         self.now = now
+        self.served = served
     }
 
     public func collect() -> AccountUsage? {
@@ -130,7 +133,9 @@ public struct ClaudeProfileUsageCollector: Sendable {
         guard authB == authA else { return finish(.failed(.accountMismatch), toolVersion: toolVersion) }
         guard !Task.isCancelled else { return nil }
 
-        return finish(parsed.state, parsed.windows, toolVersion: toolVersion)
+        let read = served?.settled(parsed, row: "claude:app:\(binding.accountId)", toolVersion: toolVersion,
+                                   login: binding.accountId, now: now()) ?? parsed
+        return finish(read.state, read.windows, toolVersion: toolVersion)
     }
 
     private static func validate(auth: AuthStatus, binding: ClaudeProfileBinding,

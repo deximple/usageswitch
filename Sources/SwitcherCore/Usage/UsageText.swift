@@ -136,6 +136,25 @@ public enum UsageText {
         return reason(usage.state, provider: usage.provider)
     }
 
+    /// The reason to give at `now`: a row whose current numbers outlived a failed read has none until the
+    /// numbers are too old, or at once when the user asked for that read (`AccountUsage.spokenState`).
+    public static func reason(for usage: AccountUsage, now: Date) -> String? {
+        let spoken = usage.spokenState(now: now)
+        return spoken == usage.state ? reason(for: usage) : reason(spoken, provider: usage.provider)
+    }
+
+    /// "Updated 2:02 PM · last try 2:07 PM", and why that try failed while the row does not say it itself
+    /// (`reason(for:now:)`). nil when the numbers are the last read's.
+    public static func lastTry(_ usage: AccountUsage, now: Date, language: AppLanguage) -> String? {
+        guard let attempt = usage.attempt else { return nil }
+        let times = L10n.string(.usageLastTry, language: language,
+                                [readTime(usage.readAt, now: now, language: language),
+                                 readTime(attempt.at, now: now, language: language)])
+        guard reason(for: usage, now: now) == nil,
+              let why = reason(attempt.state, provider: usage.provider) else { return times }
+        return times + " · " + why
+    }
+
     /// The localized reason a non-ok reading isn't a number; nil for `.ok`.
     public static func reason(_ state: UsageState, provider: UsageProvider) -> String? {
         switch state {
